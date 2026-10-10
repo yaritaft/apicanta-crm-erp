@@ -205,13 +205,20 @@ const diaDeVerdad = (a: number, m: number, d: number): string | null => {
 };
 
 /** El día de inicio como lo escribe su Notion, «aaaa-mm-dd» o null si no se entiende del todo. Acepta «24 de abril de 2026», «24/4/2026» (el día va
- *  primero: en su archivo hay fechas con el día mayor a 12 y ninguna con el mes mayor a 12) y «2026-04-24». Lo dudoso no se adivina: una barra de más
- *  («24//2026»), un año de cinco dígitos o de otra época («0206») dan null, y la revisión entra sin fecha. `hoy` («aaaa-mm-dd») pone el techo del año. */
+ *  primero: en su archivo hay fechas con el día mayor a 12 y ninguna con el mes mayor a 12), «2026-04-24» y el número de serie de Excel («46136»: así
+ *  llega una fecha de un .xlsx; la parte con decimales es la hora y se descarta). Lo dudoso no se adivina: una barra de más («24//2026»), un año de
+ *  cinco dígitos o de otra época («0206») dan null, y la revisión entra sin fecha. `hoy` («aaaa-mm-dd») pone el techo del año. */
 export function leerDiaCv(texto: string, hoy: string): string | null {
   const t = texto.trim();
   if (!t) return null;
   const tope = Number(hoy.slice(0, 4)) + 1;
   const dentro = (a: number) => a >= 2015 && a <= tope;
+  /* Un número de serie de Excel (días desde el 30/12/1899): sólo cinco cifras, para no confundirlo con un año ni con un teléfono. */
+  const serie = /^(\d{5})(?:\.\d+)?$/.exec(t);
+  if (serie) {
+    const f = new Date(Date.UTC(1899, 11, 30) + Number(serie[1]) * 86_400_000);
+    return dentro(f.getUTCFullYear()) ? diaDeVerdad(f.getUTCFullYear(), f.getUTCMonth() + 1, f.getUTCDate()) : null;
+  }
   let m = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T\s].*)?$/.exec(t);
   if (m) return dentro(+m[1]) ? diaDeVerdad(+m[1], +m[2], +m[3]) : null;
   m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(t);

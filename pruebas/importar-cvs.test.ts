@@ -67,6 +67,11 @@ test("el día de inicio: «24 de abril de 2026» y día/mes/año (el día primer
   assert.equal(leerDiaCv("1/1/2010", hoy), null);
   assert.equal(leerDiaCv("1/1/2028", hoy), null);
   assert.equal(leerDiaCv("1/1/2027", hoy), "2027-01-01", "hasta el año que viene sí");
+  /* Una fecha de un .xlsx llega como número de serie de Excel (la parte con decimales es la hora). */
+  assert.equal(leerDiaCv("46136", hoy), "2026-04-24");
+  assert.equal(leerDiaCv("46297.5", hoy), "2026-10-02");
+  assert.equal(leerDiaCv("42005", hoy), "2015-01-01");
+  for (const nada of ["42004", "46753", "99999", "1234", "123456", "46136x"]) assert.equal(leerDiaCv(nada, hoy), null, `«${nada}»`);
 });
 
 test("el teléfono se reconoce escrito de cualquier forma, sin el «tel:», y un texto que no es un teléfono no lo es", () => {
@@ -274,4 +279,34 @@ test("el almacén escribe el lote con las revisiones, las reemplaza por id y dej
   assert.equal((estadoActual().revisionesCv ?? []).filter((r) => r.id.startsWith("cv_lote_")).length, 2);
   acciones.borrarRevisionCv("cv_lote_1");
   acciones.borrarRevisionCv("cv_lote_2");
+});
+
+test("completar los Loom desde un Excel: las fechas llegan como número de serie y igual se reconoce cada revisión (sin crear otras)", () => {
+  const completo = [
+    ENCABEZADOS,
+    "Gus Prueba,Yes,Yes,Yes,cerrado,24 de abril de 2026,https://docs.google.com/document/d/g,https://🔗 Ver link,,",
+    "Hana Prueba,Yes,Yes,No,cerrado,20 de abril de 2026,https://docs.google.com/document/d/h,https://🔗 Ver link,,",
+    "Hana Prueba,Yes,No,No,Con yari,2/10/2026,,,,",
+  ].join("\n");
+  let e = estado();
+  e = aplicar(e, planificarImportacionCs(e, [tabla(completo)], OP));
+  assert.equal(e.revisionesCv!.length, 3);
+  assert.ok(e.revisionesCv!.every((r) => r.linkLoom === ""), "ninguno tiene el Loom: vinieron como «Ver link»");
+
+  /* Lo que devuelve la lectura de un .xlsx con tres columnas: nombre, día (serie de Excel) y el link. Sin estado ni teléfono. */
+  const excel = [
+    "Nombre,Fecha inicio,Link Loom",
+    "Gus Prueba,46136,https://www.loom.com/share/ggg",
+    "hana prueba ,46132,https://www.loom.com/share/hhh",
+    "Hana Prueba,46297,https://www.loom.com/share/hh2",
+  ].join("\n");
+  const p = planificarImportacionCs(e, [tabla(excel, "loom.xlsx")], OP);
+  assert.deepEqual([p.porTabla.cvs.nuevas, p.porTabla.cvs.actualizadas, p.porTabla.cvs.descartadas], [0, 3, 0], "ninguna fila crea una revisión nueva");
+  const despues = aplicar(e, p).revisionesCv!;
+  assert.equal(despues.length, 3, "siguen siendo tres");
+  const loom = (nombre: string, dia: string) => despues.find((r) => r.nombre === nombre && r.fechaInicio === dia)?.linkLoom;
+  assert.equal(loom("Gus Prueba", "2026-04-24"), "https://www.loom.com/share/ggg");
+  assert.equal(loom("Hana Prueba", "2026-04-20"), "https://www.loom.com/share/hhh");
+  assert.equal(loom("Hana Prueba", "2026-10-02"), "https://www.loom.com/share/hh2");
+  assert.deepEqual(despues.map((r) => r.estado).sort(), ["Cerrado", "Cerrado", "Con Yari"], "el estado, que el Excel no trae, no se toca");
 });
