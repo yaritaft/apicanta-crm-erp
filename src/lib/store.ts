@@ -36,7 +36,7 @@ import { cobrosConOtraTasa, conTasa } from "./finanzas";
 import { ventasParaAtar, webinarNuevoDeProyecto, webinarsQueFaltan } from "./atar-webinars";
 import { caracteristicaDePago, estadoDespuesDeImportar, montoArsDe, tipoVentaDePago, type ResultadoImport } from "./angelo";
 import { claveEmail, completar } from "./contactos";
-import { COBRAN_COMISION, feeConBrutoEnOtraMoneda, feeDelPago, feeDesconocido, parcheDeCobro, type ParcheDeCobro } from "./completar-cobros";
+import { COBRAN_COMISION, comisionDelEnvio, feeConBrutoEnOtraMoneda, feeDelPago, feeDesconocido, parcheDeCobro, type ParcheDeCobro } from "./completar-cobros";
 import { construirSemilla, estadoVacio } from "./seed";
 import { hayNube, nube, tablaFaltante, TABLAS, TABLAS_DE_DUENOS, TABLAS_OPCIONALES } from "./supabase";
 import { idAd, idAdset, idCampaign } from "./meta";
@@ -4462,15 +4462,16 @@ export const acciones = {
       /* Pagado en otra moneda (Hotmart en pesos colombianos): la comisión real es el pago menos lo que llegó en dólares. */
       const otraMoneda = feeConBrutoEnOtraMoneda(pago, mov);
       const real = otraMoneda !== null || !feeDesconocido(mov);
-      const fee = otraMoneda ?? (!real ? pago.feeMonto : mov.monto > 0 ? r2(mov.fee * (pago.monto / mov.monto)) : 0);
+      const envio = comisionDelEnvio(pago, mov);
+      const fee = envio ?? otraMoneda ?? (!real ? pago.feeMonto : mov.monto > 0 ? r2(mov.fee * (pago.monto / mov.monto)) : 0);
       /* El día de un pago atado a una pasarela es el día en que la pasarela cobró, no un vencimiento ni el día en que se cargó (Aldana, 25/10: el pago
          de US$ 500 de Simon Perez, cobrado el 24/10, estaba con fecha del 27/10 y quedaba fuera del período). La base hace lo mismo
          (supabase/pago-con-datos-del-cobro.sql). Mercury no: ahí el día lo decide quien ata el depósito. */
       const fechaDelCobro = COBRAN_COMISION.has(mov.proveedor) && Number.isFinite(Date.parse(mov.fecha)) ? new Date(mov.fecha).toISOString() : pago.fecha;
       pagosCambiados.set(pago.id, {
         ...pago, movimientoId: mov.id, feeMonto: fee, fecha: fechaDelCobro,
-        feeRate: !real ? pago.feeRate : pago.monto > 0 ? Math.round((fee / pago.monto) * 10000) / 10000 : 0,
-        feeManual: false, chequeado: true, referencia: pago.referencia || mov.referencia,
+        feeRate: !real && envio === null ? pago.feeRate : pago.monto > 0 ? Math.round((fee / pago.monto) * 10000) / 10000 : 0,
+        feeManual: envio !== null, chequeado: true, referencia: pago.referencia || mov.referencia,
       });
       movsCambiados.set(mov.id, {
         ...mov, estado: "conciliado", vinculado: true, pagoId: pago.id, cuotaId: pago.cuotaId,
@@ -4495,6 +4496,27 @@ export const acciones = {
     empujar({ tipo: "upsert", tabla: "actividad", filas: [nuevo] });
     for (const m of movsCambiados.values()) acciones.soltarPaseDeCobro(m);
     return pagosCambiados.size;
+  },
+
+  /* «Anotar lo que se quedó el envío»: un cobro ya atado por más de lo que entró a la cuenta (lib/movimientos-del-banco.ts, «otro-monto»). El cobro y la cuota
+     no cambian: la diferencia queda como comisión y la cuenta espera lo que de verdad llegó. */
+  anotarComisionDelEnvio(pagoId: ID): boolean {
+    const e = snapshot();
+    const pago = e.pagos.find((p) => p.id === pagoId);
+    const mov = pago?.movimientoId ? e.movimientos.find((m) => m.id === pago.movimientoId) : undefined;
+    const fee = pago && mov ? comisionDelEnvio(pago, mov) : null;
+    if (!pago || fee === null || fee === pago.feeMonto) return false;
+    const actualizado: Pago = { ...pago, feeMonto: fee, feeRate: Math.round((fee / pago.monto) * 10000) / 10000, feeManual: true };
+    const ventaId = e.cuotas.find((c) => c.id === pago.cuotaId)?.ventaId;
+    const venta = e.ventas.find((v) => v.id === ventaId);
+    const { lista, nuevo } = registrar(
+      e, "transaccion", ventaId ?? pago.id, venta?.contactoNombre ?? "Cobro", "actualizo",
+      `Del cobro de ${pago.monto} entraron ${mov!.monto}: los ${fee} que se quedó el envío quedaron como comisión.`,
+    );
+    guardar({ ...e, pagos: e.pagos.map((p) => (p.id === pago.id ? actualizado : p)), actividad: lista });
+    empujar({ tipo: "upsert", tabla: "pagos", filas: [actualizado] });
+    empujar({ tipo: "upsert", tabla: "actividad", filas: [nuevo] });
+    return true;
   },
 
   /* Deshacer: se borran los pagos que nacieron del movimiento y las cuotas

@@ -65,6 +65,9 @@ export const FUENTES_DE_SALDO: Readonly<Record<ID, string>> = {
   proc_stripe: "Stripe",
 };
 
+/** Las cuentas de las que también se puede ver movimiento por movimiento («Qué pasó en la cuenta»): hoy, todas las que se leen solas. */
+export const cuentaConMovimientos = (id: ID): boolean => id in FUENTES_DE_SALDO;
+
 /* ---------- El saldo de una billetera en un momento ---------- */
 
 export interface Transferencia {

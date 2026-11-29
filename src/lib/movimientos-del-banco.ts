@@ -1,5 +1,5 @@
 import { AVISO_EN_DISPUTA, AVISO_GANADA, disputaDe } from "./disputas";
-import type { EstadoApp, Gasto, ID, Traspaso } from "./types";
+import type { EstadoApp, Gasto, ID, Movimiento, Traspaso } from "./types";
 import { clasificarMercury } from "./mercury";
 import { cuentaDeContraparte, cuentaDeGasto, DESTINO_DE_RETIROS, destinoSupuesto, LLEGADA_A_MANO, SALIDA_A_MANO } from "./traspasos";
 import { diaDeNegocio } from "./dia-negocio";
@@ -58,6 +58,9 @@ export interface MovimientoDelBanco {
 }
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
+const dinero = (n: number) => `US$ ${n.toLocaleString("es-AR", { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })}`;
+/* Lo que llega sin una pasarela que cobre comisión: lo que entró es lo que hay. */
+const SIN_COMISION: ReadonlySet<string> = new Set(["trust", "mercury"]);
 const texto = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 
 /** Un movimiento de Mercury (de una cuenta, de la tarjeta de crédito o de una subcuenta) como lo ve la pantalla. null si no es plata (anulado). */
@@ -117,9 +120,35 @@ export function movimientoDeStripe(t: Record<string, unknown>, cuentaId: ID): Mo
   };
 }
 
+/* Trust le cobra la comisión de la red en USDT, con una transferencia propia unos segundos antes o después del envío: chica y pegada a una más grande. */
+const COMISION_DE_RED_MAXIMA = 15;
+const MARGEN_DE_COMISION_MS = 2 * 60000;
+
+/** Las transferencias de USDT de la billetera (la red es pública) como las ve la pantalla. El monto es lo que de verdad entró o salió. */
+export function movimientosDeUsdt(ts: readonly { id: string; de: string; a: string; micro: number; ts: number }[], billetera: string, cuentaId: ID): MovimientoDelBanco[] {
+  const mias = ts.filter((t) => t.id && t.micro > 0 && (t.de === billetera) !== (t.a === billetera));
+  const veces = new Map<string, number>();
+  return mias.map((t): MovimientoDelBanco => {
+    const sale = t.de === billetera;
+    const otra = sale ? t.a : t.de;
+    const monto = Math.round(t.micro / 1e4) / 100;
+    const n = veces.get(t.id) ?? 0;
+    veces.set(t.id, n + 1);
+    const comision = sale && monto <= COMISION_DE_RED_MAXIMA
+      && mias.some((x) => x !== t && x.de === billetera && x.micro > t.micro && Math.abs(x.ts - t.ts) <= MARGEN_DE_COMISION_MS);
+    return {
+      ref: `trust:${t.id}${n ? `#${n}` : ""}`, refApp: [t.id], cuentaId, fecha: new Date(t.ts).toISOString(), monto: sale ? -monto : monto,
+      contraparte: comision ? "Comisión de la red USDT" : `${sale ? "Enviado a" : "Recibido de"} ${otra.slice(0, 5)}…${otra.slice(-5)}`,
+      detalle: `Billetera ${otra}`, tipo: comision ? "comision" : sale ? "salida" : "cobro",
+    };
+  }).filter((m) => m.monto !== 0).sort((a, b) => b.fecha.localeCompare(a.fecha));
+}
+
 /* ---------- Cruzar con lo que la app ya tiene ---------- */
 
-export type EstadoEnLaApp = "cargado" | "parecido" | "no-se-carga" | "falta" | "en-disputa";
+/* «otra-cuenta»: está cargado pero en otra cuenta, o sin cuenta: la plata salió de acá y la app no lo sabe (Aldana, 28/11: la devolución a Erick había
+   quedado en USDT Binance y la comisión de la red, sin cuenta; salieron de USDT Trust). «otro-monto»: el cobro está, por más de lo que entró. */
+export type EstadoEnLaApp = "cargado" | "parecido" | "no-se-carga" | "falta" | "en-disputa" | "otra-cuenta" | "otro-monto";
 
 export interface MovimientoCruzado extends MovimientoDelBanco {
   estadoApp: EstadoEnLaApp;
@@ -133,6 +162,10 @@ export interface MovimientoCruzado extends MovimientoDelBanco {
   enDevoluciones?: boolean;
   /* Una disputa que se perdió: lo que Stripe retiró ya no es «a ver qué pasa», se carga como gasto (aparece el botón). */
   cargableComoGasto?: boolean;
+  /* Sólo en «otra-cuenta»: lo que hay que pasar a esta cuenta. */
+  pasar?: { que: "gasto" | "devolucion"; id: ID };
+  /* Sólo en «otro-monto»: el cobro y lo que se cargó de más. */
+  deMas?: { pagoId: ID; monto: number };
 }
 
 const DIA = 86400000;
@@ -168,11 +201,19 @@ function paseAMano(traspasos: readonly Traspaso[], m: MovimientoDelBanco, usados
   }).sort((a, b) => dias(a) - dias(b))[0];
 }
 
+const CENTAVO = 0.011;
+const ddmm = (iso: string) => { const d = diaDeNegocio(iso); return `${d.slice(8, 10)}/${d.slice(5, 7)}`; };
+const familia = (nombre?: string) => (nombre ?? "").trim().split(/\s+/)[0].toLowerCase();
+
+/** Lo que entró de menos en un cobro que no tiene comisión de pasarela (una transferencia, USDT): se cargó por lo que mandó el cliente y a la cuenta llegó
+ *  menos, porque la red o su banco se quedaron con la diferencia. Sólo lo que es una comisión; una diferencia más grande es otro monto, y se mira. */
+export const COMISION_DE_ENVIO_MAXIMA = (monto: number): number => Math.max(10, monto * 0.02);
+
 /** Cada movimiento del banco con su estado en la app. */
 export function cruzarConLaApp(
-  e: Pick<EstadoApp, "movimientos" | "traspasos" | "gastos" | "devoluciones" | "procesadores">, movs: readonly MovimientoDelBanco[],
+  e: Pick<EstadoApp, "movimientos" | "traspasos" | "gastos" | "devoluciones" | "procesadores"> & Partial<Pick<EstadoApp, "pagos" | "ventas">>, movs: readonly MovimientoDelBanco[],
 ): MovimientoCruzado[] {
-  const cobros = new Set((e.movimientos ?? []).map((m) => `${m.proveedor}:${m.referencia}`));
+  const cobros = new Map<string, Movimiento>((e.movimientos ?? []).map((m) => [`${m.proveedor}:${m.referencia}`, m]));
   const pases = new Set((e.traspasos ?? []).flatMap((t) => [t.salidaRef, t.llegadaRef]).filter((x): x is string => Boolean(x)));
   const devoluciones = new Map((e.devoluciones ?? []).filter((d) => d.referencia).map((d) => [d.referencia as string, d] as const));
   const usados = new Set<ID>();
@@ -180,7 +221,18 @@ export function cruzarConLaApp(
   return movs.map((m): MovimientoCruzado => {
     const proveedor = m.ref.split(":")[0];
     if (m.tipo === "interno") return { ...m, estadoApp: "no-se-carga", donde: "Plata entre cuentas del mismo banco: no es ingreso ni gasto." };
-    if (m.refApp.some((r) => cobros.has(`${proveedor}:${r}`))) return { ...m, estadoApp: "cargado", donde: "Está como cobro en Conciliación." };
+    const cobro = m.refApp.map((r) => cobros.get(`${proveedor}:${r}`)).find(Boolean);
+    if (cobro && m.monto > 0) {
+      const atados = (e.pagos ?? []).filter((p) => p.movimientoId === cobro.id);
+      const deMas = r2(atados.reduce((a, p) => a + p.monto - p.feeMonto, 0) - m.monto);
+      if (SIN_COMISION.has(proveedor) && cobro.estado === "conciliado" && atados.length === 1 && atados[0].procesadorId === m.cuentaId && deMas > CENTAVO && deMas <= COMISION_DE_ENVIO_MAXIMA(m.monto)) {
+        return {
+          ...m, estadoApp: "otro-monto", deMas: { pagoId: atados[0].id, monto: deMas },
+          donde: `El cobro está cargado por ${dinero(atados[0].monto)} y a la cuenta entraron ${dinero(m.monto)}: los otros ${dinero(deMas)} se los quedó el envío.`,
+        };
+      }
+    }
+    if (cobro) return { ...m, estadoApp: "cargado", donde: "Está como cobro en Conciliación." };
     if (m.refApp.some((r) => pases.has(`${proveedor}:${r}`)) || pases.has(m.ref)) return { ...m, estadoApp: "cargado", donde: "Está como movimiento entre cuentas." };
     /* Lo que ya se cargó como gasto desde este mismo movimiento (una disputa perdida, por ejemplo) está cargado, diga lo que diga la propuesta. */
     const propioAntes = (e.gastos ?? []).find((g) => gastoApunta(g, m.ref));
@@ -189,6 +241,20 @@ export function cruzarConLaApp(
        juntas. Cargarlo además las cuenta dos veces. Uno que ya se cargó, o se repartió en compras, entró arriba como cargado. */
     if (m.tipo === "pago-tarjeta") return { ...m, estadoApp: "no-se-carga", donde: "Es el pago de la tarjeta: las compras se cargan una por una, cargarlo también las duplica." };
     /* Stripe devolviendo la plata de una disputa que se ganó: ya está en el saldo, no hay nada que cargar. */
+    if (m.tipo === "contracargo" && m.monto > 0) {
+      /* Si la había retirado antes del último arqueo, la cuenta ya se contó sin esa plata y ahora sobra: hay quien la carga como ingreso (28/11). */
+      const cargada = (e.gastos ?? []).find((g) => !usados.has(g.id) && !g.extra?.bancoRef && Math.abs(g.monto + m.monto) <= CENTAVO && cerca(fechaDePago(g), m.fecha)
+        && [m.cuentaId, undefined].includes(cuentaDeGasto(g, e.procesadores)));
+      if (cargada) {
+        usados.add(cargada.id);
+        return cuentaDeGasto(cargada, e.procesadores)
+          ? { ...m, estadoApp: "cargado", donde: `Está como ingreso: ${cargada.concepto}.`, gastoId: cargada.id }
+          : { ...m, estadoApp: "otra-cuenta", gastoId: cargada.id, pasar: { que: "gasto", id: cargada.id }, donde: `«${cargada.concepto}» (${ddmm(fechaDePago(cargada))}) está cargado sin cuenta.` };
+      }
+      if (!movs.some((x) => x.tipo === "contracargo" && x.monto < 0 && Date.parse(x.fecha) < Date.parse(m.fecha))) {
+        return { ...m, estadoApp: "no-se-carga", donde: "Stripe devolvió la plata de una disputa que se ganó. La había retirado antes del último arqueo: hasta el próximo, la cuenta tiene de más lo que volvió." };
+      }
+    }
     if (m.tipo === "contracargo" && m.monto > 0) return { ...m, estadoApp: "no-se-carga", donde: "Stripe devolvió la plata de una disputa que se ganó: no hay nada que cargar." };
     const devuelta = m.refApp.flatMap((r) => [`${proveedor}:${r}`, `${proveedor}:disputa:${r}`, `${proveedor}:reembolso:${r}`]).map((k) => devoluciones.get(k)).find(Boolean);
     /* Una disputa de Stripe que todavía no se decidió (propuesta) o que ya se resolvió sin ser una devolución confirmada (se ganó, o se perdió y se
@@ -226,21 +292,61 @@ export function cruzarConLaApp(
         return { ...m, estadoApp: "cargado", donde: `Está como movimiento entre cuentas${pase.origen === "manual" ? ", cargado a mano" : " (se dio por llegado cuando salió)"}: ${m.monto < 0 ? "a" : "desde"} ${otra ?? "otra cuenta"} (${dia.slice(8, 10)}/${dia.slice(5, 7)}).`, traspasoId: pase.id };
       }
     }
+    /* Una devolución cargada a mano (USDT, una transferencia) no trae la referencia del banco. */
+    const devolucionAMano = m.monto < 0 && (m.tipo === "salida" || m.tipo === "reembolso" || m.tipo === "otro")
+      ? (e.devoluciones ?? []).filter((d) => d.estado === "confirmada" && !d.referencia && !usados.has(d.id) && Math.abs(d.monto + m.monto) <= CENTAVO && cerca(d.fecha, m.fecha)) : [];
+    const suya = devolucionAMano.find((d) => d.procesadorId === m.cuentaId);
+    if (suya) { usados.add(suya.id); return { ...m, estadoApp: "cargado", donde: `Está como devolución${deQuien(e, suya.ventaId)} (${ddmm(suya.fecha)}).` }; }
     /* Algo que alguien cargó a mano: el mismo monto, de esa cuenta, en esos días. Se ofrece mirarlo, no se da por hecho. */
     if (m.tipo !== "cobro" && m.tipo !== "pase") {
       const t = Date.parse(m.fecha);
       const parecido = (e.gastos ?? []).find((g) => {
         if (usados.has(g.id) || g.extra?.bancoRef) return false;
         if (cuentaDeGasto(g, e.procesadores) !== m.cuentaId) return false;
-        if (Math.abs(Math.abs(g.monto) - Math.abs(m.monto)) > 0.01) return false;
+        if (Math.abs(Math.abs(g.monto) - Math.abs(m.monto)) > CENTAVO) return false;
         if ((g.monto < 0) !== (m.monto > 0)) return false;
         return Math.abs(Date.parse(g.fecha) - t) <= DIAS_DE_MARGEN * DIA;
       });
       if (parecido) { usados.add(parecido.id); return { ...m, estadoApp: "parecido", donde: `Parece ser «${parecido.concepto}» (${diaDeNegocio(parecido.fecha).slice(8, 10)}/${diaDeNegocio(parecido.fecha).slice(5, 7)}).`, gastoId: parecido.id }; }
     }
+    /* Está cargado, pero la app no sabe que salió de acá: en otra cuenta, o sin cuenta. No se da por hecho (puede ser otra cosa por la misma plata): se
+       ofrece pasarlo. De los gastos, sólo los que no dicen la cuenta o están en una hermana (USDT Binance por USDT Trust): por lo que cuesta, dos gastos
+       iguales en dos cuentas son comunes. */
+    if (m.tipo !== "pase" && m.tipo !== "cobro" && m.tipo !== "cashback") {
+      const nombre = (id?: ID) => e.procesadores.find((p) => p.id === id)?.nombre;
+      const ajena = devolucionAMano[0];
+      if (ajena) {
+        usados.add(ajena.id);
+        const enCual = nombre(ajena.procesadorId);
+        return {
+          ...m, estadoApp: "otra-cuenta", pasar: { que: "devolucion", id: ajena.id },
+          donde: `La devolución${deQuien(e, ajena.ventaId)} (${ddmm(ajena.fecha)}) está cargada ${enCual ? `en ${enCual}` : "sin cuenta"}.`,
+        };
+      }
+      const gastoAjeno = (e.gastos ?? []).find((g) => {
+        if (usados.has(g.id) || g.extra?.bancoRef || g.extra?.traspasoId || g.extra?.liquidacionId) return false;
+        if (Math.abs(g.monto + m.monto) > CENTAVO || !cerca(fechaDePago(g), m.fecha)) return false;
+        const cuenta = cuentaDeGasto(g, e.procesadores);
+        return !cuenta || (cuenta !== m.cuentaId && familia(nombre(cuenta)) === familia(nombre(m.cuentaId)));
+      });
+      if (gastoAjeno) {
+        usados.add(gastoAjeno.id);
+        const enCual = nombre(cuentaDeGasto(gastoAjeno, e.procesadores));
+        return {
+          ...m, estadoApp: "otra-cuenta", gastoId: gastoAjeno.id, pasar: { que: "gasto", id: gastoAjeno.id },
+          donde: `«${gastoAjeno.concepto}» (${ddmm(fechaDePago(gastoAjeno))}) está cargado ${enCual ? `en ${enCual}` : "sin cuenta"}.`,
+        };
+      }
+    }
     return { ...m, estadoApp: "falta" };
   });
 }
+
+const cerca = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) <= DIAS_DE_MARGEN * DIA;
+const deQuien = (e: Partial<Pick<EstadoApp, "ventas">>, ventaId?: ID) => {
+  const quien = e.ventas?.find((v) => v.id === ventaId)?.contactoNombre;
+  return quien ? ` de ${quien}` : "";
+};
 
 /** Lo que falta cargar: cuántos movimientos y cuánto sube o baja el saldo. Lo pendiente no cuenta (el banco todavía no lo asentó). */
 export function resumenDeLoQueFalta(movs: readonly MovimientoCruzado[]): { n: number; sale: number; entra: number } {

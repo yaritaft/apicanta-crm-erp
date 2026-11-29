@@ -12,6 +12,8 @@ import { Cascada, Plegable, Segmentado, type PasoCascada } from "@/components/fi
 import { fechaLarga, money } from "@/lib/format";
 import { moverPeriodo, nombrePeriodo, periodoDe, rangoDePeriodo } from "@/lib/periodos";
 import { flujoDelPeriodo, saldosPorCuenta, type SaldoDeCuenta, type VistaDeSaldos } from "@/lib/saldos-vista";
+import { MovimientosDeLaCuenta } from "@/components/finanzas/MovimientosDeLaCuenta";
+import { cuentaConMovimientos } from "@/lib/saldos-reales";
 import { useEstado } from "@/lib/store";
 import { nube } from "@/lib/supabase";
 import { useSaldosReales, type LecturaDeSaldos } from "@/lib/useSaldosReales";
@@ -65,6 +67,9 @@ export function SaldosVista({ e, lectura, rangoFijo }: {
   const nombre = (id: ID) => e.procesadores.find((p) => p.id === id)?.nombre ?? id;
   const mayor = Math.max(...vista.cuentas.map((c) => c.saldoBase ?? 0), 0);
   /* Lo que se leyó del banco va junto y lo que la app espera, aparte: se ve de un vistazo qué está confirmado. */
+  /* «Ver por qué»: lo que movió de verdad la cuenta que no da, y cuánto de eso está (bien) cargado. */
+  const [verCuenta, setVerCuenta] = useState<ID | null>(null);
+  const desdeElArqueo = vista.desde ?? new Date(Date.now() - 14 * 86400000).toISOString();
   const leidas = vista.cuentas.filter((c) => c.origen === "real");
   const esperadas = vista.cuentas.filter((c) => c.origen !== "real");
 
@@ -109,7 +114,7 @@ export function SaldosVista({ e, lectura, rangoFijo }: {
           ) : (
             <ul className="sd-cuentas" aria-label="Cuánto hay en cada cuenta">
               {leidas.length > 0 && <li className="sd-grupo"><i className="sd-grupo__muestra" aria-hidden />Leído del banco</li>}
-              {leidas.map((c) => <Fila key={c.cuentaId} c={c} vista={vista} mayor={mayor} M={M} base={base} />)}
+              {leidas.map((c) => <Fila key={c.cuentaId} c={c} vista={vista} mayor={mayor} M={M} base={base} onVerPorQue={nube && cuentaConMovimientos(c.cuentaId) ? () => setVerCuenta(c.cuentaId) : undefined} />)}
               {esperadas.length > 0 && <li className="sd-grupo"><i className="sd-grupo__muestra" data-origen="esperado" aria-hidden />Esperado por la app</li>}
               {esperadas.map((c) => <Fila key={c.cuentaId} c={c} vista={vista} mayor={mayor} M={M} base={base} />)}
             </ul>
@@ -120,6 +125,7 @@ export function SaldosVista({ e, lectura, rangoFijo }: {
       </section>
 
       <Flujo e={e} rangoFijo={rangoFijo} />
+      {verCuenta && <MovimientosDeLaCuenta cuentaId={verCuenta} desde={desdeElArqueo} onCerrar={() => setVerCuenta(null)} />}
     </>
   );
 }
@@ -133,7 +139,7 @@ const ORIGEN: Record<SaldoDeCuenta["origen"], { texto: string; variante: "succes
   "sin-dato": { texto: "Sin dato", variante: "neutral" },
 };
 
-function Fila({ c, vista, mayor, M, base }: { c: SaldoDeCuenta; vista: VistaDeSaldos; mayor: number; M: (n: number, d?: number) => string; base: Moneda }) {
+function Fila({ c, vista, mayor, M, base, onVerPorQue }: { c: SaldoDeCuenta; vista: VistaDeSaldos; mayor: number; M: (n: number, d?: number) => string; base: Moneda; onVerPorQue?: () => void }) {
   const noDa = c.control?.lectura === "sobra" || c.control?.lectura === "falta";
   const ancho = c.saldoBase !== undefined && mayor > 0 ? Math.max(c.saldoBase, 0) / mayor * 100 : 0;
   /* El esperado no lleva etiqueta (su grupo ya lo dice): sólo lo leído y lo que hay que mirar. */
@@ -155,7 +161,7 @@ function Fila({ c, vista, mayor, M, base }: { c: SaldoDeCuenta; vista: VistaDeSa
       </span>
       <span className="sd-cuenta__pista" aria-hidden><span className="sd-cuenta__barra" style={{ width: `${ancho}%` }} /></span>
       <span className="sd-cuenta__monto" title={calculo}>{monto}</span>
-      {nota && <span className="sd-cuenta__sub" data-alerta={alerta || undefined}>{alerta && <AlertTriangle size={12} aria-hidden />}{nota}</span>}
+      {nota && <span className="sd-cuenta__sub" data-alerta={alerta || undefined}>{alerta && <AlertTriangle size={12} aria-hidden />}{nota}{noDa && onVerPorQue && <> <button type="button" className="link" onClick={onVerPorQue}>Ver por qué</button></>}</span>}
     </li>
   );
 }

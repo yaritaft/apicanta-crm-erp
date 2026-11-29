@@ -5,7 +5,7 @@ import { cuentaDeContraparteEnMercury, type Punta } from "./traspasos";
 import type { ReembolsoCrudo } from "./reembolsos";
 import { MOTIVO_LIQUIDACION_PROBABLE } from "./motivos";
 import { clasificarMercury, reglasExtraDeEntorno, type ResumenMercury } from "./mercury";
-import { movimientoDeMercury, movimientoDeStripe, type MovimientoDelBanco } from "./movimientos-del-banco";
+import { movimientoDeMercury, movimientoDeStripe, movimientosDeUsdt, type MovimientoDelBanco } from "./movimientos-del-banco";
 import { FUENTES_DE_SALDO, saldoDeBilleteraEn, type ErrorDeSaldo, type PendientesDeBanco, type RespuestaDeSaldos, type SaldoReal, type Transferencia } from "./saldos-reales";
 import { money } from "./format";
 import { saldoDeBofa } from "./plaid-servidor";
@@ -1575,6 +1575,33 @@ export async function movimientosDeStripe(desde: Date): Promise<RespuestaDeMovim
   }
   movimientos.sort((a, b) => b.fecha.localeCompare(a.fecha));
   return { movimientos, avisos: [], conectada: true };
+}
+
+/** Lo que movió la billetera de USDT desde un día, leído de la red: lo que entró, lo que salió y la comisión de cada envío. */
+export async function movimientosDeTrust(desde: Date): Promise<RespuestaDeMovimientos> {
+  const direccion = process.env.TRUST_WALLET_ADDRESS?.trim();
+  if (!direccion) return { movimientos: [], avisos: [], conectada: false };
+  const ts: { id: string; de: string; a: string; micro: number; ts: number }[] = [];
+  const avisos: string[] = [];
+  let huella: string | undefined;
+  for (let pagina = 0; ; pagina++) {
+    if (pagina >= PAGINAS_DE_TRONGRID) { avisos.push("La billetera tuvo demasiados movimientos: se muestran los más nuevos."); break; }
+    const q = new URLSearchParams({
+      only_confirmed: "true", limit: "200", contract_address: USDT_TRC20, min_timestamp: String(desde.getTime()), order_by: "block_timestamp,desc",
+    });
+    if (huella) q.set("fingerprint", huella);
+    const r = await pedirATron(`${TRONGRID}/v1/accounts/${direccion}/transactions/trc20?${q}`, cabecerasDeTron());
+    const d = await json(r);
+    if (!r.ok) throw rechazo("TronGrid (movimientos)", r, d);
+    for (const t of ((d.data ?? []) as Obj[])) {
+      /* Un permiso («Approval») figura en la misma lista y no mueve plata. */
+      if (t.type && t.type !== "Transfer") continue;
+      ts.push({ id: String(t.transaction_id ?? ""), de: String(t.from ?? ""), a: String(t.to ?? ""), micro: Number(t.value ?? 0), ts: Number(t.block_timestamp ?? 0) });
+    }
+    huella = ((d.meta ?? {}) as Obj).fingerprint as string | undefined;
+    if (!huella) break;
+  }
+  return { movimientos: movimientosDeUsdt(ts, direccion, "proc_trust"), avisos, conectada: true };
 }
 
 const LECTORES: Record<string, (al?: Date) => Promise<SaldoReal | null>> = {

@@ -1,6 +1,6 @@
 import type { Ajustes, EstadoApp, Gasto, GrupoGasto, ID, MiembroEquipo, Moneda, Procesador, RolEquipo } from "./types";
 import { cuentaDeGasto } from "./traspasos";
-import { aMonedaBase, escribirMonto, leerMonto, montoOriginal, normalizar, tieneOtraFechaDePago } from "./gastos";
+import { aMonedaBase, escribirMonto, fechaDePago, leerMonto, montoOriginal, normalizar, tieneOtraFechaDePago } from "./gastos";
 import { embudoDeGasto } from "./embudos";
 import { fechaLarga, isoDia } from "./format";
 import { moverPeriodo, nombrePeriodo, periodoDe, periodoDeFecha } from "./periodos";
@@ -111,6 +111,7 @@ export const tipoCambioDeAjustes = (a: Pick<Ajustes, "tipoCambio">): string =>
 /** El borrador con el que arranca el asistente: vacío, o el gasto que se edita. */
 export function borradorInicial(
   ajustes: Pick<Ajustes, "monedaBase" | "tipoCambio">, gasto?: Gasto | null, hoy: Date = new Date(),
+  cuentas: readonly Pick<Procesador, "id" | "nombre">[] = [],
 ): BorradorGasto {
   const base = ajustes.monedaBase;
   const tc = tipoCambioDeAjustes(ajustes);
@@ -131,7 +132,9 @@ export function borradorInicial(
     fecha: gasto.fecha, fechaPago: tieneOtraFechaDePago(gasto) ? (gasto.fechaPago as string) : "",
     recurrente: Boolean(gasto.recurrente),
     proveedor: gasto.proveedor ?? "", webinarId: gasto.webinarId ?? "", embudoId: embudoDeGasto(gasto) ?? "", notas: gasto.notas ?? "",
-    ingreso: esIngreso(gasto), cuenta: cuentaDelGasto(gasto),
+    ingreso: esIngreso(gasto),
+    /* Los que se cargaron por su id (un retiro, un gasto fijo) también dicen su cuenta. */
+    cuenta: cuentaDelGasto(gasto) || (cuentas.find((c) => c.id === gasto.extra?.cuentaId)?.nombre ?? ""),
   };
 }
 
@@ -171,12 +174,22 @@ export const esProveedorValido = (texto: string): boolean => texto.trim().length
 
 export const MENSAJE_PROVEEDOR = "Elegí o escribí a quién le pagaste";
 
+/** ¿Este gasto de antes puede quedar sin cuenta? El cierre de la liquidación (no es un pago) y lo que se pagó antes del último arqueo, que ya no mueve
+ *  ninguna cuenta. Uno que todavía mueve la caja, no: se le pone al corregirlo. */
+export const puedeSeguirSinCuenta = (e: Pick<EstadoApp, "arqueos">, g: Gasto): boolean => {
+  if (g.extra?.liquidacionId || g.extra?.traspasoId) return true;
+  const ultimo = Math.max(-Infinity, ...(e.arqueos ?? []).map((a) => Date.parse(a.fecha)));
+  return Date.parse(fechaDePago(g)) <= ultimo;
+};
+
 /** Todo lo que falta o está mal, campo por campo. Sirve para pintar cada
  *  casillero y para decidir si se puede cargar. */
 export function problemasDelGasto(
   b: Pick<BorradorGasto, "concepto" | "categoria" | "proveedor" | "monto" | "moneda" | "tipoCambio" | "fecha"> & Partial<Pick<BorradorGasto, "fechaPago" | "cuenta">>,
   base: Moneda,
   cuentas?: readonly Pick<Procesador, "id" | "nombre" | "moneda">[],
+  /* Un gasto de antes que nunca dijo su cuenta se puede corregir sin inventarle una. */
+  o: { sinCuentaSePuede?: boolean } = {},
 ): ProblemasGasto {
   const p: ProblemasGasto = {};
   if (b.concepto.trim().length < 2) p.concepto = "Contá qué pagaste";
@@ -188,19 +201,22 @@ export function problemasDelGasto(
   if (b.fechaPago && Number.isNaN(new Date(b.fechaPago).getTime())) p.fechaPago = "Elegí el día que se pagó";
   /* Lo que sale de una cuenta en pesos se carga en pesos: si no, la cuenta no sabe cuántos salieron y el arqueo no da (03/11: el pago a ARCA,
      US$ 3.311,69 desde la Financiera ARS, no la bajaba). */
+  /* Sin cuenta, la plata se fue de alguna y ninguna lo sabe: la cuenta da de más y la diferencia no se explica (Aldana, 28/11: la comisión de la red). */
+  if (cuentas?.length && !b.cuenta?.trim() && !o.sinCuentaSePuede) p.cuenta = MENSAJE_SIN_CUENTA;
   const id = cuentas && b.cuenta ? cuentaDeGasto({ extra: { cuenta: b.cuenta } }, cuentas) : undefined;
   if (id && cuentas?.find((c) => c.id === id)?.moneda === "ARS" && b.moneda !== "ARS") p.cuenta = MENSAJE_CUENTA_EN_PESOS;
   return p;
 }
 
+export const MENSAJE_SIN_CUENTA = "Elegí de qué cuenta salió o a cuál entró la plata";
 export const MENSAJE_CUENTA_EN_PESOS = "Esa cuenta es en pesos: cargá el gasto en pesos, con los pesos que salieron";
 
 /** Lo que impide pasar de este paso (null: se puede seguir). En el último
  *  paso cuenta todo, en el orden en que se lee la pantalla. */
 export function problemaDelPaso(
-  paso: PasoId, b: Parameters<typeof problemasDelGasto>[0], base: Moneda, cuentas?: Parameters<typeof problemasDelGasto>[2],
+  paso: PasoId, b: Parameters<typeof problemasDelGasto>[0], base: Moneda, cuentas?: Parameters<typeof problemasDelGasto>[2], o?: Parameters<typeof problemasDelGasto>[3],
 ): string | null {
-  const p = problemasDelGasto(b, base, cuentas);
+  const p = problemasDelGasto(b, base, cuentas, o);
   switch (paso) {
     case "concepto": return p.concepto ?? null;
     case "categoria": return p.categoria ?? null;
@@ -470,7 +486,7 @@ const vaciar = (antes: unknown) => (antes ? (null as unknown as undefined) : und
  *  de resultados. */
 export function datosDelGasto(
   b: BorradorGasto,
-  c: { base: Moneda; previo?: Gasto | null; opciones: readonly OpcionProveedor[]; ahora?: string },
+  c: { base: Moneda; previo?: Gasto | null; opciones: readonly OpcionProveedor[]; ahora?: string; cuentas?: readonly Pick<Procesador, "id" | "nombre">[] },
 ): Omit<Gasto, "id"> {
   const previo = c.previo ?? undefined;
   const montoNum = leerMonto(b.monto) || 0;
@@ -488,6 +504,11 @@ export function datosDelGasto(
   const propio: Record<string, unknown> = { ...extraLimpio };
   if (b.ingreso) propio.ingreso = true;
   if (b.cuenta.trim()) propio.cuenta = b.cuenta.trim();
+  /* El que se había cargado por su id: si se le cambia la cuenta, cambia el id (es el que manda). */
+  if (propio.cuentaId && c.cuentas && b.cuenta.trim()) {
+    const id = cuentaDeGasto({ extra: { cuenta: b.cuenta } }, c.cuentas);
+    if (id) propio.cuentaId = id; else delete propio.cuentaId;
+  }
   if (b.bancoRef) propio.bancoRef = b.bancoRef;
   if (b.embudoId) propio.embudoId = b.embudoId;
   if (prov.equipoId) propio.proveedorEquipoId = prov.equipoId;

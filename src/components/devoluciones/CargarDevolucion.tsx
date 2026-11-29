@@ -383,6 +383,9 @@ function Formulario({ pedido }: { pedido: PedidoDevolucion }) {
   const sugerida = venta ? procesadorDeLaVenta(e, venta.id) : undefined;
   const procesadoresPosibles = e.procesadores.filter((p) => p.activo || p.id === medio);
 
+  const primera = (n: string) => n.trim().split(/\s+/)[0].toLowerCase();
+  const hermanas = cuentaElegida ? procesadoresPosibles.filter((p) => primera(p.nombre) === primera(cuentaElegida.nombre)) : [];
+
   const filas: { etiqueta: string; valor: React.ReactNode; paso?: PasoId; falta?: boolean }[] = [
     {
       etiqueta: "Venta", paso: !previa ? "venta" : undefined, falta: !venta,
@@ -526,6 +529,8 @@ function Formulario({ pedido }: { pedido: PedidoDevolucion }) {
                 />
               ))}
             </div>
+            {/* Dos cuentas hermanas (USDT Trust y USDT Binance, las financieras) se confunden: la devolución a Erick salió de una y se cargó en la otra (28/11). */}
+            {hermanas.length > 1 && <span className="hk-help">Fijate en el comprobante de cuál salió: {hermanas.map((p) => p.nombre).join(" y ")} son cuentas distintas.</span>}
             {enPesos && (
               <Field label="Pesos que salieron de la cuenta" ayuda={ayudaPesos}>
                 <InputMonto

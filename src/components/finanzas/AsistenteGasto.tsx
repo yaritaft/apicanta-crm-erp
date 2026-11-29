@@ -12,7 +12,7 @@ import {
 } from "@/lib/gastos";
 import {
   borradorInicial, cambiosAlRepetir, datosDelGasto, esCategoriaDeEquipo, esProveedorValido, mediodia, modoDeCarga,
-  mostrarGrilla, opcionesProveedor, pasosDeCarga, problemaDelPaso, problemasDelGasto, textoParaCategoria, tipoCambioDeAjustes,
+  mostrarGrilla, opcionesProveedor, pasosDeCarga, problemaDelPaso, problemasDelGasto, puedeSeguirSinCuenta, textoParaCategoria, tipoCambioDeAjustes,
   type BorradorGasto, type ModoCarga, type OpcionProveedor, type PasoId,
 } from "@/lib/carga-gasto";
 import type { CategoriaGasto } from "@/lib/seed";
@@ -59,7 +59,7 @@ export function AsistenteGasto({ gasto, inicial, onCerrar, onListo }: {
 
   const editando = Boolean(gasto);
   const [b, setB] = useState<BorradorGasto>(() => {
-    const base = borradorInicial(e.ajustes, gasto);
+    const base = borradorInicial(e.ajustes, gasto, undefined, e.procesadores);
     if (!inicial) return base;
     /* La categoría se sugiere por lo que dice el movimiento (un ingreso «cashback» cae en Cashback). */
     const concepto = inicial.concepto ?? "";
@@ -80,7 +80,8 @@ export function AsistenteGasto({ gasto, inicial, onCerrar, onListo }: {
 
   const actual = Math.max(0, pasos.findIndex((p) => p.id === pasoId));
   const paso = pasos[actual];
-  const problema = problemaDelPaso(paso.id, b, base, e.procesadores);
+  const reglas = useMemo(() => ({ sinCuentaSePuede: Boolean(gasto) && puedeSeguirSinCuenta(e, gasto!) }), [e, gasto]);
+  const problema = problemaDelPaso(paso.id, b, base, e.procesadores, reglas);
 
   const opciones = useMemo(
     () => opcionesProveedor({ equipo: e.equipo, gastos: e.gastos }, b.categoria, b.grupo),
@@ -111,7 +112,7 @@ export function AsistenteGasto({ gasto, inicial, onCerrar, onListo }: {
   const [regularizo, setRegularizo] = useState(false);
   const avisoDeCaja = useMemo(() => {
     if (!enRevision || !(montoNum > 0)) return null;
-    const datos = datosDelGasto(b, { base, previo: gasto, opciones });
+    const datos = datosDelGasto(b, { base, previo: gasto, opciones, cuentas: e.procesadores });
     const efecto = efectoEnCaja(e, [{ ...datos, id: gasto?.id ?? "gasto_por_cargar" } as Gasto], gasto ? [gasto.id] : []);
     /* Al corregir un gasto ya cargado sólo se avisa si de verdad mueve un cierre (cambió el día, el monto o la cuenta): abrirlo para tocarle
        el nombre no tiene que decir nada. */
@@ -126,8 +127,8 @@ export function AsistenteGasto({ gasto, inicial, onCerrar, onListo }: {
   }, [enRevision, montoNum, b, base, gasto, opciones, e, regularizo, set]);
 
   function guardar() {
-    if (problemaDelPaso("revisar", b, base, e.procesadores)) return;
-    const datos = datosDelGasto(b, { base, previo: gasto, opciones });
+    if (problemaDelPaso("revisar", b, base, e.procesadores, reglas)) return;
+    const datos = datosDelGasto(b, { base, previo: gasto, opciones, cuentas: e.procesadores });
     if (gasto) {
       acciones.actualizar<Gasto>("gastos", gasto.id, datos, datos.concepto);
       onListo({ ...gasto, ...datos }, true);
@@ -158,7 +159,7 @@ export function AsistenteGasto({ gasto, inicial, onCerrar, onListo }: {
       {paso.id === "monto" && <PasoMonto b={b} set={set} base={base} convertido={convertido} M={M} />}
       {paso.id === "fecha" && <PasoFecha b={b} set={set} />}
       {paso.id === "revisar" && (
-        <PasoRevisar b={b} set={set} e={e} M={M} base={base} convertido={convertido} modo={modo} opciones={opciones} avisoDeCaja={avisoDeCaja} />
+        <PasoRevisar b={b} set={set} e={e} M={M} base={base} convertido={convertido} modo={modo} opciones={opciones} reglas={reglas} avisoDeCaja={avisoDeCaja} />
       )}
       {volverARevisar}
     </Asistente>
@@ -511,9 +512,9 @@ function PasoFecha({ b, set }: { b: BorradorGasto; set: Poner }) {
    preguntas. Cada casillero que falta se pinta de error; mientras falte
    algo, el botón de cargar queda trabado. */
 
-function PasoRevisar({ b, set, e, M, base, convertido, modo, opciones, avisoDeCaja }: {
+function PasoRevisar({ b, set, e, M, base, convertido, modo, opciones, avisoDeCaja, reglas }: {
   b: BorradorGasto; set: Poner; e: EstadoApp; M: Fmt; base: Moneda; convertido: number;
-  modo: ModoCarga; opciones: OpcionProveedor[]; avisoDeCaja?: React.ReactNode;
+  modo: ModoCarga; opciones: OpcionProveedor[]; avisoDeCaja?: React.ReactNode; reglas: { sinCuentaSePuede: boolean };
 }) {
   const [cambiando, setCambiando] = useState(false);
   const webinars = useMemo(
@@ -527,7 +528,7 @@ function PasoRevisar({ b, set, e, M, base, convertido, modo, opciones, avisoDeCa
     if (b.cuenta && !nombres.includes(b.cuenta)) nombres.push(b.cuenta);
     return nombres.map((n) => ({ valor: n, texto: n }));
   }, [e.procesadores, b.cuenta]);
-  const problemas = problemasDelGasto(b, base, e.procesadores);
+  const problemas = problemasDelGasto(b, base, e.procesadores, reglas);
   const otra = b.moneda !== base;
   const origen = modo === "repetir" ? e.gastos.find((x) => x.id === b.copiadoDe) : undefined;
 
@@ -630,6 +631,18 @@ function PasoRevisar({ b, set, e, M, base, convertido, modo, opciones, avisoDeCa
           />
         </div>
 
+        <div className="hk-field span-2">
+          <label className="hk-label" htmlFor="gasto-cuenta">{b.ingreso ? "A qué cuenta volvió" : "De qué cuenta salió"}</label>
+          <Select
+            id="gasto-cuenta" value={b.cuenta} placeholder="Elegí la cuenta" error={Boolean(problemas.cuenta)}
+            onChange={(ev) => set({ cuenta: ev.target.value })}
+            opciones={cuentasParaElegir}
+          />
+          {problemas.cuenta
+            ? <span className="hk-help" role="alert" data-error="cuenta" style={{ color: "var(--danger, #e5484d)" }}>{problemas.cuenta}</span>
+            : <span className="hk-help">{b.cuenta ? `${b.ingreso ? "Entra en" : "Sale de"} esta cuenta en la Caja y en el arqueo.` : "Un gasto de antes: puede quedar sin cuenta."}</span>}
+        </div>
+
         {!b.ingreso && (
           <div className="hk-field span-2">
             <span className="hk-label">¿Se repite?</span>
@@ -643,17 +656,6 @@ function PasoRevisar({ b, set, e, M, base, convertido, modo, opciones, avisoDeCa
 
         <span className="t-label span-2 gasto-opcional">Opcional</span>
 
-        <div className="hk-field">
-          <label className="hk-label" htmlFor="gasto-cuenta">Cuenta</label>
-          <Select
-            id="gasto-cuenta" value={b.cuenta} placeholder="Sin cuenta"
-            onChange={(ev) => set({ cuenta: ev.target.value })}
-            opciones={cuentasParaElegir}
-          />
-          {problemas.cuenta
-            ? <span className="hk-help" role="alert" data-error="cuenta" style={{ color: "var(--danger, #e5484d)" }}>{problemas.cuenta}</span>
-            : <span className="hk-help">{b.ingreso ? "A qué cuenta volvió la plata." : "De qué cuenta salió la plata."} Aparece en Transacciones.</span>}
-        </div>
         {webinars.length > 0 && (
           <div className="hk-field">
             <label className="hk-label" htmlFor="gasto-webinar">Webinar</label>

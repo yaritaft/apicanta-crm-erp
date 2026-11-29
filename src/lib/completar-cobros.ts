@@ -1,3 +1,4 @@
+import { COMISION_DE_ENVIO_MAXIMA } from "./movimientos-del-banco";
 import type { Movimiento, Pago, ProveedorPasarela } from "./types";
 
 /* ==================================================================
@@ -38,6 +39,14 @@ export function feeConBrutoEnOtraMoneda(pago: Pick<Pago, "monto">, mov: Pick<Mov
   if (!mov.brutoOriginal || !(mov.neto > 0) || !(pago.monto > 0)) return null;
   const fee = r2(pago.monto - mov.neto);
   return fee >= 0 && fee <= pago.monto * COMISION_MAXIMA ? fee : null;
+}
+
+/** Un cobro sin comisión de pasarela (USDT, una transferencia) que llegó por un poco menos de lo que se cargó: la diferencia se la quedó el envío y va
+ *  como comisión. Si no, la cuenta espera plata que nunca entró (Aldana, 28/11: US$ 878 cargados, US$ 876 en la billetera). Null: no es eso. */
+export function comisionDelEnvio(pago: Pick<Pago, "monto" | "moneda">, mov: Pick<Movimiento, "proveedor" | "monto" | "moneda" | "fee">, loDemas = 0): number | null {
+  if ((mov.proveedor !== "trust" && mov.proveedor !== "mercury") || mov.fee > 0 || pago.moneda !== mov.moneda) return null;
+  const dif = r2(pago.monto + loDemas - mov.monto);
+  return dif >= 0.01 && dif <= COMISION_DE_ENVIO_MAXIMA(mov.monto) ? dif : null;
 }
 
 /* Un minuto de diferencia no es otra fecha: es la misma, escrita distinto. */

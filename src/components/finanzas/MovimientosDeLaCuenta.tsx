@@ -7,7 +7,8 @@ import { DataTable, type Columna } from "@/components/ui/DataTable";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import { AsistenteGasto } from "@/components/finanzas/AsistenteGasto";
-import { useEstado } from "@/lib/store";
+import { acciones, useEstado } from "@/lib/store";
+import type { Gasto } from "@/lib/types";
 import { fechaLarga, money } from "@/lib/format";
 import { traerMovimientosDelBanco } from "@/lib/saldos-cliente";
 import {
@@ -15,7 +16,7 @@ import {
 } from "@/lib/movimientos-del-banco";
 
 /* ==================================================================
-   «Qué pasó en la cuenta»: lo que movió de verdad Mercury o Stripe desde el último arqueo, cada movimiento con su estado en la app.
+   «Qué pasó en la cuenta»: lo que movió de verdad la cuenta (Mercury, Stripe, Bank of America, USDT Trust) desde el último arqueo, cada movimiento con su estado en la app.
 
    Aldana (22/10): «el saldo de Mercury está bien, pero no encuentro dónde queda lo que consume Yari (un café, el teatro) ni el cashback»;
    «Stripe marca diferencia y sólo hubo un movimiento». Lo que sale del banco y no es un cobro no se guardaba en ningún lado: cuando el
@@ -23,8 +24,8 @@ import {
    de una, con el monto, el día y la cuenta puestos.
    ================================================================== */
 
-const VARIANTE: Record<EstadoEnLaApp, VarianteBadge> = { cargado: "success", parecido: "info", "no-se-carga": "neutral", falta: "warning", "en-disputa": "warning" };
-const TEXTO: Record<EstadoEnLaApp, string> = { cargado: "Cargado", parecido: "Parece cargado", "no-se-carga": "No se carga", falta: "Falta cargar", "en-disputa": "En disputa" };
+const VARIANTE: Record<EstadoEnLaApp, VarianteBadge> = { cargado: "success", parecido: "info", "no-se-carga": "neutral", falta: "warning", "en-disputa": "warning", "otra-cuenta": "warning", "otro-monto": "warning" };
+const TEXTO: Record<EstadoEnLaApp, string> = { cargado: "Cargado", parecido: "Parece cargado", "no-se-carga": "No se carga", falta: "Falta cargar", "en-disputa": "En disputa", "otra-cuenta": "En otra cuenta", "otro-monto": "Entró menos" };
 
 type Fila = MovimientoCruzado & { id: string };
 
@@ -50,12 +51,27 @@ export function MovimientosDeLaCuenta({ cuentaId, desde, onCerrar }: { cuentaId:
   const cruzados: Fila[] = useMemo(() => cruzarConLaApp(e, estado.movs).map((m) => ({ ...m, id: m.ref })), [e, estado.movs]);
   const faltan = useMemo(() => resumenDeLoQueFalta(cruzados), [cruzados]);
   const tarjeta = useMemo(() => comprasDeTarjetaQueFaltan(e, cruzados), [e, cruzados]);
-  const pendientes = cruzados.filter((m) => m.estadoApp === "falta" || m.estadoApp === "parecido" || m.estadoApp === "en-disputa");
+  const porCorregir = cruzados.filter((m) => m.estadoApp === "otra-cuenta" || m.estadoApp === "otro-monto");
+  const pendientes = cruzados.filter((m) => m.estadoApp === "falta" || m.estadoApp === "otra-cuenta" || m.estadoApp === "otro-monto" || m.estadoApp === "parecido" || m.estadoApp === "en-disputa");
   const visibles = filtro === "falta" ? pendientes : cruzados;
   const enDisputa = cruzados.filter((m) => m.estadoApp === "en-disputa");
   const retenido = enDisputa.reduce((a, m) => a + Math.abs(m.monto), 0);
   const M = (n: number, d = 2) => money(n, "USD", d);
   const nombre = cuenta?.nombre ?? cuentaId;
+
+  /* Lo que ya está cargado y la app no sabe que salió de acá: se pasa a esta cuenta, sin volver a cargarlo. */
+  function pasar(m: Fila) {
+    if (!m.pasar) return;
+    if (m.pasar.que === "devolucion") {
+      if (acciones.editarDevolucion(m.pasar.id, { procesadorId: cuentaId })) toast(`Listo: la devolución sale de ${nombre}.`);
+      return;
+    }
+    const g = e.gastos.find((x) => x.id === m.pasar!.id);
+    if (!g) return;
+    const { cuentaId: _id, ...extra } = g.extra ?? {};
+    acciones.actualizar<Gasto>("gastos", g.id, { extra: { ...extra, cuenta: nombre } }, g.concepto);
+    toast(`Listo: «${g.concepto}» sale de ${nombre}.`);
+  }
 
   const columnas: Columna<Fila>[] = [
     { clave: "fecha", titulo: "Fecha", tipo: "secondary", orden: (m) => m.fecha, celda: (m) => fechaLarga(m.fecha) },
@@ -81,6 +97,17 @@ export function MovimientosDeLaCuenta({ cuentaId, desde, onCerrar }: { cuentaId:
       celda: (m) => {
         /* Un contracargo no se carga como gasto: se confirma como devolución (la propone «Sincronizar»), que es lo que revierte la comisión. */
         if (m.estadoApp === "cargado" || m.estadoApp === "no-se-carga" || m.estadoApp === "en-disputa" || m.enDevoluciones) return null;
+        if (m.estadoApp === "otra-cuenta") return (
+          <span className="row" style={{ gap: 6 }}>
+            <Button sm variante="secondary" onClick={() => pasar(m)}>{m.monto < 0 ? `Salió de ${nombre}` : `Entró a ${nombre}`}</Button>
+            <Button sm variante="ghost" onClick={() => setCargando({ mov: m, comoIngreso: m.monto > 0 })}>Es otra cosa</Button>
+          </span>
+        );
+        if (m.estadoApp === "otro-monto" && m.deMas) return (
+          <Button sm variante="secondary" onClick={() => { if (acciones.anotarComisionDelEnvio(m.deMas!.pagoId)) toast(`Listo: ${M(m.deMas!.monto)} quedaron como comisión del envío.`); }}>
+            Anotar {M(m.deMas.monto)} de comisión
+          </Button>
+        );
         if (m.tipo === "contracargo" && !m.cargableComoGasto) return null;
         /* Bank of America no tiene «Sincronizar» para lo que le llega de otra cuenta: se carga a mano como movimiento entre cuentas. */
         if (m.tipo === "pase" && m.cuentaId === "proc_bofa") return <span className="t-sm t-subtle">Se carga en Caja → Movimiento entre cuentas</span>;
@@ -111,7 +138,13 @@ export function MovimientosDeLaCuenta({ cuentaId, desde, onCerrar }: { cuentaId:
         {estado.cargando && <p className="t-sm t-muted">Leyendo los movimientos de {nombre}…</p>}
         {!estado.cargando && estado.conectada && !estado.error && (
           <div className="stack-3">
-            {(faltan.n > 0 || !tarjeta) && (
+            {porCorregir.length > 0 && (
+              <p className="t-sm" style={{ margin: 0 }}>
+                <strong>{porCorregir.length === 1 ? "1 movimiento ya está cargado, pero no como pasó en la cuenta" : `${porCorregir.length} movimientos ya están cargados, pero no como pasaron en la cuenta`}</strong>
+                : corregilos con un toque, sin cargarlos de nuevo.
+              </p>
+            )}
+            {(faltan.n > 0 || (!tarjeta && porCorregir.length === 0)) && (
               <p className="t-sm" style={{ margin: 0 }}>
                 {faltan.n === 0
                   ? <><strong>Todo lo que movió la cuenta ya está en la app.</strong> Si el saldo no da, puede ser plata que el banco todavía no asentó.</>

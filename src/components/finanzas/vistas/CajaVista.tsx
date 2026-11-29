@@ -19,7 +19,7 @@ import {
 import "./arqueo-detalle.css";
 import { arqueoVivo, cuentasDelArqueo, esperadoDelArqueo } from "@/lib/arqueo";
 import { cambioDeLlegada, conLlegadasDichas, estabaEnCamino, pasesParaPreguntar, pistasDeLlegada, rutaDe, saldosEsperados } from "@/lib/traspasos";
-import { controlarSaldos, quePasa, saldoParaElArqueo, textoDeLoPendiente, TOLERANCIA_DE_SALDO, type ControlDeSaldos } from "@/lib/saldos-reales";
+import { controlarSaldos, cuentaConMovimientos, quePasa, saldoParaElArqueo, textoDeLoPendiente, TOLERANCIA_DE_SALDO, type ControlDeSaldos } from "@/lib/saldos-reales";
 import { traerSaldosReales } from "@/lib/saldos-cliente";
 import { useSaldosReales, type LecturaDeSaldos } from "@/lib/useSaldosReales";
 import { SaldosVista } from "@/components/finanzas/vistas/SaldosVista";
@@ -316,7 +316,7 @@ function ControlDeSaldosCard({ e, lectura, onArquear }: { e: EstadoApp; lectura:
     () => (estado.resp && estado.cuando ? controlarSaldos(e, estado.resp.saldos, estado.cuando) : null),
     [e, estado.resp, estado.cuando],
   );
-  /* Qué movió de verdad una cuenta desde el último arqueo (Mercury, Stripe): lo que falta cargar es lo que hace que el saldo no dé. */
+  /* Qué movió de verdad una cuenta desde el último arqueo: lo que falta cargar es lo que hace que el saldo no dé. */
   const [verCuenta, setVerCuenta] = useState<string | null>(null);
   const desdeElArqueo = ultimoArqueo(e)?.fecha ?? new Date(Date.now() - 14 * 86400000).toISOString();
   if (!nube) return null;
@@ -370,7 +370,7 @@ function ControlDeSaldosCard({ e, lectura, onArquear }: { e: EstadoApp; lectura:
                 {/* Si lo que está en camino ya explica la diferencia, la frase lo dice con sus montos: la nota (que repite lo mismo) queda en el globito del saldo. */}
                 <span role="cell" className="t-sm t-muted">
                   {quePasa(f)}{f.nota && f.lectura !== "da-con-pendientes" ? ` ${f.nota}` : ""}
-                  {(f.cuentaId === "proc_mercury" || f.cuentaId === "proc_stripe" || f.cuentaId === "proc_bofa") && (
+                  {cuentaConMovimientos(f.cuentaId) && (
                     <> <button type="button" className="link" onClick={() => setVerCuenta(f.cuentaId)}>Ver qué pasó en la cuenta</button></>
                   )}
                 </span>
