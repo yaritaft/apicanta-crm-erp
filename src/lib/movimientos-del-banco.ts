@@ -106,6 +106,9 @@ export function movimientoDeStripe(t: Record<string, unknown>, cuentaId: ID): Mo
   let tipo: TipoDelBanco;
   if (/^(charge|payment)$/.test(tipoCrudo)) tipo = "cobro";
   else if (/refund/.test(tipoCrudo)) tipo = "reembolso";
+  /* La comisión por contestar una disputa («Card Dispute Countered Fee»: 15, que Stripe devuelve si se gana) no es la plata disputada: se carga como una
+     comisión, y la devuelta como un ingreso (28/11: los 15 decían «no hay nada que cargar» y Stripe quedaba con 15 de más). */
+  else if (/(dispute|chargeback).*\bfee\b/i.test(descripcion)) tipo = "comision";
   else if (/chargeback|dispute/i.test(`${tipoCrudo} ${descripcion}`)) tipo = "contracargo";
   else if (/^payout/.test(tipoCrudo) || /withdrawal/i.test(descripcion)) tipo = "pase";
   else if (/fee/.test(tipoCrudo)) tipo = "comision";
@@ -162,6 +165,8 @@ export interface MovimientoCruzado extends MovimientoDelBanco {
   enDevoluciones?: boolean;
   /* Una disputa que se perdió: lo que Stripe retiró ya no es «a ver qué pasa», se carga como gasto (aparece el botón). */
   cargableComoGasto?: boolean;
+  /* El cobro llegó y todavía no se ató a ninguna venta. */
+  sinVenta?: boolean;
   /* Sólo en «otra-cuenta»: lo que hay que pasar a esta cuenta. */
   pasar?: { que: "gasto" | "devolucion"; id: ID };
   /* Sólo en «otro-monto»: el cobro y lo que se cargó de más. */
@@ -231,6 +236,10 @@ export function cruzarConLaApp(
           donde: `El cobro está cargado por ${dinero(atados[0].monto)} y a la cuenta entraron ${dinero(m.monto)}: los otros ${dinero(deMas)} se los quedó el envío.`,
         };
       }
+    }
+    /* Está en Conciliación pero todavía no es de nadie: la plata ya está en la cuenta y la app no la espera. Por eso sobra. */
+    if (cobro && m.monto > 0 && cobro.estado === "pendiente" && !cobro.pagoId && !(e.pagos ?? []).some((p) => p.movimientoId === cobro.id)) {
+      return { ...m, estadoApp: "falta", sinVenta: true, donde: `${cobro.clienteNombre ? `El cobro de ${cobro.clienteNombre}` : "El cobro"} (${dinero(cobro.monto)}) está en Conciliación sin su venta: al atarlo, la app lo cuenta.` };
     }
     if (cobro) return { ...m, estadoApp: "cargado", donde: "Está como cobro en Conciliación." };
     if (m.refApp.some((r) => pases.has(`${proveedor}:${r}`)) || pases.has(m.ref)) return { ...m, estadoApp: "cargado", donde: "Está como movimiento entre cuentas." };
@@ -348,11 +357,12 @@ const deQuien = (e: Partial<Pick<EstadoApp, "ventas">>, ventaId?: ID) => {
   return quien ? ` de ${quien}` : "";
 };
 
-/** Lo que falta cargar: cuántos movimientos y cuánto sube o baja el saldo. Lo pendiente no cuenta (el banco todavía no lo asentó). */
+/** Lo que falta cargar: cuántos movimientos y cuánto sube o baja el saldo. Lo pendiente no cuenta (el banco todavía no lo asentó), salvo en Stripe: su saldo
+ *  ya suma lo que está por liberarse. */
 export function resumenDeLoQueFalta(movs: readonly MovimientoCruzado[]): { n: number; sale: number; entra: number } {
   let n = 0, sale = 0, entra = 0;
   for (const m of movs) {
-    if (m.estadoApp !== "falta" || m.pendiente) continue;
+    if (m.estadoApp !== "falta" || (m.pendiente && !m.ref.startsWith("stripe:"))) continue;
     n++;
     if (m.monto < 0) sale += -m.monto; else entra += m.monto;
   }

@@ -79,7 +79,7 @@ const gasto = (extra: Partial<Gasto> & Record<string, unknown>): Gasto => ({
 
 test("cruzar con la app: lo que ya está como cobro, pase o gasto se marca; lo parecido se ofrece; lo demás falta", () => {
   const e = estadoBase();
-  e.movimientos = [{ id: "mov1", proveedor: "mercury", referencia: "cobro1", estado: "pendiente" } as Movimiento];
+  e.movimientos = [{ id: "mov1", proveedor: "mercury", referencia: "cobro1", estado: "conciliado" } as Movimiento];
   e.traspasos = [{ id: "t1", llegadaRef: "mercury:pase1", salidaRef: "stripe:po_1" } as Traspaso];
   e.gastos = [gasto({ id: "g_ref", concepto: "Ya cargado", extra: { cuenta: "Mercury", bancoRef: "mercury:ya" }, monto: 40 }), gasto({ id: "g_parecido", concepto: "Café", monto: 7.5 })];
   const movs: MovimientoDelBanco[] = [
@@ -293,7 +293,7 @@ test("una llegada a la cuenta se reconoce igual, por lo que llegó y el día que
   e.traspasos = [{ ...e.traspasos[0], llegadaRef: "a-mano" }];
   assert.equal(cruzarConLaApp(e, [llegada])[0].estadoApp, "cargado");
   /* El cobro ya entrado a Conciliación manda, como siempre. */
-  e.movimientos = [{ id: "mov1", proveedor: "mercury", referencia: "ll", estado: "pendiente" } as Movimiento];
+  e.movimientos = [{ id: "mov1", proveedor: "mercury", referencia: "ll", estado: "conciliado" } as Movimiento];
   assert.match(cruzarConLaApp(e, [llegada])[0].donde ?? "", /como cobro/);
 });
 

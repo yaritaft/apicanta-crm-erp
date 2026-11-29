@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { RefreshCw } from "lucide-react";
 import { Badge, Button, Chip, type VarianteBadge } from "@/components/ui/ui";
 import { DataTable, type Columna } from "@/components/ui/DataTable";
@@ -32,6 +33,7 @@ type Fila = MovimientoCruzado & { id: string };
 export function MovimientosDeLaCuenta({ cuentaId, desde, onCerrar }: { cuentaId: string; desde: string; onCerrar: () => void }) {
   const e = useEstado();
   const toast = useToast();
+  const router = useRouter();
   const cuenta = e.procesadores.find((p) => p.id === cuentaId);
   const [estado, setEstado] = useState<{ cargando: boolean; error?: string; movs: MovimientoDelBanco[]; avisos: string[]; conectada: boolean }>({ cargando: true, movs: [], avisos: [], conectada: true });
   const [filtro, setFiltro] = useState<"falta" | "todos">("falta");
@@ -90,7 +92,7 @@ export function MovimientosDeLaCuenta({ cuentaId, desde, onCerrar }: { cuentaId:
     },
     {
       clave: "estado", titulo: "En la app", orden: (m) => TEXTO[m.estadoApp],
-      celda: (m) => <span title={m.donde}><Badge variante={VARIANTE[m.estadoApp]}>{TEXTO[m.estadoApp]}</Badge>{m.donde && (m.estadoApp !== "falta" || m.tipo === "contracargo" || m.enDevoluciones || m.cargableComoGasto) && <span className="t-sm t-subtle" style={{ display: "block", maxWidth: 360, whiteSpace: "normal" }}>{m.donde}</span>}</span>,
+      celda: (m) => <span title={m.donde}><Badge variante={VARIANTE[m.estadoApp]}>{TEXTO[m.estadoApp]}</Badge>{m.donde && (m.estadoApp !== "falta" || m.tipo === "contracargo" || m.enDevoluciones || m.sinVenta || m.cargableComoGasto) && <span className="t-sm t-subtle" style={{ display: "block", maxWidth: 360, whiteSpace: "normal" }}>{m.donde}</span>}</span>,
     },
     {
       clave: "accion", titulo: "",
@@ -111,6 +113,7 @@ export function MovimientosDeLaCuenta({ cuentaId, desde, onCerrar }: { cuentaId:
         if (m.tipo === "contracargo" && !m.cargableComoGasto) return null;
         /* Bank of America no tiene «Sincronizar» para lo que le llega de otra cuenta: se carga a mano como movimiento entre cuentas. */
         if (m.tipo === "pase" && m.cuentaId === "proc_bofa") return <span className="t-sm t-subtle">Se carga en Caja → Movimiento entre cuentas</span>;
+        if (m.sinVenta) return <Button sm variante="secondary" onClick={() => router.push("/conciliacion")}>Ir a Conciliación</Button>;
         if (m.tipo === "cobro" || m.tipo === "pase") return <span className="t-sm t-subtle">Entra con «Sincronizar»</span>;
         return (
           <span className="row" style={{ gap: 6 }}>

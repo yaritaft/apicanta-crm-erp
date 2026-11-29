@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { cruzarConLaApp, movimientosDeUsdt, COMISION_DE_ENVIO_MAXIMA } from "@/lib/movimientos-del-banco";
+import { cruzarConLaApp, movimientoDeStripe, movimientosDeUsdt, resumenDeLoQueFalta, COMISION_DE_ENVIO_MAXIMA } from "@/lib/movimientos-del-banco";
 import { comisionDelEnvio } from "@/lib/completar-cobros";
 import { saldosEsperados } from "@/lib/traspasos";
 import { cuentaConMovimientos, FUENTES_DE_SALDO } from "@/lib/saldos-reales";
@@ -133,4 +133,21 @@ test("toda cuenta que se lee sola tiene su «Qué pasó»: el botón y el servid
     assert.match(readFileSync("src/app/api/pasarelas/movimientos/route.ts", "utf8"), new RegExp(`${id}: movimientosDe`), id);
   }
   assert.match(readFileSync("src/components/finanzas/vistas/SaldosVista.tsx", "utf8"), /Ver por qué/);
+});
+
+test("Stripe: la comisión de una disputa no es la disputa, y un cobro sin venta no figura como cargado", () => {
+  const t = (id: string, net: number, x: object) => movimientoDeStripe({ id, net, amount: net, created: T0 / 1000, ...x }, "proc_stripe")!;
+  const fee = { type: "stripe_fee", description: "Card Dispute Countered Fee (2026-10-21)" };
+  const movs = [t("a", -3000, fee), t("b", 1500, fee), t("c", 133810, { type: "payment", source: "py_1", status: "pending", description: "Subscription update" })];
+  assert.deepEqual(movs.map((m) => m.tipo), ["comision", "comision", "cobro"]);
+  const e = estado();
+  e.gastos = [{ id: "g30", concepto: "contracargo stripe", monto: 30, moneda: "USD", fecha: "2026-11-28T15:00:00Z", extra: { cuenta: "Stripe" } }];
+  e.movimientos = [{ id: "mv", proveedor: "stripe", referencia: "py_1", monto: 1400, neto: 1338.1, fee: 61.9, moneda: "USD", estado: "pendiente", procesadorId: "proc_stripe", clienteNombre: "Cliente Dos" }];
+  const r = cruzarConLaApp(e, movs);
+  assert.deepEqual(r.map((m) => m.estadoApp), ["parecido", "falta", "falta"]);
+  assert.ok(r[2].sinVenta);
+  assert.match(r[2].donde!, /Cliente Dos.*sin su venta/);
+  assert.deepEqual(resumenDeLoQueFalta(r), { n: 2, sale: 0, entra: 1353.1 }, "los 1.353 que sobraban en Stripe el 29/11, al centavo");
+  e.movimientos[0].estado = "conciliado";
+  assert.equal(cruzarConLaApp(e, movs)[2].estadoApp, "cargado");
 });
