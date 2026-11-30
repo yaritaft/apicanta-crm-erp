@@ -21,7 +21,14 @@ import type { SituacionAlumno } from "./situacion-alumno";
 
 export interface UsuarioWisboo { id: string; nombre: string; email: string; telefono: string; pais: string; creadoEn: string }
 export interface AccesoWisboo { id: string; usuarioId: string; productoId: string; producto: string; creadoEn: string; vence: string | null; estado: string; progreso: number | null }
-export interface LecturaWisboo { usuarios: UsuarioWisboo[]; accesos: AccesoWisboo[]; /* Lo que no se pudo leer entero. */ incompleta?: string }
+/* Cómo salió la lectura, en números: lo que Wisboo dice que hay contra lo que se leyó de verdad (sin repetidos). `sinUsuario`: accesos que
+   Wisboo cuenta y vienen sin la persona (una cuenta borrada): no son de nadie. */
+export interface DiagnosticoWisboo {
+  cuentas: { total: number | null; leidas: number };
+  accesos: { total: number | null; leidos: number; repetidos: number; sinUsuario: number };
+  productos: { id: string; nombre: string; total: number | null; leidos: number; sinUsuario: number; sinAcceso: number }[];
+}
+export interface LecturaWisboo { usuarios: UsuarioWisboo[]; accesos: AccesoWisboo[]; /* Lo que no se pudo leer entero. */ incompleta?: string; diagnostico?: DiagnosticoWisboo }
 
 export interface AlumnoDelCruce {
   id: string; nombre: string; email: string; leadId: string | null; inicio: string; plan: string;

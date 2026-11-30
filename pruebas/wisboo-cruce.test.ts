@@ -169,6 +169,66 @@ test("leerWisboo recorre todas las páginas aunque Wisboo devuelva menos de las 
   }
 });
 
+/* Wisboo de mentira: pagina de a 10, con `orden` distinto en cada página (como el de verdad, que repite filas y saltea otras). */
+const CURSO = (n: number) => ({ id: ["PRO-019fd69d87b070648850ba3e5e53e", "PRO-019fd69d6bfd7aec822705c2bb262"][n], name: ["Mentoria (Hackear IT)", "Bonos"][n] });
+async function conWisboo(o: { accesos: Record<string, unknown>[]; filtra: boolean; desordena: boolean }, hacer: () => Promise<void>) {
+  const antes = { f: globalThis.fetch, k: process.env.WISBOO_API_KEY, s: process.env.WISBOO_STORE_ID };
+  process.env.WISBOO_API_KEY = "x"; process.env.WISBOO_STORE_ID = "t";
+  const usuarios = Array.from({ length: 40 }, (_, i) => ({ id: `U${i}`, name: "N", last_name: String(i), email: `u${i}@x.com` }));
+  globalThis.fetch = (async (url: unknown) => {
+    const x = new URL(String(url));
+    const n = Number(x.searchParams.get("page"));
+    let lista = (x.pathname.endsWith("/users") ? usuarios : o.accesos) as Record<string, { id?: string } & unknown>[];
+    if (o.filtra && !x.pathname.endsWith("/users")) {
+      const ps = x.searchParams.getAll("product_id[]"), us = x.searchParams.getAll("user_id[]");
+      lista = lista.filter((a) => (!ps.length || ps.includes((a.product as { id: string }).id)) && (!us.length || us.includes((a.user as { id?: string } | null)?.id ?? "")));
+    }
+    /* Cada página mira la lista corrida: las últimas filas de una se repiten en la otra y otras no salen nunca. */
+    const corrida = o.desordena && lista.length > 10 && n > 1 ? [...lista.slice(17), ...lista.slice(0, 17)] : lista;
+    const desde = o.desordena && n > 1 ? (n - 1) * 10 - 6 : (n - 1) * 10;
+    return new Response(JSON.stringify({ data: corrida.slice(desde, desde + 10), metadata: { total_record_count: lista.length } }), { status: 200 });
+  }) as typeof fetch;
+  try { await hacer(); } finally {
+    globalThis.fetch = antes.f;
+    for (const [k, v] of [["WISBOO_API_KEY", antes.k], ["WISBOO_STORE_ID", antes.s]] as const) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+  }
+}
+const accesosDe = (cuantos: number) => Array.from({ length: cuantos }, (_, i) => ({ id: `A${i}`, status: "with_access", created_at: "2025-01-01", user: { id: `U${i % 40}`, email: `u${i % 40}@x.com` }, product: CURSO(i < 40 ? 0 : 1) }));
+
+test("aunque Wisboo repita filas entre páginas y saltee otras, se leen todos los accesos (30/11: 1.232 contados como si fueran 1.364)", async () => {
+  const { leerWisboo } = await import("@/lib/wisboo-cruce-servidor");
+  await conWisboo({ accesos: accesosDe(75), filtra: true, desordena: true }, async () => {
+    const l = await leerWisboo();
+    assert.equal(l.accesos.length, 75);
+    assert.equal(l.diagnostico?.accesos.total, 75);
+    assert.ok(l.diagnostico!.accesos.repetidos > 0, "la lista general traía repetidas");
+    assert.deepEqual(l.diagnostico!.productos.filter((p) => p.total).map((p) => [p.nombre, p.total, p.leidos]), [["Mentoria (Hackear IT)", 40, 40], ["Bonos", 35, 35]]);
+    /* Las cuentas no se pueden filtrar: si faltan, se dice cuántas. */
+    assert.equal(l.usuarios.length, 40, "la que no vino en la lista entra por su acceso");
+  });
+});
+
+test("si Wisboo repite filas y además ignora los filtros, no se da por entera: se avisa cuánto faltó", async () => {
+  const { leerWisboo } = await import("@/lib/wisboo-cruce-servidor");
+  await conWisboo({ accesos: accesosDe(75), filtra: false, desordena: true }, async () => {
+    const l = await leerWisboo();
+    assert.ok(l.accesos.length < 75);
+    assert.match(l.incompleta ?? "", new RegExp(`${75 - l.accesos.length} accesos`), "antes se comparaban las filas repetidas contra el total y pasaba por completa");
+  });
+});
+
+test("un acceso sin la persona (una cuenta borrada) no es de nadie: no se cruza, pero se cuenta", async () => {
+  const { leerWisboo } = await import("@/lib/wisboo-cruce-servidor");
+  const accesos = accesosDe(30).map((a, i) => (i < 4 ? { ...a, user: null as never } : a));
+  await conWisboo({ accesos, filtra: true, desordena: false }, async () => {
+    const l = await leerWisboo();
+    assert.equal(l.accesos.length, 26);
+    assert.equal(l.diagnostico?.accesos.sinUsuario, 4);
+    assert.equal(l.diagnostico?.accesos.leidos, 30);
+    assert.equal(l.incompleta, undefined, "no faltó leer nada");
+  });
+});
+
 test("la ruta pide ver Alumnos para leer y editar para escribir; lo único que escribe en Wisboo es sacar el acceso de quien está afuera; y el aviso lleva a la solapa", () => {
   const ruta = readFileSync("src/app/api/wisboo/cruce/route.ts", "utf8");
   assert.match(ruta, /GET[\s\S]*exigirArea\(peticion, \["alumnos"\], 1, \{ cerrado: true \}\)/);

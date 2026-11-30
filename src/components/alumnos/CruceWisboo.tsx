@@ -14,7 +14,7 @@ import { useAcceso } from "@/lib/acceso";
 import { puedeEditar } from "@/lib/permisos";
 import { bajarCSV } from "@/lib/agendas-descarga";
 import { buscarPersonas } from "@/lib/texto-parecido";
-import { csvDeWisboo, type FilaWisboo, type GrupoWisboo, type ResultadoCruce } from "@/lib/wisboo-cruce";
+import { csvDeWisboo, type DiagnosticoWisboo, type FilaWisboo, type GrupoWisboo, type ResultadoCruce } from "@/lib/wisboo-cruce";
 import { SITUACION_ALUMNO } from "@/lib/situacion-alumno";
 import { formatoDia, hoyDelNegocio } from "@/lib/seguimiento";
 import { diaDeNegocio } from "@/lib/dia-negocio";
@@ -30,7 +30,7 @@ import "@/components/cs/cs.css";
    Se vuelve a leer sola una vez por día y avisa si aparece alguien nuevo.
    ================================================================== */
 
-type Cruce = ResultadoCruce & { hechoEn: string | null; hechoPor?: string; incompleta?: string | null };
+type Cruce = ResultadoCruce & { hechoEn: string | null; hechoPor?: string; incompleta?: string | null; diagnostico?: DiagnosticoWisboo | null };
 type Vista = "no-esta" | "parecido" | "revisar" | "afuera" | "sin-wisboo" | "todos" | "no-es-alumno";
 
 const GRUPO: Record<GrupoWisboo, { texto: string; variante: "danger" | "warning" | "success" | "info" | "neutral" }> = {
@@ -185,6 +185,12 @@ export function CruceWisboo() {
           <span className="rep-chico"><b className="t-num">{num(c.sinWisboo.length)}</b>Activos sin Wisboo</span>
         </div>
       </section>
+      {/* Los mismos números que el panel de Wisboo, curso por curso: si no coinciden, la lectura está mal. */}
+      {c.diagnostico && c.diagnostico.productos.some((p) => p.total) && (
+        <p className="t-sm t-subtle" style={{ margin: 0 }}>
+          En Wisboo: {c.diagnostico.productos.filter((p) => p.total).sort((a, b) => (b.total ?? 0) - (a.total ?? 0)).map((p) => `${p.nombre.replace(/^Mentor[ií]a \((.+)\)$/, "$1")} ${num(p.total ?? 0)}`).join(" · ")}. Una persona puede tener más de un curso.
+        </p>
+      )}
       {c.incompleta && <div className="aviso-tipo" role="status"><span>{c.incompleta}: los números pueden estar incompletos. Tocá «Actualizar» más tarde.</span></div>}
 
       <Card className="cs-t" style={{ padding: 0, overflow: "hidden" }}>

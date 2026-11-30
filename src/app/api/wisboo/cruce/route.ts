@@ -26,7 +26,7 @@ const falla = (e: unknown) => {
   return NextResponse.json({ error: "No se pudo hacer el cruce." }, { status: 500 });
 };
 const respuesta = async (db: NonNullable<ReturnType<typeof nubeServidor>>, fila: CruceGuardado | null) =>
-  fila ? { hechoEn: fila.hechoEn, hechoPor: fila.hechoPor, incompleta: fila.datos.incompleta ?? null, ...(await cruzar(db, fila.datos)) } : { hechoEn: null };
+  fila ? { hechoEn: fila.hechoEn, hechoPor: fila.hechoPor, incompleta: fila.datos.incompleta ?? null, diagnostico: fila.datos.diagnostico ?? null, ...(await cruzar(db, fila.datos)) } : { hechoEn: null };
 
 export async function GET(peticion: Request) {
   const noPuede = await exigirArea(peticion, ["alumnos"], 1, { cerrado: true });

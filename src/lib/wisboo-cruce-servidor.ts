@@ -4,8 +4,9 @@ import { claveEmail, limpiarEmail } from "./contactos";
 import { indiceDeSituaciones } from "./situacion-alumno";
 import { otrosEmails } from "./duplicados";
 import {
-  accesosParaLaFicha, altaDesdeWisboo, cruzarConWisboo, idAlumnoDeWisboo, type AccesoWisboo, type AlumnoDelCruce, type FilaWisboo, type LecturaWisboo, type PersonaDelCruce, type ResultadoCruce, type UsuarioWisboo,
+  accesosParaLaFicha, accesoVigente, altaDesdeWisboo, cruzarConWisboo, idAlumnoDeWisboo, type AccesoWisboo, type AlumnoDelCruce, type DiagnosticoWisboo, type FilaWisboo, type LecturaWisboo, type PersonaDelCruce, type ResultadoCruce, type UsuarioWisboo,
 } from "./wisboo-cruce";
+import { PRODUCTOS_WISBOO } from "./accesos-alumnos";
 import { quitarAccesos } from "./accesos-servidor";
 import { diaDeNegocio } from "./dia-negocio";
 import type { Alumno, Contacto, Cuota, Lead, Producto, SeguimientoAlumno, Venta } from "./types";
@@ -27,11 +28,11 @@ const hay = () => Boolean(process.env.WISBOO_API_KEY && process.env.WISBOO_STORE
 export class ErrorWisboo extends Error {}
 
 type Pagina = { data?: unknown[]; metadata?: { total_record_count?: number } };
-async function pagina(ruta: string, n: number): Promise<Pagina> {
+async function pagina(ruta: string, n: number, filtro = ""): Promise<Pagina> {
   for (let intento = 0; ; intento++) {
     let r: Response;
     try {
-      r = await fetch(`${base()}/${ruta}?page=${n}&size=100`, {
+      r = await fetch(`${base()}/${ruta}?page=${n}&size=100${filtro}`, {
         headers: { Authorization: `Bearer ${process.env.WISBOO_API_KEY}` }, cache: "no-store", signal: AbortSignal.timeout(ESPERA_MS),
       });
     } catch {
@@ -45,23 +46,28 @@ async function pagina(ruta: string, n: number): Promise<Pagina> {
   }
 }
 
+type Fila = Record<string, unknown>;
+const texto = (x: unknown): string => (typeof x === "string" ? x.trim() : typeof x === "number" ? String(x) : "");
+const deUsuario = (a: Fila): Fila => (a.user ?? {}) as Fila;
+const deProducto = (a: Fila): Fila => (a.product ?? {}) as Fila;
+
 /** Todas las filas de una lista. Wisboo devuelve las que quiere por página (50 aunque se pidan 100): las páginas se cuentan con las que
  *  devolvió de verdad. */
-async function todas(ruta: string): Promise<{ filas: Record<string, unknown>[]; total: number | null }> {
-  const primera = await pagina(ruta, 1);
-  const filas = [...((primera.data ?? []) as Record<string, unknown>[])];
+async function todas(ruta: string, filtro = ""): Promise<{ filas: Fila[]; total: number | null }> {
+  const primera = await pagina(ruta, 1, filtro);
+  const filas = [...((primera.data ?? []) as Fila[])];
   const total = typeof primera.metadata?.total_record_count === "number" ? primera.metadata.total_record_count : null;
   const porPagina = Math.max(1, filas.length);
   const ultima = total !== null ? Math.min(400, Math.ceil(total / porPagina)) : null;
   if (ultima !== null) {
     for (let n = 2; n <= ultima; n += EN_PARALELO) {
-      const tanda = await Promise.all(Array.from({ length: Math.min(EN_PARALELO, ultima - n + 1) }, (_, i) => pagina(ruta, n + i)));
-      for (const p of tanda) filas.push(...((p.data ?? []) as Record<string, unknown>[]));
+      const tanda = await Promise.all(Array.from({ length: Math.min(EN_PARALELO, ultima - n + 1) }, (_, i) => pagina(ruta, n + i, filtro)));
+      for (const p of tanda) filas.push(...((p.data ?? []) as Fila[]));
     }
   } else {
     for (let n = 2; n <= 400; n++) {
-      const p = await pagina(ruta, n);
-      const xs = (p.data ?? []) as Record<string, unknown>[];
+      const p = await pagina(ruta, n, filtro);
+      const xs = (p.data ?? []) as Fila[];
       if (!xs.length) break;
       filas.push(...xs);
     }
@@ -69,29 +75,91 @@ async function todas(ruta: string): Promise<{ filas: Record<string, unknown>[]; 
   return { filas, total };
 }
 
-const texto = (x: unknown): string => (typeof x === "string" ? x.trim() : typeof x === "number" ? String(x) : "");
+/* Cuántas personas por pedido al completar: con 6 cursos como mucho, sus accesos entran en una sola página. */
+const PERSONAS_POR_PEDIDO = 8;
+
+/** Los accesos, enteros. La lista general puede repetir filas entre páginas y saltear otras (Wisboo no ordena igual dos páginas pedidas por
+ *  separado): el 30/11 se contaron 1.232 como si fueran todos y en el panel de Wisboo había 1.364. Por eso se cuenta por id, se vuelve a pedir
+ *  curso por curso y, si todavía falta, persona por persona (una sola página: ahí no hay orden que valga). */
+async function leerAccesos(usuarioIds: readonly string[]): Promise<{ filas: Fila[]; diagnostico: Pick<DiagnosticoWisboo, "accesos" | "productos"> }> {
+  const general = await todas("product_accesses");
+  const porId = new Map<string, Fila>();
+  const sumar = (xs: readonly Fila[]) => { for (const x of xs) { const id = texto(x.id); if (id) porId.set(id, x); } };
+  sumar(general.filas);
+  const repetidos = general.filas.length - porId.size;
+
+  const nombres = new Map(PRODUCTOS_WISBOO.map((p) => [p.id, p.nombre] as const));
+  for (const x of porId.values()) { const p = deProducto(x); if (texto(p.id)) nombres.set(texto(p.id), texto(p.name) || nombres.get(texto(p.id)) || ""); }
+  const totales = new Map<string, number | null>();
+  for (const id of nombres.keys()) {
+    const r = await todas("product_accesses", `&product_id[]=${encodeURIComponent(id)}`);
+    /* Si Wisboo ignora el filtro (como el de mail en las cuentas), lo que devuelve no es de ese curso: no sirve para contarlo. */
+    if (r.filas.some((x) => texto(deProducto(x).id) !== id)) break;
+    sumar(r.filas);
+    totales.set(id, r.total);
+  }
+  const esperados = (): number | null => {
+    const suma = [...totales.values()].reduce<number | null>((a, t) => (a === null || t === null ? null : a + t), 0);
+    return totales.size === nombres.size && suma !== null ? Math.max(suma, general.total ?? 0) : general.total;
+  };
+  const faltan = () => { const e = esperados(); return e !== null && porId.size < e; };
+  if (faltan()) {
+    const ids = [...new Set([...usuarioIds, ...[...porId.values()].map((x) => texto(deUsuario(x).id))].filter(Boolean))];
+    const tandas = Array.from({ length: Math.ceil(ids.length / PERSONAS_POR_PEDIDO) }, (_, i) => ids.slice(i * PERSONAS_POR_PEDIDO, (i + 1) * PERSONAS_POR_PEDIDO));
+    let anda = true;
+    for (let i = 0; i < tandas.length && anda; i += EN_PARALELO) {
+      const rs = await Promise.all(tandas.slice(i, i + EN_PARALELO).map(async (t) => {
+        const r = await todas("product_accesses", t.map((u) => `&user_id[]=${encodeURIComponent(u)}`).join(""));
+        const pedidos = new Set(t);
+        return { filas: r.filas, vale: r.filas.every((x) => pedidos.has(texto(deUsuario(x).id))) };
+      }));
+      for (const r of rs) { if (r.vale) sumar(r.filas); else anda = false; }
+    }
+  }
+  const filas = [...porId.values()];
+  return {
+    filas,
+    diagnostico: {
+      accesos: { total: esperados(), leidos: filas.length, repetidos, sinUsuario: filas.filter((x) => !texto(deUsuario(x).id)).length },
+      productos: [...nombres].map(([id, nombre]) => {
+        const suyos = filas.filter((x) => texto(deProducto(x).id) === id);
+        return {
+          id, nombre, total: totales.get(id) ?? null, leidos: suyos.length, sinUsuario: suyos.filter((x) => !texto(deUsuario(x).id)).length,
+          sinAcceso: suyos.filter((x) => !accesoVigente({ vence: texto(x.access_due_date) || null, estado: texto(x.status) }, Date.now())).length,
+        };
+      }),
+    },
+  };
+}
 
 export async function leerWisboo(): Promise<LecturaWisboo> {
   if (!hay()) throw new ErrorWisboo("Falta la clave de Wisboo en Vercel.");
   const us = await todas("users");
-  const ac = await todas("product_accesses");
   const usuarios = new Map<string, UsuarioWisboo>();
   for (const u of us.filas) {
     const id = texto(u.id);
     if (id) usuarios.set(id, { id, nombre: `${texto(u.name)} ${texto(u.last_name) === "-" ? "" : texto(u.last_name)}`.trim(), email: texto(u.email).toLowerCase(), telefono: texto(u.phone), pais: texto(u.country), creadoEn: texto(u.created_at) });
   }
+  const leidas = usuarios.size;
+  const ac = await leerAccesos([...usuarios.keys()]);
   const accesos = new Map<string, AccesoWisboo>();
   for (const a of ac.filas) {
     const id = texto(a.id);
-    const u = (a.user ?? {}) as Record<string, unknown>, p = (a.product ?? {}) as Record<string, unknown>;
+    const u = deUsuario(a), p = deProducto(a);
     const usuarioId = texto(u.id);
+    /* Sin la persona no es de nadie: queda contado en el diagnóstico. */
     if (!id || !usuarioId) continue;
     accesos.set(id, { id, usuarioId, productoId: texto(p.id), producto: texto(p.name), creadoEn: texto(a.created_at), vence: texto(a.access_due_date) || null, estado: texto(a.status), progreso: typeof a.progress === "number" ? a.progress : null });
     /* Una cuenta con acceso que no vino en la lista de usuarios: igual se cruza, con lo que trae el acceso. */
     if (!usuarios.has(usuarioId)) usuarios.set(usuarioId, { id: usuarioId, nombre: `${texto(u.name)} ${texto(u.last_name) === "-" ? "" : texto(u.last_name)}`.trim(), email: texto(u.email).toLowerCase(), telefono: "", pais: "", creadoEn: texto(a.created_at) });
   }
-  const faltan = [us.total !== null && us.filas.length < us.total ? `${us.total - us.filas.length} cuentas` : "", ac.total !== null && ac.filas.length < ac.total ? `${ac.total - ac.filas.length} accesos` : ""].filter(Boolean);
-  return { usuarios: [...usuarios.values()], accesos: [...accesos.values()], ...(faltan.length ? { incompleta: `Wisboo no devolvió ${faltan.join(" ni ")}` } : {}) };
+  const diagnostico: DiagnosticoWisboo = { cuentas: { total: us.total, leidas }, ...ac.diagnostico };
+  /* Por personas y accesos DISTINTOS: las filas repetidas no cuentan como leídas. */
+  const faltan = [
+    us.total !== null && leidas < us.total ? `${us.total - leidas} ${us.total - leidas === 1 ? "cuenta" : "cuentas"}` : "",
+    diagnostico.accesos.total !== null && diagnostico.accesos.leidos < diagnostico.accesos.total ? `${diagnostico.accesos.total - diagnostico.accesos.leidos} accesos` : "",
+  ].filter(Boolean);
+  return { usuarios: [...usuarios.values()], accesos: [...accesos.values()], diagnostico, ...(faltan.length ? { incompleta: `Wisboo no devolvió ${faltan.join(" ni ")}` } : {}) };
 }
 
 /* PostgREST corta en 1000 filas sin avisar: de a páginas, siempre. */
