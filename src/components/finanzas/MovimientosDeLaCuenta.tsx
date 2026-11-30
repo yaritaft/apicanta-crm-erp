@@ -110,6 +110,7 @@ export function MovimientosDeLaCuenta({ cuentaId, desde, onCerrar }: { cuentaId:
             Anotar {M(m.deMas.monto)} de comisión
           </Button>
         );
+        if (m.soloCaja) return <Button sm variante="secondary" onClick={() => setCargando({ mov: m, comoIngreso: true })}>Anotar sólo en la caja</Button>;
         if (m.tipo === "contracargo" && !m.cargableComoGasto) return null;
         /* Bank of America no tiene «Sincronizar» para lo que le llega de otra cuenta: se carga a mano como movimiento entre cuentas. */
         if (m.tipo === "pase" && m.cuentaId === "proc_bofa") return <span className="t-sm t-subtle">Se carga en Caja → Movimiento entre cuentas</span>;

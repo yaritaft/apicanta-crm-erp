@@ -9,7 +9,7 @@ import type { EstadoApp } from "@/lib/types";
 import "./vistas/saldos-vista.css";
 
 /* ==================================================================
-   El tope de la Financiera (Aldana, 19/11): entre Financiera ARS, Financiera USD y dLocal nunca tendría que haber más de US$ 50.000 (se retira lo que
+   El tope de la Financiera (Aldana, 19/11): entre Financiera ARS y Financiera USD (con lo de dLocal, que está adentro) nunca tendría que haber más de US$ 50.000 (se retira lo que
    pase). Se marca en rojo cuando se pasa, en ámbar cuando se acerca (desde el 90%) y, en la pantalla de Saldos, siempre se ve cuánto falta.
    La cuenta es lib/tope-cuentas.ts (la misma de Saldos); el aviso en la campanita lo manda components/avisos/useAvisoDeTope.ts.
    ================================================================== */
@@ -46,11 +46,11 @@ export function AlertaTope({ e, siempre = false, conLink = true }: {
         <AlertTriangle size={18} />
         <div style={{ minWidth: 0, flex: 1 }}>
           <div className="alarma__titulo">
-            {rojo ? "Financiera y dLocal pasaron el tope: " : "Financiera y dLocal se acercan al tope: "}
+            {rojo ? "La Financiera pasó el tope: " : "La Financiera se acerca al tope: "}
             <span className="t-num">{M(t.total)}</span> de <span className="t-num">{M(t.limite)}</span> ({pct}%)
           </div>
           <div className="alarma__texto">
-            {rojo ? <>Se pasan por <b className="t-num">{M(t.exceso)}</b>: hay que avisar y hacer un retiro. </> : <>Faltan <b className="t-num">{M(t.falta)}</b> para el tope. </>}
+            {rojo ? <>Se pasa por <b className="t-num">{M(t.exceso)}</b>: hay que avisar y hacer un retiro. </> : <>Faltan <b className="t-num">{M(t.falta)}</b> para el tope. </>}
             {detalle}
             {t.parciales.length > 0 && <> · {t.parciales.join(" y ")} {t.parciales.length === 1 ? "no estaba" : "no estaban"} en el último arqueo: sólo cuenta lo que se movió desde entonces</>}
           </div>

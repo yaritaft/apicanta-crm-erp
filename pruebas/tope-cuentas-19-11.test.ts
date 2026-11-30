@@ -125,8 +125,8 @@ const leer = (ruta: string) => readFileSync(new URL(ruta, import.meta.url), "utf
 
 test("el rojo se ve en Finanzas (sólo si hay algo) y en Saldos (siempre)", () => {
   const a = leer("../src/components/finanzas/AlertaTope.tsx");
-  assert.match(a, /Financiera y dLocal pasaron el tope: /);
-  assert.match(a, /Financiera y dLocal se acercan al tope: /);
+  assert.match(a, /La Financiera pasó el tope: /);
+  assert.match(a, /La Financiera se acerca al tope: /);
   assert.match(a, /className=\{`alarma\$\{rojo \? "" : " alarma--atencion"\}`\}/);
   assert.match(a, /hay que avisar y hacer un retiro/);
   assert.match(leer("../src/components/finanzas/vistas/SaldosVista.tsx"), /<AlertaTope e=\{e\} siempre conLink=\{false\} \/>/);

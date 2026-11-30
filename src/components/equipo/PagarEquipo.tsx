@@ -6,6 +6,7 @@ import { Field, Input, Select } from "@/components/ui/ui";
 import { InputMonto } from "@/components/ui/InputMonto";
 import { ModalForm } from "@/components/ui/Modal";
 import { acciones } from "@/lib/store";
+import { cuentasConSaldo } from "@/lib/cuenta-unificada";
 import { fechaLarga, money } from "@/lib/format";
 import { escribirMonto, fechaDePago, leerMonto } from "@/lib/gastos";
 import {
@@ -50,7 +51,7 @@ export function PagarEquipo({ e, liq, personas, onCerrar, onListo }: {
   const base = e.ajustes.monedaBase;
   const M = (n: number) => money(n, base, 2);
   const hoy = diaAr(hoyIso());
-  const cuentas = useMemo(() => e.procesadores.filter((p) => p.activo).sort((a, b) => a.nombre.localeCompare(b.nombre, "es")), [e.procesadores]);
+  const cuentas = useMemo(() => cuentasConSaldo(e.procesadores).filter((p) => p.activo).sort((a, b) => a.nombre.localeCompare(b.nombre, "es")), [e.procesadores]);
 
   const [filas, setFilas] = useState<Fila[]>(() => personas.map((persona) => {
     const pago = liq.pagos[persona.miembroId];

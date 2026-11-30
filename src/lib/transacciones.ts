@@ -139,7 +139,7 @@ function delGasto(g: Gasto): Transaccion {
     detalle: [g.categoria, g.proveedor].filter(Boolean).join(" · "), cuenta: cuentaDeGasto(g),
     ...(g.categoria ? { categoria: g.categoria } : {}), ...(g.proveedor?.trim() ? { proveedor: g.proveedor.trim() } : {}),
     monto: r2(Math.abs(g.monto)), moneda: g.moneda,
-    estado: ingreso ? ESTADO_DE_ORIGEN["ingreso-cargado"] : g.grupo === "retiro" ? "Retiro del dueño" : ESTADO_DE_ORIGEN.gasto,
+    estado: g.grupo === "caja" ? "Sólo en la caja" : ingreso ? ESTADO_DE_ORIGEN["ingreso-cargado"] : g.grupo === "retiro" ? "Retiro del dueño" : ESTADO_DE_ORIGEN.gasto,
     gastoId: g.id,
   };
 }

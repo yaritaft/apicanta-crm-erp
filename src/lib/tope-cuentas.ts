@@ -1,4 +1,5 @@
 import type { EstadoApp, ID, Moneda } from "./types";
+import { unificacionDe } from "./cuenta-unificada";
 import { saldosPorCuenta, type OrigenDelSaldo } from "./saldos-vista";
 
 /* ==================================================================
@@ -6,8 +7,10 @@ import { saldosPorCuenta, type OrigenDelSaldo } from "./saldos-vista";
    solo un resto. La idea es que nunca haya más de 50.000 dólares en total entre Financiera ARS, Financiera USD y dLocal; que se me marque en
    rojo o me llegue una notificación cuando eso esté excediendo el máximo, así lo tengo en cuenta para avisar y hacer un retiro».
 
+   Desde el 30/11 lo de dLocal ya está adentro de las dos Financieras (lib/cuenta-unificada.ts), como en el portal de la financiera: el total es el mismo.
+
    Nada se inventa: cada cuenta vale lo mismo que en la pantalla de Saldos (lo que la app espera que haya desde el último arqueo, con los pesos
-   al tipo de cambio de Ajustes). Ninguna de estas tres se lee sola del banco, así que no hace falta red. Sin React: la usan la pantalla, el
+   al tipo de cambio de Ajustes). Ninguna de éstas se lee sola del banco, así que no hace falta red. Sin React: la usan la pantalla, el
    aviso de la campanita y las pruebas.
    ================================================================== */
 
@@ -56,6 +59,8 @@ export function topeDeCuentas(e: EstadoApp, ahoraIso: string, tope = TOPE_DE_FIN
   const todas = [...vista.cuentas, ...vista.aparte, ...vista.sinCambio];
   const cuentas: CuentaDelTope[] = [];
   for (const id of tope.cuentaIds) {
+    /* dLocal ya está sumado adentro de las Financieras: no va dos veces ni como cuenta aparte. */
+    if (unificacionDe(id, e.procesadores, ahoraIso)) continue;
     const c = todas.find((x) => x.cuentaId === id);
     if (c) { cuentas.push({ cuentaId: id, nombre: c.nombre, moneda: c.moneda, origen: c.origen, saldoBase: c.saldoBase }); continue; }
     /* Una cuenta que no está (borrada o inactiva sin movimientos): no suma, y se nombra si existe. */

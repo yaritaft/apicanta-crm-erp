@@ -62,7 +62,7 @@ export function FichaMiembro({ miembroId, accesos, onCerrar }: {
   const [historiaAbierta, setHistoriaAbierta] = useState<Set<string>>(new Set());
 
   const categorias = useMemo(
-    () => categoriasDisponibles(e).filter((c) => c.grupo !== "dueno" || c.categoria === esq?.categoriaGasto),
+    () => categoriasDisponibles(e).filter((c) => (c.grupo !== "dueno" && c.grupo !== "caja") || c.categoria === esq?.categoriaGasto),
     [e, esq?.categoriaGasto],
   );
 

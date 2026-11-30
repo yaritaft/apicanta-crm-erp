@@ -43,7 +43,15 @@ export const GRUPOS_GASTO: GrupoInfo[] = [
     ayuda: "Plata que sale de la caja pero no es un gasto: el retiro de beneficios. No resta del profit.",
     renglon: "No cae en el estado de resultados: sale de la caja pero no resta del profit.",
   },
+  {
+    grupo: "caja", titulo: "Sólo en la caja", corto: "Sólo caja", tipo: "sólo en la caja",
+    ayuda: "Plata que entra o sale de una cuenta y no es un ingreso ni un gasto: lo que Stripe había retenido por una disputa y devolvió.",
+    renglon: "No cae en el estado de resultados: sólo mueve la cuenta y la caja.",
+  },
 ];
+
+/* Lo que mueve la caja y no es del estado de resultados: los retiros del dueño y lo que es sólo de la caja. */
+export const fueraDelResultado = (grupo: GrupoGasto): boolean => grupo === "retiro" || grupo === "caja";
 
 export function infoGrupo(g: GrupoGasto) {
   return GRUPOS_GASTO.find((x) => x.grupo === g) ?? GRUPOS_GASTO[1];

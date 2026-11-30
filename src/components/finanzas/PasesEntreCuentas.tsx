@@ -1,6 +1,7 @@
 "use client";
 
 import { enRangoDeDias, type RangoDeDias } from "@/lib/dia-negocio";
+import { tieneSaldoPropio } from "@/lib/cuenta-unificada";
 import React, { useMemo, useState } from "react";
 import { AlertTriangle, ArrowRight, ArrowRightLeft, Check, Pencil, RefreshCw, RotateCcw, Trash2, X } from "lucide-react";
 import { InfoMetrica } from "@/components/ui/InfoMetrica";
@@ -447,7 +448,7 @@ export function FormTraspaso({ e, traspaso, desdeCobro, onCerrar, onListo }: {
   const problema = problemas[0]?.texto ?? rechazo;
 
   /* Las cuentas activas, y las de este movimiento aunque ya no lo estén. */
-  const cuentas = e.procesadores.filter((p) => p.activo || p.id === t0?.origenId || p.id === t0?.destinoId)
+  const cuentas = e.procesadores.filter((p) => (p.activo && tieneSaldoPropio(p.id, e.procesadores)) || p.id === t0?.origenId || p.id === t0?.destinoId)
     .sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
 
   function guardar() {

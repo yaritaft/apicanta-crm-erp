@@ -1,5 +1,5 @@
-import { AVISO_EN_DISPUTA, AVISO_GANADA, disputaDe } from "./disputas";
-import type { EstadoApp, Gasto, ID, Movimiento, Traspaso } from "./types";
+import { AVISO_EN_DISPUTA, AVISO_GANADA, CATEGORIA_DISPUTA_GANADA, disputaDe } from "./disputas";
+import type { EstadoApp, Gasto, GrupoGasto, ID, Movimiento, Traspaso } from "./types";
 import { clasificarMercury } from "./mercury";
 import { cuentaDeContraparte, cuentaDeGasto, DESTINO_DE_RETIROS, destinoSupuesto, LLEGADA_A_MANO, SALIDA_A_MANO } from "./traspasos";
 import { diaDeNegocio } from "./dia-negocio";
@@ -165,6 +165,9 @@ export interface MovimientoCruzado extends MovimientoDelBanco {
   enDevoluciones?: boolean;
   /* Una disputa que se perdió: lo que Stripe retiró ya no es «a ver qué pasa», se carga como gasto (aparece el botón). */
   cargableComoGasto?: boolean;
+  /* Una disputa ganada cuya plata se había retirado antes del último arqueo: vuelve a la cuenta y no es un ingreso (Aldana, 28/11: los 457 de una disputa
+     ganada, cargados como ingreso de «Contracargos», sumaban al resultado del mes). */
+  soloCaja?: boolean;
   /* El cobro llegó y todavía no se ató a ninguna venta. */
   sinVenta?: boolean;
   /* Sólo en «otra-cuenta»: lo que hay que pasar a esta cuenta. */
@@ -261,7 +264,10 @@ export function cruzarConLaApp(
           : { ...m, estadoApp: "otra-cuenta", gastoId: cargada.id, pasar: { que: "gasto", id: cargada.id }, donde: `«${cargada.concepto}» (${ddmm(fechaDePago(cargada))}) está cargado sin cuenta.` };
       }
       if (!movs.some((x) => x.tipo === "contracargo" && x.monto < 0 && Date.parse(x.fecha) < Date.parse(m.fecha))) {
-        return { ...m, estadoApp: "no-se-carga", donde: "Stripe devolvió la plata de una disputa que se ganó. La había retirado antes del último arqueo: hasta el próximo, la cuenta tiene de más lo que volvió." };
+        /* Si la disputa se había cargado como devolución, la venta ya la restó: que vuelva sí es del resultado, y se carga como ingreso. */
+        const restada = m.refApp.some((r) => [`${proveedor}:${r}`, `${proveedor}:disputa:${r}`].some((k) => devoluciones.get(k)?.estado === "confirmada"));
+        if (restada) return { ...m, estadoApp: "falta", cargableComoGasto: true, donde: "Stripe devolvió la plata de una disputa que estaba cargada como devolución: cargala como ingreso." };
+        return { ...m, estadoApp: "falta", soloCaja: true, donde: "Stripe devolvió la plata de una disputa que se ganó. La había retirado antes del último arqueo, así que la cuenta no la esperaba: anotala sólo en la caja (no es un ingreso)." };
       }
     }
     if (m.tipo === "contracargo" && m.monto > 0) return { ...m, estadoApp: "no-se-carga", donde: "Stripe devolvió la plata de una disputa que se ganó: no hay nada que cargar." };
@@ -393,14 +399,20 @@ export function comprasDeTarjetaQueFaltan(
 
 /** Lo que se le pone al asistente de gastos para cargar este movimiento: el concepto, el monto, el día y la cuenta ya puestos. */
 export function borradorDesdeElBanco(
-  m: MovimientoDelBanco, nombreDeLaCuenta: string, comoIngreso: boolean,
-): { concepto: string; monto: string; fecha: string; cuenta: string; ingreso: boolean; bancoRef: string; proveedor: string; notas: string } {
+  m: MovimientoDelBanco & Pick<Partial<MovimientoCruzado>, "cargableComoGasto">, nombreDeLaCuenta: string, comoIngreso: boolean,
+): {
+  concepto: string; monto: string; fecha: string; cuenta: string; ingreso: boolean; bancoRef: string; proveedor: string; notas: string;
+  categoria?: string; grupo?: GrupoGasto; categoriaElegida?: boolean;
+} {
+  /* La plata de una disputa que volvió no es un ingreso (arranca «sólo en la caja»), salvo que la disputa se hubiera cargado como devolución. */
+  const vuelveDeDisputa = m.tipo === "contracargo" && m.monto > 0 && !m.cargableComoGasto;
   const abs = Math.abs(m.monto);
   const concepto = m.tipo === "cashback" ? "Cashback Mercury" : m.tipo === "pago-tarjeta" ? "Pago de la tarjeta de crédito Mercury"
-    : m.tipo === "contracargo" ? "Contracargo perdido en Stripe" : m.contraparte || TEXTO_DEL_TIPO[m.tipo];
+    : vuelveDeDisputa ? "Disputa ganada: Stripe devolvió la plata" : m.tipo === "contracargo" ? "Contracargo perdido en Stripe" : m.contraparte || TEXTO_DEL_TIPO[m.tipo];
   return {
     concepto, monto: abs.toLocaleString("es-AR", { minimumFractionDigits: Number.isInteger(abs) ? 0 : 2, maximumFractionDigits: 2 }),
     fecha: m.fecha, cuenta: nombreDeLaCuenta, ingreso: comoIngreso, bancoRef: m.ref,
+    ...(vuelveDeDisputa ? { categoria: CATEGORIA_DISPUTA_GANADA, grupo: "caja" as const, categoriaElegida: true } : {}),
     proveedor: m.tipo === "cashback" || m.tipo === "pago-tarjeta" ? "Mercury" : m.tipo === "contracargo" ? "Stripe" : m.contraparte,
     notas: [
       `Del movimiento del banco del ${diaDeNegocio(m.fecha).slice(8, 10)}/${diaDeNegocio(m.fecha).slice(5, 7)}`,

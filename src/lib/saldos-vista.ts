@@ -2,6 +2,7 @@ import type { EstadoApp, ID, Moneda } from "./types";
 import { cajaEsperada, cobrosSinVentaPorCuenta, enOtros, ultimoArqueo } from "./caja";
 import { aMonedaBase } from "./gastos";
 import { controlarSaldos, type FilaDeControl, type SaldoReal } from "./saldos-reales";
+import { deLaUnificada, enSuCuenta, unificacionDe } from "./cuenta-unificada";
 import { gastosSinCuenta, saldosEsperados } from "./traspasos";
 
 /* ==================================================================
@@ -45,6 +46,8 @@ export interface SaldoDeCuenta {
   salio?: number;
   /* Cobros que ya entraron a la cuenta y todavía no tienen su venta: están en el saldo esperado. */
   sinVenta?: number;
+  /* Lo que hay acá de una forma de cobro cuya plata está en esta cuenta (dLocal en la Financiera), en su moneda. */
+  incluye?: { de: ID; nombre: string; monto: number };
 }
 
 /* Lo que explica que las cuentas no sumen lo mismo que la Caja esperada. */
@@ -89,8 +92,10 @@ export function saldosPorCuenta(e: EstadoApp, reales: readonly SaldoReal[], ahor
   const previo = ultimoArqueo(e, ahoraIso);
   const esperados = saldosEsperados(e, previo, ahoraIso);
   const control = controlarSaldos(e, reales, ahoraIso);
-  const sinVenta = cobrosSinVentaPorCuenta(e, previo?.fecha ?? null, ahoraIso, tipoCambio);
+  const sinVenta = cobrosSinVentaPorCuenta(enSuCuenta(e, ahoraIso), previo?.fecha ?? null, ahoraIso, tipoCambio);
 
+  /* Lo de dLocal que está en cada Financiera. */
+  const incluye = (id: ID) => { const x = deLaUnificada(e, id, previo, ahoraIso); return x ? { incluye: x } : {}; };
   const aBase = (monto: number, moneda: Moneda): { saldoBase?: number; sinCambio?: boolean } =>
     moneda !== base && !(tipoCambio > 0) ? { sinCambio: true } : { saldoBase: r2(aMonedaBase(monto, moneda, base, tipoCambio)) };
 
@@ -103,7 +108,8 @@ export function saldosPorCuenta(e: EstadoApp, reales: readonly SaldoReal[], ahor
   const leidas = new Set(control.filas.map((f) => f.cuentaId));
 
   for (const p of e.procesadores) {
-    if (leidas.has(p.id)) continue;
+    /* Una forma de cobro cuya plata está en otra cuenta (dLocal en la Financiera) no es una cuenta: ya está sumada ahí. */
+    if (leidas.has(p.id) || unificacionDe(p.id, e.procesadores, ahoraIso)) continue;
     const s = esperados.get(p.id);
     /* La misma lista que el arqueo: las activas, las que se movieron y las que ya estaban en el último arqueo. */
     const seMovio = Boolean(s && (s.entro || s.pases || s.salio));
@@ -113,11 +119,11 @@ export function saldosPorCuenta(e: EstadoApp, reales: readonly SaldoReal[], ahor
     const conVenta = moneda === "ARS" ? 0 : (sinVenta.get(p.id)?.monto ?? 0);
     if (s?.esperado !== undefined) {
       const saldo = r2(s.esperado + conVenta);
-      todas.push({ cuentaId: p.id, nombre: p.nombre, moneda, origen: "esperado", saldo, ...aBase(saldo, moneda), partida: s.anterior, entro: s.entro, pases: s.pases, salio: s.salio, ...(conVenta ? { sinVenta: conVenta } : {}) });
+      todas.push({ cuentaId: p.id, nombre: p.nombre, moneda, origen: "esperado", saldo, ...aBase(saldo, moneda), partida: s.anterior, entro: s.entro, pases: s.pases, salio: s.salio, ...(conVenta ? { sinVenta: conVenta } : {}), ...incluye(p.id) });
     } else if (previo && s && (seMovio || conVenta)) {
       /* Sin saldo de partida: sólo se sabe lo que se movió desde el último arqueo. */
       const saldo = r2(s.entro + s.pases - s.salio + conVenta);
-      todas.push({ cuentaId: p.id, nombre: p.nombre, moneda, origen: "parcial", saldo, ...aBase(saldo, moneda), entro: s.entro, pases: s.pases, salio: s.salio, ...(conVenta ? { sinVenta: conVenta } : {}) });
+      todas.push({ cuentaId: p.id, nombre: p.nombre, moneda, origen: "parcial", saldo, ...aBase(saldo, moneda), entro: s.entro, pases: s.pases, salio: s.salio, ...(conVenta ? { sinVenta: conVenta } : {}), ...incluye(p.id) });
     } else {
       todas.push({ cuentaId: p.id, nombre: p.nombre, moneda, origen: "sin-dato" });
     }

@@ -6,8 +6,9 @@ import { Asistente, Opcion, Pregunta } from "@/components/ui/Asistente";
 import { Button, Chip, Input, Select, Textarea } from "@/components/ui/ui";
 import { InputMonto } from "@/components/ui/InputMonto";
 import { acciones, useEstado } from "@/lib/store";
+import { cuentasConSaldo } from "@/lib/cuenta-unificada";
 import { fechaLarga, money } from "@/lib/format";
-import {
+import { fueraDelResultado,
   GRUPOS_GASTO, aMonedaBase, categoriaDe, categoriasDisponibles, gastosParecidos, infoGrupo, leerMonto, normalizar, sugerirCategoria,
 } from "@/lib/gastos";
 import {
@@ -472,7 +473,7 @@ function PasoMonto({ b, set, base, convertido, M }: {
             <span className="hk-help">Pesos por dólar. Arranca en el de Ajustes.</span>
           </div>
           <div className="hk-field">
-            <span className="hk-label">{b.ingreso ? "Descuenta del estado de resultados" : "Suma en el estado de resultados"}</span>
+            <span className="hk-label">{fueraDelResultado(b.grupo) ? "Mueve la caja" : b.ingreso ? "Descuenta del estado de resultados" : "Suma en el estado de resultados"}</span>
             <span className="gasto-equivale t-num">{convertido > 0 ? M(convertido) : "—"}</span>
           </div>
         </div>
@@ -524,7 +525,7 @@ function PasoRevisar({ b, set, e, M, base, convertido, modo, opciones, avisoDeCa
   const embudos = useMemo(() => e.embudos.filter((x) => x.activo || x.id === b.embudoId).sort((a, c) => a.orden - c.orden), [e.embudos, b.embudoId]);
   /* Las cuentas de la app; si el gasto trae otra (una de la planilla de Transacciones), también se ve. */
   const cuentasParaElegir = useMemo(() => {
-    const nombres = e.procesadores.filter((p) => p.activo).map((p) => p.nombre);
+    const nombres = cuentasConSaldo(e.procesadores).filter((p) => p.activo).map((p) => p.nombre);
     if (b.cuenta && !nombres.includes(b.cuenta)) nombres.push(b.cuenta);
     return nombres.map((n) => ({ valor: n, texto: n }));
   }, [e.procesadores, b.cuenta]);
@@ -617,7 +618,7 @@ function PasoRevisar({ b, set, e, M, base, convertido, modo, opciones, avisoDeCa
               <span className="hk-help">{modo === "editar" ? "Pesos por dólar: el que se usó al cargarlo." : "Pesos por dólar. Arranca en el de Ajustes."}</span>
             </div>
             <div className="hk-field">
-              <span className="hk-label">{b.ingreso ? "Descuenta del estado de resultados" : "Suma en el estado de resultados"}</span>
+              <span className="hk-label">{fueraDelResultado(b.grupo) ? "Mueve la caja" : b.ingreso ? "Descuenta del estado de resultados" : "Suma en el estado de resultados"}</span>
               <span className="gasto-equivale t-num">{convertido > 0 ? M(convertido) : "—"}</span>
             </div>
           </>

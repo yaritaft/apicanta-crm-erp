@@ -1,5 +1,5 @@
 import type { EstadoApp, Gasto, GastoRecurrente, ID } from "./types";
-import { normalizar } from "./gastos";
+import { fueraDelResultado, normalizar } from "./gastos";
 
 /* ==================================================================
    Gastos que se repiten todos los meses (software, abonos).
@@ -151,7 +151,7 @@ export function plantillasDesdeGastos(
   const ya = new Set((e.gastosRecurrentes ?? []).map((t) => normalizar(t.concepto)));
   const porConcepto = new Map<string, Gasto>();
   for (const g of e.gastos) {
-    if (!g.recurrente || g.extra?.traspasoId || g.extra?.liquidacionId || g.grupo === "dueno" || g.grupo === "retiro") continue;
+    if (!g.recurrente || g.extra?.traspasoId || g.extra?.liquidacionId || g.grupo === "dueno" || fueraDelResultado(g.grupo)) continue;
     if (!g.concepto.trim() || !(g.monto > 0) || mesDe(g.fecha) < sumarMeses(hoy, -MESES_VIGENCIA)) continue;
     const k = normalizar(g.concepto);
     if (ya.has(k)) continue;

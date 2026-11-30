@@ -5,6 +5,7 @@ import { Plus } from "lucide-react";
 import { ModalForm } from "@/components/ui/Modal";
 import { Badge, Button, Chip } from "@/components/ui/ui";
 import { acciones, nuevoId } from "@/lib/store";
+import { cuentasConSaldo } from "@/lib/cuenta-unificada";
 import { isoDia, money } from "@/lib/format";
 import { diaDeNegocio } from "@/lib/dia-negocio";
 import { mediodia } from "@/lib/carga-gasto";
@@ -147,7 +148,7 @@ export function CargaDeGastosMasiva({ e, onCerrar, onListo }: {
   };
 
   /* Las cuentas que se reconocen, para escribir una sin errores de tipeo. */
-  const cuentas = useMemo(() => e.procesadores.map((p) => p.nombre).sort((a, b) => a.localeCompare(b, "es")), [e.procesadores]);
+  const cuentas = useMemo(() => cuentasConSaldo(e.procesadores).map((p) => p.nombre).sort((a, b) => a.localeCompare(b, "es")), [e.procesadores]);
 
   const columnas = Math.max(0, ...tabla.map((f) => f.length));
   const muestra = (i: number) => tabla.slice(conTitulos ? 1 : 0, conTitulos ? 4 : 3).map((f) => f[i] ?? "").filter(Boolean).join(" · ");

@@ -148,7 +148,7 @@ function Fila({ c, vista, mayor, M, base, onVerPorQue }: { c: SaldoDeCuenta; vis
   const { texto: nota, alerta } = detalle(c, vista, M, base);
   const calculo = c.origen === "real" ? `Leído de ${c.control?.fuente ?? "la cuenta"} a las ${c.control ? horaAr(c.control.al) : ""}`
     : c.saldo === undefined ? undefined
-      : `${c.partida !== undefined ? `Arqueo ${money(c.partida, c.moneda, 2)}` : "Sin saldo de partida"} · cobró ${money(c.entro ?? 0, c.moneda, 2)} · pases ${money(c.pases ?? 0, c.moneda, 2)} · salió ${money(c.salio ?? 0, c.moneda, 2)}${c.sinVenta ? ` · cobros sin venta ${money(c.sinVenta, base, 2)}` : ""}`;
+      : `${c.partida !== undefined ? `Arqueo ${money(c.partida, c.moneda, 2)}` : "Sin saldo de partida"} · cobró ${money(c.entro ?? 0, c.moneda, 2)} · pases ${money(c.pases ?? 0, c.moneda, 2)} · salió ${money(c.salio ?? 0, c.moneda, 2)}${c.sinVenta ? ` · cobros sin venta ${money(c.sinVenta, base, 2)}` : ""}${c.incluye ? `. De lo del arqueo y lo cobrado, ${money(c.incluye.monto, c.moneda, 2)} entraron por ${c.incluye.nombre}` : ""}`;
   return (
     <li className="sd-cuenta" data-origen={c.origen} data-no-da={noDa || undefined}>
       <span className="sd-cuenta__nombre">
@@ -183,6 +183,7 @@ function detalle(c: SaldoDeCuenta, vista: VistaDeSaldos, M: (n: number, d?: numb
   }
   const partes: string[] = [];
   if (c.moneda !== base && c.saldo !== undefined) partes.push(`${money(c.saldo, c.moneda, 0)} al cambio de ${money(vista.tipoCambio, c.moneda, 0)}`);
+  if (c.incluye) partes.push(`con ${c.incluye.nombre === "Dlocal" ? "dLocal" : c.incluye.nombre} adentro`);
   if (c.sinVenta) partes.push(`incluye ${M(c.sinVenta)} de cobros que todavía no tienen su venta`);
   return { texto: partes.join(" · ") || undefined };
 }

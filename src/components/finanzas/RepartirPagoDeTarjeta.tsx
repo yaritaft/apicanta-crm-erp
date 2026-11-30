@@ -7,7 +7,7 @@ import { Button, Field, IconButton, Input, Select, Textarea } from "@/components
 import { InputMonto } from "@/components/ui/InputMonto";
 import { useToast } from "@/components/ui/Toast";
 import { acciones, nuevoId } from "@/lib/store";
-import { categoriasDisponibles, escribirMonto, leerMonto, sugerirCategoria } from "@/lib/gastos";
+import { fueraDelResultado, categoriasDisponibles, escribirMonto, leerMonto, sugerirCategoria } from "@/lib/gastos";
 import { fechaLarga, money } from "@/lib/format";
 import { CATEGORIA_SIN_REVISAR, faltaRepartir, leerCompras, problemaDelReparto, sumaDeCompras, type CompraDeTarjeta } from "@/lib/reparto-tarjeta";
 import type { EstadoApp, Gasto } from "@/lib/types";
@@ -30,7 +30,7 @@ export function RepartirPagoDeTarjeta({ e, gasto, onCerrar, onListo }: { e: Esta
   const [lineas, setLineas] = useState<Linea[]>([nueva()]);
   const [pegado, setPegado] = useState("");
   const [avisoPegado, setAvisoPegado] = useState("");
-  const categorias = useMemo(() => categoriasDisponibles(e).filter((c) => c.grupo !== "retiro").map((c) => ({ valor: c.categoria, texto: c.categoria })), [e]);
+  const categorias = useMemo(() => categoriasDisponibles(e).filter((c) => !fueraDelResultado(c.grupo)).map((c) => ({ valor: c.categoria, texto: c.categoria })), [e]);
 
   const compras: CompraDeTarjeta[] = lineas.map((l) => ({ concepto: l.concepto, monto: l.montoTxt.trim() ? leerMonto(l.montoTxt) : 0, categoria: l.categoria }));
   const total = gasto.monto;

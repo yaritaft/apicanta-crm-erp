@@ -6,6 +6,7 @@ import { Badge, Button, Card, Chip } from "@/components/ui/ui";
 import { InfoMetrica } from "@/components/ui/InfoMetrica";
 import { useToast } from "@/components/ui/Toast";
 import { acciones } from "@/lib/store";
+import { fueraDelResultado } from "@/lib/gastos";
 import { fecha } from "@/lib/format";
 import { corteDe, plata, rangoDePeriodo } from "@/lib/honorarios";
 import { esPagoDeEquipo, gastosDelMes } from "@/lib/finanzas";
@@ -43,7 +44,7 @@ export function GastosQueCuentan({ e, periodo, r, soloMirar }: { e: EstadoApp; p
     const hasta = r.corte ?? undefined;
     const corte = corteDe(periodo, r.corte);
     /* Lo que el motor toma: hasta el corte (si hay), sin lo que cargó esta misma liquidación al cerrar ni los honorarios del CEO. */
-    const delMes = gastosDelMes(e, rango).filter((g) => g.grupo !== "dueno" && g.grupo !== "retiro" && !g.extra?.liquidacionId);
+    const delMes = gastosDelMes(e, rango).filter((g) => g.grupo !== "dueno" && !fueraDelResultado(g.grupo) && !g.extra?.liquidacionId);
     const sospechas = new Map<string, PagoSospechoso>(pagosSospechosos(e, r, rango).map((s) => [s.gasto.id, s]));
     const despues = (g: Gasto) => Boolean(hasta && corte && diaISO(g.fecha) > hasta);
     const filas = [...delMes].sort((a, b) => a.categoria.localeCompare(b.categoria, "es") || +new Date(a.fecha) - +new Date(b.fecha));

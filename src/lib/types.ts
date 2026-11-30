@@ -1608,8 +1608,9 @@ export interface Devolucion {
 }
 
 /* "retiro": plata que el dueño saca de la caja (el retiro de fin de año).
-   No es un gasto del negocio: no resta del profit, sí de la caja. */
-export type GrupoGasto = "directo" | "operativo" | "dueno" | "retiro";
+   No es un gasto del negocio: no resta del profit, sí de la caja.
+   "caja": plata que entra o sale de una cuenta y no es ni un ingreso ni un gasto (Stripe devolvió lo que había retenido por una disputa). */
+export type GrupoGasto = "directo" | "operativo" | "dueno" | "retiro" | "caja";
 
 export interface Gasto {
   id: ID;

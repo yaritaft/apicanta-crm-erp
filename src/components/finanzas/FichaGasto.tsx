@@ -53,7 +53,9 @@ export function FichaGasto({ gasto, e, onCerrar, onEditar, onBorrar }: {
         <Badge variante={VARIANTE_GRUPO[gasto.grupo] ?? "neutral"}>{grupo.titulo}</Badge>
       </div>
       <p className="t-sm t-subtle">
-        {ingreso
+        {gasto.grupo === "caja"
+          ? <>No toca el estado de resultados: {ingreso ? "entra a" : "sale de"} la cuenta y la caja, nada más. {grupo.ayuda}</>
+          : ingreso
           ? <>Es plata que volvió: descuenta del gasto de «{gasto.categoria}» en el estado de resultados y entra a la caja. {grupo.ayuda}</>
           : gasto.grupo === "retiro"
           ? <>No resta del estado de resultados: sale de la caja (Finanzas → Caja). {grupo.ayuda}</>

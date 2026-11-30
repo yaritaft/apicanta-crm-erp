@@ -3,7 +3,7 @@ import { arqueoVivo, esperadoDelArqueo } from "./arqueo";
 import { ultimoArqueo } from "./caja";
 import { cuentaDeGasto, situacionDe } from "./traspasos";
 import { esPagoDeEquipo } from "./finanzas";
-import { fechaDePago, montoOriginal } from "./gastos";
+import { fueraDelResultado, fechaDePago, montoOriginal } from "./gastos";
 import { personaDelEquipo } from "./gastos-mercury";
 
 /* ==================================================================
@@ -61,7 +61,7 @@ export function auditarCaja(e: EstadoApp, ahora = new Date().toISOString()): Hal
     detalle: "No dicen cuántos pesos salieron: la cuenta los descuenta al cambio de Ajustes. Mejor cargarlos en pesos." });
 
   /* 5 · Pagos a alguien del equipo cargados como gasto y sin marcar: en Finanzas cuentan dos veces (el pago y la liquidación). */
-  const sinMarcar = e.gastos.filter((g) => !esPagoDeEquipo(g) && g.grupo !== "dueno" && g.grupo !== "retiro" && !g.extra?.liquidacionId && personaDelEquipo(`${g.concepto} ${g.proveedor ?? ""}`, e));
+  const sinMarcar = e.gastos.filter((g) => !esPagoDeEquipo(g) && g.grupo !== "dueno" && !fueraDelResultado(g.grupo) && !g.extra?.liquidacionId && personaDelEquipo(`${g.concepto} ${g.proveedor ?? ""}`, e));
   if (sinMarcar.length) out.push({ clave: "pagos-equipo-sin-marcar", gravedad: "aviso", titulo: `${sinMarcar.length} gastos que parecen pagos al equipo y no están marcados`, monto: r2(sinMarcar.reduce((s, g) => s + g.monto, 0)), ids: sinMarcar.map((g) => g.id),
     detalle: "La caja los cuenta bien (salieron), pero el costo del mes los suma además de la liquidación. Se marcan en Equipo → Liquidación → Gastos que cuentan." });
 

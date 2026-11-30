@@ -177,6 +177,8 @@ export const CATEGORIAS_GASTO: CategoriaGasto[] = [
   { categoria: "Honorarios del CEO",         grupo: "dueno",     ayuda: "Lo que se paga el dueño", claves: ["honorario", "ceo"] },
   /* Retiros: salen de la caja, no del profit */
   { categoria: "Retiro de beneficios",       grupo: "retiro",    ayuda: "Lo que el dueño saca de la caja (el retiro de fin de año)", claves: ["retiro", "beneficio"] },
+  /* Sólo la caja: ni ingreso ni gasto */
+  { categoria: "Disputa ganada",             grupo: "caja",      ayuda: "Stripe devolvió la plata que había retenido por una disputa: vuelve a la cuenta, no es un ingreso nuevo (se carga como plata que volvió)", claves: ["disputa ganada", "contracargo ganado"] },
 ];
 
 const HOY = new Date();

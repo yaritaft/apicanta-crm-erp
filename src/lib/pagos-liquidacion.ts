@@ -1,6 +1,7 @@
 import type { EstadoApp, Gasto, ID, Liquidacion, PersonaLiquidada, Procesador } from "./types";
+import { cuentasConSaldo } from "./cuenta-unificada";
 import { esDeLaLiquidacion } from "./caja";
-import { aMonedaBase, categoriaDe, fechaDePago } from "./gastos";
+import { fueraDelResultado, aMonedaBase, categoriaDe, fechaDePago } from "./gastos";
 import { coincideConNombre, NUNCA } from "./pagos-equipo";
 import { cuentaDeGasto } from "./traspasos";
 import { nombrePeriodo } from "./periodos";
@@ -55,7 +56,7 @@ export function candidatosDePago(e: Pick<EstadoApp, "gastos" | "liquidaciones">,
   const enlazados = gastosEnlazados(e, liq.id, persona.miembroId);
   const out: PagoCandidato[] = [];
   for (const g of e.gastos) {
-    if (esDeLaLiquidacion(g) || g.extra?.traspasoId || g.grupo === "dueno" || g.grupo === "retiro" || NUNCA.has(g.categoria) || enlazados.has(g.id)) continue;
+    if (esDeLaLiquidacion(g) || g.extra?.traspasoId || g.grupo === "dueno" || fueraDelResultado(g.grupo) || NUNCA.has(g.categoria) || enlazados.has(g.id)) continue;
     if (Date.parse(fechaDePago(g)) < desde) continue;
     const texto = `${g.proveedor ?? ""} ${g.concepto}`;
     const motivo: PagoCandidato["motivo"] | null = g.extra?.proveedorEquipoId === persona.miembroId ? "id"
@@ -82,7 +83,7 @@ export function candidatosElegidos(candidatos: readonly PagoCandidato[], total: 
 export function cuentaSugerida(
   e: Pick<EstadoApp, "liquidaciones" | "gastos" | "procesadores">, miembroId: ID, elegidos: readonly Gasto[] = [],
 ): ID {
-  const activas = new Set(e.procesadores.filter((p) => p.activo).map((p) => p.id));
+  const activas = new Set(cuentasConSaldo(e.procesadores).filter((p) => p.activo).map((p) => p.id));
   const ultima = [...e.liquidaciones].sort((a, b) => b.periodo.localeCompare(a.periodo)).map((l) => l.pagos?.[miembroId]?.cuentaId).find((c) => c && activas.has(c));
   if (ultima) return ultima;
   for (const g of elegidos) {

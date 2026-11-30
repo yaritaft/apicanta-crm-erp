@@ -3,6 +3,7 @@ import { cajaEsperada, cobrosSinVenta, cobrosSinVentaPorCuenta, efectoDelCambio,
 import { primerConteo, type ResultadoPrimerConteo } from "./primer-conteo";
 import { cuentaDeGasto, gastosSinCuenta, saldosEsperados, type SaldoEsperado } from "./traspasos";
 import { fechaDePago, montoOriginal } from "./gastos";
+import { arqueoEnSuCuenta, enSuCuenta } from "./cuenta-unificada";
 import { fechaDeAcreditacion, retenciones } from "./acreditacion";
 import { esDevolucionConfirmada, pesosQueSalieron } from "./devoluciones";
 
@@ -75,6 +76,8 @@ export interface ConciliacionDelArqueo {
 export function cuentasDelArqueo(e: Pick<EstadoApp, "procesadores">, porCuenta: ReadonlyMap<ID, SaldoEsperado>, previo?: Pick<Arqueo, "saldos">): Procesador[] {
   return e.procesadores.filter((p) => {
     const s = porCuenta.get(p.id);
+    /* La que `saldosEsperados` ya no tiene es una forma de cobro cuya plata está en otra cuenta. */
+    if (!s) return false;
     return p.activo || Boolean(s && (s.entro || s.pases || s.salio)) || Boolean(previo?.saldos.some((x) => x.procesadorId === p.id));
   });
 }
@@ -92,7 +95,13 @@ export interface OpcionesDelArqueo {
 export function esperadoDelArqueo(
   e: EstadoApp, a: Pick<Arqueo, "fecha" | "saldos" | "total"> & { tipoCambio?: number | null }, o: OpcionesDelArqueo = {},
 ): EsperadoDelArqueo {
-  const previo = o.previo === null ? undefined : (o.previo ?? ultimoArqueo(e, a.fecha));
+  const contado = o.previo === null ? undefined : (o.previo ?? ultimoArqueo(e, a.fecha));
+  /* Cada cosa en la cuenta en la que está la plata: lo de dLocal, en la Financiera (lib/cuenta-unificada.ts). El total es el mismo; `entero` es para
+     lo que no mira cuentas (la Caja). */
+  const previo = contado ? arqueoEnSuCuenta(contado, e.procesadores, a.fecha) : undefined;
+  a = arqueoEnSuCuenta(a, e.procesadores, a.fecha);
+  const entero = e;
+  e = enSuCuenta(e, a.fecha);
   const tipoCambio = a.tipoCambio && a.tipoCambio > 0 ? a.tipoCambio : e.ajustes.tipoCambio;
   const base = e.ajustes.monedaBase;
   const porCuenta = saldosEsperados(e, previo, a.fecha);
@@ -110,7 +119,7 @@ export function esperadoDelArqueo(
     return { procesador: p, moneda, saldo, sinVenta, cambio, ajuste, esperado: saldo.esperado === undefined ? undefined : r2(saldo.esperado + ajuste) };
   });
 
-  const mov = previo ? cajaEsperada(e, previo, a.fecha, tipoCambio) : null;
+  const mov = previo ? cajaEsperada(entero, previo, a.fecha, tipoCambio) : null;
   const primer = primerConteo(a.saldos, porCuenta, Boolean(previo), dinero);
   const ajusteTotal = r2(cuentas.reduce((s, c) => s + c.ajuste, 0));
   const esperado = mov ? r2(mov.enCuentas + primer.totalBase + ajusteTotal) : null;

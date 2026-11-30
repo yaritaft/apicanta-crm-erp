@@ -53,7 +53,7 @@ const ORDEN_INICIAL = { clave: "fecha", desc: true };
 const POR_DEFECTO = ["concepto", "categoria", "grupo", "fecha", "tipo", "monto"];
 
 export const VARIANTE_GRUPO: Record<GrupoGasto, "warning" | "neutral" | "brand"> = {
-  directo: "warning", operativo: "neutral", dueno: "brand", retiro: "neutral",
+  directo: "warning", operativo: "neutral", dueno: "brand", retiro: "neutral", caja: "neutral",
 };
 
 export function ListaGastos({ e, mes, onNuevo, onVer, onEditar, onBorrar }: {

@@ -2,7 +2,7 @@ import type { EstadoApp, ID } from "./types";
 import { fechaDeAcreditacion, retenciones } from "./acreditacion";
 import { saldoDeCuota } from "./conciliacion";
 import { diaDeNegocio } from "./dia-negocio";
-import { fechaDePago } from "./gastos";
+import { fueraDelResultado, fechaDePago } from "./gastos";
 import type { SaldoDeCuenta } from "./saldos-vista";
 
 /* ==================================================================
@@ -161,7 +161,7 @@ export function flujoDeFondos(
   const porCategoria = new Map<string, SalidaDelMesBase>();
   const porDiaYCategoria = new Map<string, number>();
   for (const g of e.gastos) {
-    if (g.grupo === "retiro" || esPublicidad(g.categoria)) continue;
+    if (fueraDelResultado(g.grupo) || esPublicidad(g.categoria)) continue;
     const pagado = diaDeNegocio(fechaDePago(g));
     if (pagado.slice(0, 7) !== mesBase) continue;
     const s = porCategoria.get(g.categoria) ?? { categoria: g.categoria, monto: 0, veces: 0 };

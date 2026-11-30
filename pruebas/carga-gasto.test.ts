@@ -96,7 +96,7 @@ test("la grilla de categorías aparece sólo si no hay una o si se pide cambiarl
 });
 
 test("cada bloque dice en qué renglón del estado de resultados cae", () => {
-  assert.deepEqual(GRUPOS_GASTO.map((g) => g.grupo), ["directo", "operativo", "dueno", "retiro"]);
+  assert.deepEqual(GRUPOS_GASTO.map((g) => g.grupo), ["directo", "operativo", "dueno", "retiro", "caja"]);
   for (const g of GRUPOS_GASTO) {
     assert.ok(g.renglon.length > 20 && g.renglon.length < 120, `${g.grupo}: una línea corta`);
     assert.ok(g.tipo.length > 0);

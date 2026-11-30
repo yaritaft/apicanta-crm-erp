@@ -11,6 +11,7 @@ import { DataTable } from "@/components/ui/DataTable";
 import { Confirmar, Modal, ModalForm } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import { acciones, nuevoId, refrescarSiHaceRato, useEstado } from "@/lib/store";
+import { cuentasConSaldo, deLaUnificada } from "@/lib/cuenta-unificada";
 import { fechaLarga, money, num } from "@/lib/format";
 import { aMonedaBase, escribirMonto, fechaDePago, leerMonto } from "@/lib/gastos";
 import {
@@ -443,6 +444,9 @@ function NuevoArqueo({ e, onCerrar, onListo, traerAlAbrir = false }: { e: Estado
   /* Lo que tendría que haber en cada cuenta, en su moneda. */
   const porCuenta = saldosEsperados(eConLlegadas, previo, fecha);
   const cuentas = cuentasDelArqueo(e, porCuenta, previo);
+  /* dLocal está adentro de la Financiera, como en su portal (lib/cuenta-unificada.ts). */
+  const unidas = new Map(cuentas.map((p) => [p.id, deLaUnificada(e, p.id, previo, fecha)]));
+  const unidaDe = (p: Procesador) => unidas.get(p.id);
   const tipoCambio = leerMonto(tc);
   /* El tipo de cambio de cada moneda arranca en el del último arqueo (dLocal usa el suyo, no el de Ajustes); los pesos argentinos, en el del arqueo. */
   const tcInicial = (p: Procesador, moneda: string): number =>
@@ -609,6 +613,9 @@ function NuevoArqueo({ e, onCerrar, onListo, traerAlAbrir = false }: { e: Estado
         <div className="arqueo-fila" role="row">
           <span role="cell" className="t-strong">
             {p.nombre}{moneda === "ARS" && <span className="t-sm t-subtle"> · en pesos</span>}
+            {unidaDe(p) && (
+              <span className="t-sm t-subtle" title={`Contá el saldo como lo muestra el portal de la financiera: lo que se cobra por ${unidaDe(p)!.nombre} ya está sumado acá (${money(unidaDe(p)!.monto, moneda, 2)} entre el último arqueo y lo cobrado).`}> · con dLocal</span>
+            )}
             {monedas.length > 0 && (
               <button
                 type="button" className="link t-sm" style={{ marginLeft: 8 }} aria-expanded={panelAbierto}
@@ -863,7 +870,7 @@ function NuevoRetiro({ e, onCerrar, onListo }: { e: EstadoApp; onCerrar: () => v
         <Field label="Día"><Input type="date" value={dia} onChange={(ev) => setDia(ev.target.value || diaAr(hoyIso()))} /></Field>
         <Field label="De qué cuenta salió">
           <Select value={cuenta} placeholder="Sin especificar" onChange={(ev) => setCuenta(ev.target.value)}
-            opciones={e.procesadores.filter((p) => p.activo).map((p) => ({ valor: p.id, texto: p.nombre }))} />
+            opciones={cuentasConSaldo(e.procesadores).filter((p) => p.activo).map((p) => ({ valor: p.id, texto: p.nombre }))} />
         </Field>
         <Field label="Concepto"><Input value={concepto} onChange={(ev) => setConcepto(ev.target.value)} /></Field>
       </div>

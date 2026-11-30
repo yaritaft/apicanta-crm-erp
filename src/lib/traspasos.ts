@@ -2,6 +2,7 @@ import { fechaDeAcreditacion, retenciones } from "./acreditacion";
 import type { Arqueo, EstadoApp, Gasto, ID, Moneda, Movimiento, Traspaso } from "./types";
 import { aMonedaBase, categoriaDe, fechaDePago, montoOriginal, normalizar } from "./gastos";
 import { esDevolucionConfirmada, pesosQueSalieron } from "./devoluciones";
+import { arqueoEnSuCuenta, enSuCuenta } from "./cuenta-unificada";
 
 /* ==================================================================
    Movimientos entre cuentas propias.
@@ -685,6 +686,9 @@ export function saldosEsperados(
   e: Pick<EstadoApp, "procesadores" | "pagos" | "gastos" | "traspasos"> & Partial<Pick<EstadoApp, "devoluciones" | "cuotas" | "ajustes">>,
   previo: Pick<Arqueo, "fecha" | "saldos"> | undefined, hastaIso: string,
 ): Map<ID, SaldoEsperado> {
+  /* Lo que se cobra por una forma de pago cuya plata vive en otra cuenta (dLocal en la Financiera) se cuenta ahí (lib/cuenta-unificada.ts). */
+  if (previo) previo = arqueoEnSuCuenta(previo, e.procesadores, hastaIso);
+  e = enSuCuenta(e, hastaIso);
   const desde = previo ? Date.parse(previo.fecha) : -Infinity;
   const hasta = Date.parse(hastaIso);
   const pases = pasesPorCuenta(e, previo?.fecha ?? null, hastaIso);

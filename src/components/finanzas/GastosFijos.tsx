@@ -10,6 +10,7 @@ import { DataTable } from "@/components/ui/DataTable";
 import { Confirmar, ModalForm } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import { acciones, nuevoId } from "@/lib/store";
+import { tieneSaldoPropio } from "@/lib/cuenta-unificada";
 import { useAcceso } from "@/lib/acceso";
 import { puedeEditar } from "@/lib/permisos";
 import { money } from "@/lib/format";
@@ -270,7 +271,7 @@ function FormGastoFijo({ e, fijo, onCerrar, onListo }: {
         </Field>
         <Field label="De qué cuenta sale" ayuda="Opcional: cuenta la salida en el arqueo de esa cuenta.">
           <Select value={cuentaId} placeholder="Sin cuenta" aria-label="De qué cuenta sale" onChange={(ev) => setCuentaId(ev.target.value)}
-            opciones={[{ valor: "", texto: "Sin cuenta" }, ...e.procesadores.filter((p) => p.activo || p.id === fijo?.cuentaId).map((p) => ({ valor: p.id, texto: p.nombre }))]} />
+            opciones={[{ valor: "", texto: "Sin cuenta" }, ...e.procesadores.filter((p) => (p.activo && tieneSaldoPropio(p.id, e.procesadores)) || p.id === fijo?.cuentaId).map((p) => ({ valor: p.id, texto: p.nombre }))]} />
         </Field>
         <Field label="Nota" span2><Textarea rows={2} value={notas} onChange={(ev) => setNotas(ev.target.value)} placeholder="Por ejemplo, el plan que se paga" /></Field>
       </div>

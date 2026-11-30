@@ -46,6 +46,8 @@ export const TEXTO_DE_DISPUTA: Record<EstadoDisputa, string> = {
 /** Lo que se le dice a quien mira una disputa que todavía no se resolvió. */
 export const AVISO_EN_DISPUTA = "Stripe retuvo la plata mientras se resuelve. Si se gana, vuelve y no pasa nada; si se pierde, acá aparece el botón para cargarla como gasto.";
 export const AVISO_GANADA = "Se ganó la disputa: la plata volvió a Stripe y la venta sigue como ingreso. No hay nada que cargar.";
+/* La categoría de la plata que vuelve: sólo mueve la caja (seed.ts). */
+export const CATEGORIA_DISPUTA_GANADA = "Disputa ganada";
 export const MOTIVO_GANADA = "Disputa ganada: Stripe devolvió la plata y la venta sigue como ingreso.";
 export const MOTIVO_PERDIDA_CARGADA = "Disputa perdida: se cargó como gasto.";
 

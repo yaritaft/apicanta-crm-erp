@@ -189,8 +189,12 @@ test("un contracargo de Stripe: falta hasta que está como devolución (se propo
   e.gastos = [gasto({ id: "gd", concepto: "Contracargo perdido", extra: { cuenta: "Stripe", bancoRef: "stripe:txn_9" } })];
   assert.equal(cruzarConLaApp(e, [cc])[0].estadoApp, "cargado");
   e.gastos = [];
-  /* La plata que Stripe repone al ganar una disputa (un movimiento positivo) no es nada que cargar. */
-  assert.equal(cruzarConLaApp(e, [{ ...cc, ref: "stripe:txn_10", refApp: ["txn_10"], monto: 472 }])[0].estadoApp, "no-se-carga");
+  /* La plata que Stripe repone al ganar una disputa (un movimiento positivo): si la retiró en este mismo período no es nada que cargar; si la había
+     retirado antes del último arqueo, la cuenta no la esperaba y se anota sólo en la caja (Aldana, 30/11). */
+  const vuelve = { ...cc, ref: "stripe:txn_10", refApp: ["txn_10"], monto: 472, fecha: new Date(Date.parse(cc.fecha) + 3600000).toISOString() };
+  assert.equal(cruzarConLaApp(e, [cc, vuelve]).find((m) => m.monto > 0)!.estadoApp, "no-se-carga");
+  const sola = cruzarConLaApp(e, [vuelve])[0];
+  assert.deepEqual([sola.estadoApp, sola.soloCaja], ["falta", true]);
   e.devoluciones = [{ id: "dev1", referencia: "stripe:disputa:du_1", monto: 457, estado: "confirmada" } as Devolucion];
   const con = cruzarConLaApp(e, [cc])[0];
   assert.equal(con.estadoApp, "cargado");

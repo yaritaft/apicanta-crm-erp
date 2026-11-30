@@ -46,8 +46,8 @@ export const TOPE = 12;
 /* El renglón del P&L en el que cae cada grupo de gasto. Lo usa la página
    para abrir el renglón del gasto que se acaba de cargar. */
 export const RENGLON_DE_GRUPO: Record<GrupoGasto, string> = {
-  /* Los retiros no están en el estado de resultados: no hay renglón que abrir. */
-  directo: "directos", operativo: "operativos", dueno: "honorarios", retiro: "",
+  /* Los retiros y lo que es sólo de la caja no están en el estado de resultados: no hay renglón que abrir. */
+  directo: "directos", operativo: "operativos", dueno: "honorarios", retiro: "", caja: "",
 };
 
 export function rutaDeGasto(g: Pick<Gasto, "id" | "grupo" | "categoria"> & Partial<Pick<Gasto, "extra">>): string[] {

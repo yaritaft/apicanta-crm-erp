@@ -1,6 +1,6 @@
 import type { Ajustes, EstadoApp, Gasto, GrupoGasto, ID, MiembroEquipo, Moneda, Procesador, RolEquipo } from "./types";
 import { cuentaDeGasto } from "./traspasos";
-import { aMonedaBase, escribirMonto, fechaDePago, leerMonto, montoOriginal, normalizar, tieneOtraFechaDePago } from "./gastos";
+import { fueraDelResultado, aMonedaBase, escribirMonto, fechaDePago, leerMonto, montoOriginal, normalizar, tieneOtraFechaDePago } from "./gastos";
 import { embudoDeGasto } from "./embudos";
 import { fechaLarga, isoDia } from "./format";
 import { moverPeriodo, nombrePeriodo, periodoDe, periodoDeFecha } from "./periodos";
@@ -280,11 +280,11 @@ export function mesesParaElegir(fechaDelGasto: string, hoy: Date = new Date()): 
 export function resumenDeFechas(b: Pick<BorradorGasto, "fecha" | "fechaPago" | "grupo"> & Partial<Pick<BorradorGasto, "ingreso">>): string {
   if (b.ingreso) {
     const entra = `entra a la caja el ${fechaLarga(b.fechaPago || b.fecha)}`;
-    if (b.grupo === "retiro") return `No suma al estado de resultados: ${entra}.`;
+    if (fueraDelResultado(b.grupo)) return `No suma al estado de resultados: ${entra}.`;
     return `Descuenta del gasto de ${nombrePeriodo(periodoDeFecha(b.fecha) || periodoDe(new Date()))} y ${entra}.`;
   }
   const sale = `sale de la caja el ${fechaLarga(b.fechaPago || b.fecha)}`;
-  if (b.grupo === "retiro") return `No resta del estado de resultados: ${sale}.`;
+  if (fueraDelResultado(b.grupo)) return `No resta del estado de resultados: ${sale}.`;
   const mes = nombrePeriodo(periodoDeFecha(b.fecha) || periodoDe(new Date()));
   return `Resta del estado de resultados de ${mes} y ${sale}.`;
 }

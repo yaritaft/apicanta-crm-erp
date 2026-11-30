@@ -1,7 +1,7 @@
 import type { EstadoApp, Gasto, ID, ResultadoLiquidacion } from "./types";
 import type { RangoMes } from "./metricas";
 import { gastosDelMes, esPagoDeEquipo } from "./finanzas";
-import { normalizar } from "./gastos";
+import { fueraDelResultado, normalizar } from "./gastos";
 
 /* ==================================================================
    Pagos al equipo cargados como gasto: el mismo sueldo contado dos veces.
@@ -44,7 +44,7 @@ export interface PagoSospechoso {
 export function pagosSospechosos(e: EstadoApp, r: Pick<ResultadoLiquidacion, "personas">, rango: RangoMes): PagoSospechoso[] {
   const out: PagoSospechoso[] = [];
   for (const g of gastosDelMes(e, rango)) {
-    if (g.grupo === "dueno" || g.grupo === "retiro" || esPagoDeEquipo(g) || g.extra?.liquidacionId || NUNCA.has(g.categoria)) continue;
+    if (g.grupo === "dueno" || fueraDelResultado(g.grupo) || esPagoDeEquipo(g) || g.extra?.liquidacionId || NUNCA.has(g.categoria)) continue;
     const texto = `${g.proveedor ?? ""} ${g.concepto}`;
     const porNombre = r.personas.find((p) => coincideConNombre(texto, p.nombre));
     if (porNombre) { out.push({ gasto: g, miembroId: porNombre.miembroId, nombre: porNombre.nombre, motivo: "nombre" }); continue; }
