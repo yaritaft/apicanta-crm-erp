@@ -4,8 +4,10 @@ import { claveEmail, limpiarEmail } from "./contactos";
 import { indiceDeSituaciones } from "./situacion-alumno";
 import { otrosEmails } from "./duplicados";
 import {
-  altaDesdeWisboo, cruzarConWisboo, idAlumnoDeWisboo, type AccesoWisboo, type AlumnoDelCruce, type FilaWisboo, type LecturaWisboo, type PersonaDelCruce, type ResultadoCruce, type UsuarioWisboo,
+  accesosParaLaFicha, altaDesdeWisboo, cruzarConWisboo, idAlumnoDeWisboo, type AccesoWisboo, type AlumnoDelCruce, type FilaWisboo, type LecturaWisboo, type PersonaDelCruce, type ResultadoCruce, type UsuarioWisboo,
 } from "./wisboo-cruce";
+import { quitarAccesos } from "./accesos-servidor";
+import { diaDeNegocio } from "./dia-negocio";
 import type { Alumno, Contacto, Cuota, Lead, Producto, SeguimientoAlumno, Venta } from "./types";
 
 /* ==================================================================
@@ -13,7 +15,8 @@ import type { Alumno, Contacto, Cuota, Lead, Producto, SeguimientoAlumno, Venta 
    (la clave vive en Vercel), los guarda en `wisboo_cruce` y los compara con la
    base cada vez que alguien abre la pantalla. Así sumar a un alumno o cambiarle
    el Follow Up se ve al instante, sin volver a pedirle todo a Wisboo.
-   En Wisboo sólo se lee: los accesos se sacan desde la ficha, como siempre.
+   En Wisboo sólo se lee. Sacarle el acceso a quien está afuera lo hace quien
+   lo pide, uno por uno, con el mismo quitarAccesos de la ficha.
    ================================================================== */
 
 const ESPERA_MS = 20_000;
@@ -125,7 +128,7 @@ export async function actualizarLectura(db: SupabaseClient, quien: string): Prom
 }
 
 export async function cruzar(db: SupabaseClient, lectura: LecturaWisboo, ahoraMs = Date.now()): Promise<ResultadoCruce> {
-  const [alumnos, seguimientos, ventas, cuotas, productos, contactos, leads, accesos, decisiones] = await Promise.all([
+  const [alumnos, seguimientos, ventas, cuotas, productos, contactos, leads, accesos, decisiones, equipo, entran, zoom] = await Promise.all([
     tabla<Pick<Alumno, "id" | "nombre" | "email" | "leadId" | "inicio" | "plan" | "estado"> & { ventaId: string | null }>(db, "alumnos", 'id,nombre,email,"leadId",inicio,plan,estado,"ventaId"'),
     tabla<Pick<SeguimientoAlumno, "alumnoId" | "followUp" | "telefono" | "otrosMails">>(db, "seguimiento_alumnos", '"alumnoId","followUp",telefono,"otrosMails"', "alumnoId"),
     tabla<Pick<Venta, "id" | "estado" | "productoId" | "contactoId">>(db, "ventas", 'id,estado,"productoId","contactoId"'),
@@ -135,7 +138,18 @@ export async function cruzar(db: SupabaseClient, lectura: LecturaWisboo, ahoraMs
     tabla<Pick<Lead, "id" | "nombre" | "email" | "telefono"> & { contactoId: string | null }>(db, "leads", 'id,nombre,email,telefono,"contactoId"'),
     tabla<{ alumnoId: string; externo: Record<string, unknown> | null }>(db, "accesos_alumno", 'id,"alumnoId",externo', "id", ((q: { eq: (c: string, v: string) => unknown }) => q.eq("plataforma", "wisboo")) as never),
     tabla<{ usuarioId: string }>(db, "wisboo_decisiones", '"usuarioId"', "usuarioId"),
+    tabla<{ email: string | null }>(db, "equipo", "id,email"),
+    tabla<{ email: string | null }>(db, "usuarios_permitidos", "email", "email"),
+    /* La asistencia a Zoom es un dato de más: si no se puede leer, el cruce se hace igual. */
+    tabla<{ email: string | null; inicio: string | null }>(db, "asistencias_zoom", "id,email,inicio").catch(() => []),
   ]);
+  const clases = new Map<string, { ultima: string; n: number }>();
+  for (const z of zoom) {
+    const k = claveEmail(z.email), dia = z.inicio ? diaDeNegocio(z.inicio) : "";
+    if (!k || !dia) continue;
+    const ya = clases.get(k);
+    clases.set(k, { ultima: ya && ya.ultima > dia ? ya.ultima : dia, n: (ya?.n ?? 0) + 1 });
+  }
   const seg = new Map(seguimientos.map((s) => [s.alumnoId, s] as const));
   const situacion = indiceDeSituaciones({ seguimientos, ventas, cuotas, productos });
   const contacto = new Map(contactos.map((c) => [c.id, c] as const));
@@ -152,7 +166,7 @@ export async function cruzar(db: SupabaseClient, lectura: LecturaWisboo, ahoraMs
     const s = seg.get(a.id);
     return { id: a.id, nombre: a.nombre, email: a.email, leadId: a.leadId ?? null, inicio: a.inicio ?? "", plan: a.plan, situacion: situacion(a), followUp: s?.followUp ?? "", telefono: s?.telefono ?? "", otrosMails: Array.isArray(s?.otrosMails) ? s!.otrosMails : [] };
   });
-  const comun = { lectura, alumnos: lista, personas, usuarioDe, compraron: new Set(ventas.flatMap((v) => (v.contactoId ? [v.contactoId] : []))), noSonAlumnos: new Set(decisiones.map((x) => x.usuarioId)), ahoraMs };
+  const comun = { lectura, alumnos: lista, personas, usuarioDe, compraron: new Set(ventas.flatMap((v) => (v.contactoId ? [v.contactoId] : []))), noSonAlumnos: new Set(decisiones.map((x) => x.usuarioId)), equipo: new Set([...equipo, ...entran].map((x) => claveEmail(x.email)).filter(Boolean)), clases, ahoraMs };
   const primero = cruzarConWisboo(comun);
   /* A quien le falta el teléfono se lo busca en los formularios de los webinars (50 mil filas: sólo esos mails). */
   const mails = primero.filas.filter((f) => !f.telefono && f.email).map((f) => claveEmail(f.email));
@@ -205,6 +219,12 @@ export async function unirConAlumno(db: SupabaseClient, usuarioId: string, alumn
   const al = await db.from("alumnos").select("id,nombre,email").eq("id", alumnoId).maybeSingle();
   if (!al.data) throw new ErrorWisboo("No encuentro a ese alumno.");
   const a = al.data as { nombre: string; email: string };
+  /* Sin mail en la ficha, éste es su mail (no uno más). */
+  if (!claveEmail(a.email)) {
+    const r = await db.from("alumnos").update({ email: claveEmail(u.email) }).eq("id", alumnoId);
+    if (r.error) throw new Error(r.error.message);
+    return { nombre: a.nombre };
+  }
   const s = await db.from("seguimiento_alumnos").select('"otrosMails"').eq("alumnoId", alumnoId).maybeSingle();
   const otros = Array.isArray((s.data as { otrosMails?: unknown } | null)?.otrosMails) ? ((s.data as { otrosMails: string[] }).otrosMails) : [];
   const lista = [...new Set([...otros.map(claveEmail), claveEmail(u.email)])].filter((m) => m && m !== claveEmail(a.email));
@@ -213,6 +233,28 @@ export async function unirConAlumno(db: SupabaseClient, usuarioId: string, alumn
     : await db.from("seguimiento_alumnos").insert({ id: `seg_${alumnoId}`, alumnoId, otrosMails: lista, actualizadoEn: new Date().toISOString(), actualizadoPor: quien });
   if (r.error) throw new Error(r.error.message);
   return { nombre: a.nombre };
+}
+
+/** «Sacar el acceso» de quien está de baja y sigue entrando: sus accesos pasan a su ficha (muchos se dieron a mano en Wisboo y la app no los
+ *  conocía) y se quitan con el mismo camino de la ficha, que los deja anotados. */
+export async function sacarAccesoDeAfuera(db: SupabaseClient, usuarioId: string, quien: string): Promise<{ nombre: string; quitados: number; fallaron: number; error: string | null }> {
+  const guardada = await ultimaLectura(db);
+  if (!guardada) throw new ErrorWisboo("Todavía no se leyó Wisboo: tocá «Actualizar».");
+  const f = (await cruzar(db, guardada.datos)).filas.find((x) => x.usuarioId === usuarioId);
+  if (!f?.alumno || f.grupo !== "afuera") throw new ErrorWisboo("Sólo se le saca el acceso desde acá a quien está de baja o egresado.");
+  const cuando = new Date().toISOString();
+  const filas = accesosParaLaFicha(f.alumno.id, usuarioId, guardada.datos.accesos, { quien, cuando, ahoraMs: Date.now() });
+  if (!filas.length) throw new ErrorWisboo("No tiene ningún curso vigente en la última lectura.");
+  const r = await db.from("accesos_alumno").upsert(filas, { onConflict: "id" });
+  if (r.error) throw new Error(r.error.message);
+  const q = await quitarAccesos(db, { alumnoId: f.alumno.id, ids: filas.map((x) => x.id), quien });
+  /* Lo que se sacó ya no está en la lectura guardada: no hay que esperar a la próxima para verlo. */
+  const sacados = new Set(q.accesos.filter((x) => x.estado === "quitado").map((x) => x.externo.accesoId));
+  if (sacados.size) {
+    const datos = { ...guardada.datos, accesos: guardada.datos.accesos.filter((x) => !sacados.has(x.id)) };
+    await db.from("wisboo_cruce").update({ datos }).eq("id", 1);
+  }
+  return { nombre: f.alumno.nombre, quitados: q.quitados, fallaron: q.fallaron, error: q.accesos.find((x) => x.error)?.error ?? null };
 }
 
 export async function marcarNoEsAlumno(db: SupabaseClient, usuarioId: string, quien: string, volver = false): Promise<void> {

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { nubeServidor } from "@/lib/servidor";
 import { correoDelPedido, exigirArea } from "@/lib/permisos-servidor";
-import { actualizarLectura, cruzar, ErrorWisboo, marcarNoEsAlumno, sumarDesdeWisboo, ultimaLectura, unirConAlumno, type CruceGuardado } from "@/lib/wisboo-cruce-servidor";
+import { actualizarLectura, cruzar, ErrorWisboo, marcarNoEsAlumno, sacarAccesoDeAfuera, sumarDesdeWisboo, ultimaLectura, unirConAlumno, type CruceGuardado } from "@/lib/wisboo-cruce-servidor";
 
 /* ==================================================================
    Alumnos → Wisboo (Liliana, 30/11): quién tiene acceso en Wisboo y cómo está
@@ -11,8 +11,8 @@ import { actualizarLectura, cruzar, ErrorWisboo, marcarNoEsAlumno, sumarDesdeWis
      - "actualizar": vuelve a leer Wisboo;
      - "sumar" { usuarioIds }: crea la ficha de los que no están;
      - "es-el-mismo" { usuarioId, alumnoId }: es esa persona, con otro mail;
+     - "sacar-acceso" { usuarioId }: a quien está de baja o egresado, los cursos que le quedan (lo único que escribe en Wisboo);
      - "no-es-alumno" / "volver" { usuarioId }: una cuenta del equipo o de prueba.
-   En Wisboo no se escribe nada.
    ================================================================== */
 
 export const runtime = "nodejs";
@@ -55,6 +55,10 @@ export async function POST(peticion: Request) {
     if (!id) return NextResponse.json({ error: "Falta la cuenta de Wisboo." }, { status: 400 });
     if (b.accion === "es-el-mismo") {
       const r = await unirConAlumno(db, id, typeof b.alumnoId === "string" ? b.alumnoId : "", quien);
+      return NextResponse.json({ ...r, cruce: await respuesta(db, await ultimaLectura(db)) }, SIN_CACHE);
+    }
+    if (b.accion === "sacar-acceso") {
+      const r = await sacarAccesoDeAfuera(db, id, quien);
       return NextResponse.json({ ...r, cruce: await respuesta(db, await ultimaLectura(db)) }, SIN_CACHE);
     }
     if (b.accion === "no-es-alumno" || b.accion === "volver") {

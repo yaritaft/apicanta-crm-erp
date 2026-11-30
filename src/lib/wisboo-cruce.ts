@@ -12,8 +12,9 @@ import type { SituacionAlumno } from "./situacion-alumno";
      1. el usuario de Wisboo que la app ya conoce (accesos_alumno);
      2. el mail (el del alumno, sus «otros mails», los de su contacto o lead);
      3. el teléfono (los últimos 9 números);
-   y, si nada ata pero hay UNO que se llama igual, «parecido»: lo confirma una
-   persona (dos alumnos pueden llamarse igual).
+   y, si nada ata pero hay UNO que se llama igual (o con un nombre de más:
+   «Luciano Mazzetti» y «Marco Luciano Mazzetti»), «parecido»: lo confirma una
+   persona (dos alumnos pueden llamarse igual). Las cuentas del equipo no cuentan.
 
    Puro: lo usan la ruta, el cron y las pruebas.
    ================================================================== */
@@ -44,6 +45,8 @@ export interface FilaWisboo {
   por: string;
   /* Si está como lead o contacto (agendó, se anotó a un webinar, compró) aunque no sea alumno. */
   personaId: string | null; compro: boolean;
+  /* La última clase de Zoom a la que entró con ese mail (aaaa-mm-dd), y a cuántas: dice si sigue cursando. */
+  ultimaClase: string | null; clases: number;
 }
 
 export interface ResultadoCruce {
@@ -59,7 +62,7 @@ export interface ResultadoCruce {
 const ultimos9 = (t: string | null | undefined): string => { const n = String(t ?? "").replace(/\D/g, ""); return n.length >= 9 ? n.slice(-9) : ""; };
 const correo = (x: string | null | undefined): string => claveEmail(x ?? "") || "";
 const nombreCompleto = (n: string): string => { const t = textoNormal(n); return t.split(" ").length >= 2 ? t : ""; };
-const VENCIDO = /(expir|venc|revok|cancel|inactiv|block|bloque|disabled|finish_access)/i;
+const VENCIDO = /(without|no_access|expir|venc|revok|cancel|inactiv|block|bloque|disabled|finish_access)/i;
 
 /** ¿Ese acceso está vigente? */
 export const accesoVigente = (a: Pick<AccesoWisboo, "vence" | "estado">, ahoraMs: number): boolean =>
@@ -76,7 +79,20 @@ export interface DatosDelCruce {
   /* Teléfonos de los formularios, por mail. */
   telefonoDeFormulario?: ReadonlyMap<string, string>;
   noSonAlumnos: ReadonlySet<string>;
+  /* Los mails del equipo: sus cuentas de Wisboo no son alumnos. */
+  equipo?: ReadonlySet<string>;
+  /* Por mail, las clases de Zoom a las que entró. */
+  clases?: ReadonlyMap<string, { ultima: string; n: number }>;
   ahoraMs: number;
+}
+
+const DEL_EQUIPO = /@apicanta\.com$/;
+const tokens = (n: string): string[] => textoNormal(n).split(/[^a-zñ]+/).filter((x) => x.length > 2);
+/** ¿Un nombre está entero adentro del otro? «Luciano Mazzetti» en «Marco Luciano Mazzetti»: al menos dos palabras, una larga. */
+export function nombreAdentro(a: string, b: string): boolean {
+  const [x, y] = [tokens(a), tokens(b)];
+  const [corto, largo] = x.length <= y.length ? [x, y] : [y, x];
+  return corto.length >= 2 && corto.some((t) => t.length >= 5) && corto.every((t) => largo.includes(t));
 }
 
 export function cruzarConWisboo(d: DatosDelCruce): ResultadoCruce {
@@ -129,24 +145,36 @@ export function cruzarConWisboo(d: DatosDelCruce): ResultadoCruce {
     if (!alumno) { const t = porTelefono.get(ultimos9(u.telefono) || "-"); if (t) { alumno = t; por = "teléfono"; } }
     let parecido = false;
     if (!alumno) { const n = porNombre.get(nombreCompleto(u.nombre) || "-"); if (n) { alumno = n; por = "mismo nombre"; parecido = true; } }
+    if (!alumno) {
+      const parecidos = orden.filter((a) => nombreAdentro(a.nombre, u.nombre));
+      /* Más de uno no dice nada, salvo dos fichas de la misma persona (mismo mail o mismo contacto): vale la que cursa. */
+      const [primero] = parecidos;
+      const esElPrimero = (a: AlumnoDelCruce) => a.id === primero.id || (correo(a.email) !== "" && correo(a.email) === correo(primero.email)) || Boolean(a.leadId && a.leadId === primero.leadId);
+      if (primero && parecidos.every(esElPrimero)) { alumno = parecidos[0]; por = "nombre parecido"; parecido = true; }
+    }
     if (alumno) conWisboo.add(alumno.id);
 
     const deFormulario = d.telefonoDeFormulario?.get(mail) ?? "";
-    const telefono = u.telefono || p?.telefono || (alumno?.telefono ?? "") || deFormulario;
-    const grupo: GrupoWisboo = d.noSonAlumnos.has(u.id) ? "no-es-alumno"
+    /* De la ficha sólo si es seguro que es esa persona: en un «parecido» sería el teléfono de otro. */
+    const deLaFicha = parecido ? "" : alumno?.telefono || (alumno?.leadId ? persona.get(alumno.leadId)?.telefono ?? "" : "");
+    const telefono = u.telefono || p?.telefono || deLaFicha || deFormulario;
+    const delEquipo = DEL_EQUIPO.test(mail) || Boolean(d.equipo?.has(mail));
+    const clases = d.clases?.get(mail);
+    const grupo: GrupoWisboo = d.noSonAlumnos.has(u.id) || delEquipo ? "no-es-alumno"
       : !alumno ? "no-esta"
       : parecido ? "parecido"
       : alumno.situacion === "baja" || alumno.situacion === "graduado" ? "afuera"
       : alumno.situacion === "reserva" ? "reserva" : "ok";
     filas.push({
       usuarioId: u.id, nombre: u.nombre.trim() || u.email, email: u.email, pais: u.pais,
-      telefono, telefonoDe: !telefono ? "" : u.telefono ? "Wisboo" : telefono === deFormulario && !p?.telefono && !alumno?.telefono ? "Formulario" : "La app",
+      telefono, telefonoDe: !telefono ? "" : u.telefono ? "Wisboo" : telefono === deFormulario && !p?.telefono && !deLaFicha ? "Formulario" : "La app",
       productos: [...new Set(suyos.map((x) => x.producto).filter(Boolean))].sort((a, b) => a.localeCompare(b, "es")),
       desde: suyos.map((x) => x.creadoEn).filter(Boolean).sort()[0] ?? u.creadoEn,
       progreso: suyos.reduce<number | null>((m, x) => (x.progreso === null ? m : Math.max(m ?? 0, x.progreso)), null),
       grupo, por,
       ...(alumno ? { alumno: { id: alumno.id, nombre: alumno.nombre, email: alumno.email, situacion: alumno.situacion, followUp: alumno.followUp } } : {}),
-      personaId: p?.id ?? alumno?.leadId ?? null, compro: Boolean(p && d.compraron.has(p.id)),
+      personaId: p?.id ?? (parecido ? null : alumno?.leadId ?? null), compro: Boolean(p && d.compraron.has(p.id)),
+      ultimaClase: clases?.ultima ?? null, clases: clases?.n ?? 0,
     });
   }
   filas.sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
@@ -181,6 +209,15 @@ export function programaDeCursos(productos: readonly string[]): string {
 
 export const idAlumnoDeWisboo = (usuarioId: string): string => `alu_wis_${usuarioId.replace(/^USR-/i, "").replace(/[^\w]/g, "").slice(-20)}`;
 
+/** Los accesos vigentes de una cuenta, como los guarda la ficha: con lo que hace falta para poder sacarlos. */
+export function accesosParaLaFicha(alumnoId: string, usuarioId: string, accesos: readonly AccesoWisboo[], o: { quien: string; cuando: string; ahoraMs: number }) {
+  return accesos.filter((x) => x.usuarioId === usuarioId && accesoVigente(x, o.ahoraMs)).map((x) => ({
+    id: `acc_${alumnoId}_wisboo_${x.productoId}`.replace(/[^\w-]/g, "_").slice(0, 180), alumnoId, contratoId: null, programa: "", plataforma: "wisboo", recurso: x.productoId, recursoNombre: x.producto,
+    estado: "dado", externo: { usuarioId, accesoId: x.id, yaLoTenia: true }, error: null, dadoEn: x.creadoEn || o.cuando, quitadoEn: null, origen: "manual", quien: o.quien,
+    creadoEn: o.cuando, actualizadoEn: o.cuando, venceEn: null,
+  }));
+}
+
 /** Las filas que se escriben para sumar a uno: su alumno (egresado: terminó o no se sabe, no cuenta como activo), su ficha de seguimiento
  *  (Follow Up «Revisar acceso Wisboo») y los accesos que ya tiene, para poder sacárselos desde la ficha. */
 export function altaDesdeWisboo(f: FilaWisboo, accesos: readonly AccesoWisboo[], o: { quien: string; cuando: string; etapaServicioId: string | null; paisNombre: string; ahoraMs: number }) {
@@ -196,20 +233,16 @@ export function altaDesdeWisboo(f: FilaWisboo, accesos: readonly AccesoWisboo[],
     notas: `Estaba en Wisboo y no en la app (cruce del ${o.cuando.slice(0, 10)}). Cursos: ${f.productos.join(", ") || "—"}.`,
     actualizadoEn: o.cuando, actualizadoPor: o.quien,
   };
-  const suyos = accesos.filter((x) => x.usuarioId === f.usuarioId && accesoVigente(x, o.ahoraMs)).map((x) => ({
-    id: `acc_${id}_wisboo_${x.productoId}`.replace(/[^\w-]/g, "_").slice(0, 180), alumnoId: id, contratoId: null, programa: "", plataforma: "wisboo", recurso: x.productoId, recursoNombre: x.producto,
-    estado: "dado", externo: { usuarioId: f.usuarioId, accesoId: x.id, yaLoTenia: true }, error: null, dadoEn: x.creadoEn || o.cuando, quitadoEn: null, origen: "manual", quien: o.quien,
-    creadoEn: o.cuando, actualizadoEn: o.cuando, venceEn: null,
-  }));
+  const suyos = accesosParaLaFicha(id, f.usuarioId, accesos, o);
   return { alumno, seguimiento, accesos: suyos };
 }
 
 /** El CSV para buscarlos en la planilla vieja o mandarles un mail. */
 export function csvDeWisboo(filas: readonly FilaWisboo[]): string[][] {
   return [
-    ["Nombre", "Mail", "Teléfono", "De dónde sale el teléfono", "País", "Cursos", "Con acceso desde", "Avance", "En la app", "Ficha", "Follow Up"],
+    ["Nombre", "Mail", "Teléfono", "De dónde sale el teléfono", "País", "Cursos", "Con acceso desde", "Avance", "Última clase de Zoom", "En la app", "Ficha", "Follow Up"],
     ...filas.map((f) => [
-      f.nombre, f.email, f.telefono, f.telefonoDe, f.pais, f.productos.join(" · "), f.desde.slice(0, 10), f.progreso === null ? "" : `${f.progreso}%`,
+      f.nombre, f.email, f.telefono, f.telefonoDe, f.pais, f.productos.join(" · "), f.desde.slice(0, 10), f.progreso === null ? "" : `${f.progreso}%`, f.ultimaClase ?? "",
       f.grupo === "no-esta" ? (f.personaId ? (f.compro ? "Compró, sin ficha de alumno" : "Está como lead, sin ficha de alumno") : "No está") : f.grupo === "parecido" ? "Hay uno con su nombre y otro mail" : f.alumno?.situacion ?? "",
       f.alumno?.nombre ?? "", f.alumno?.followUp ?? "",
     ]),

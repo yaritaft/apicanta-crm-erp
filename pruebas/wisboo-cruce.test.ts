@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  accesoVigente, altaDesdeWisboo, cruzarConWisboo, csvDeWisboo, FOLLOW_UP_WISBOO, idAlumnoDeWisboo, programaDeCursos,
+  accesoVigente, altaDesdeWisboo, cruzarConWisboo, csvDeWisboo, FOLLOW_UP_WISBOO, idAlumnoDeWisboo, nombreAdentro, programaDeCursos,
   type AccesoWisboo, type AlumnoDelCruce, type DatosDelCruce, type UsuarioWisboo,
 } from "@/lib/wisboo-cruce";
 import { situacionDelAlumno } from "@/lib/situacion-alumno";
@@ -44,8 +44,24 @@ test("el mismo nombre con otro mail queda a confirmar, no se da por hecho; dos q
     alumnos: [al("a1", "juan perez", "juan@x.com"), al("a2", "Maria Lopez", "m1@x.com"), al("a3", "María López", "m2@x.com"), al("a4", "Pedro", "pp@x.com")],
   });
   assert.equal(grupo(r, "1"), "parecido");
+  const dudoso = cruce([u("1", "Juan Pérez", "jp@x.com")], { alumnos: [al("a1", "juan perez", "juan@x.com", { telefono: "+54 11 4444-5555", leadId: "l1" })] }).filas[0];
+  assert.deepEqual([dudoso.telefono, dudoso.personaId], ["", null], "si es otro, no se queda con el teléfono ni el contacto del parecido");
   assert.equal(grupo(r, "2"), "no-esta");
   assert.equal(grupo(r, "3"), "no-esta");
+});
+
+test("un nombre de más también se pregunta (Luciano Mazzetti / Marco Luciano Mazzetti); uno distinto, no; y las cuentas del equipo no son alumnos", () => {
+  assert.equal(nombreAdentro("Luciano Mazzetti", "Marco Luciano Mazzetti"), true);
+  assert.equal(nombreAdentro("Juan Cruz Lanuti", "Juan Cruz Caceres"), false);
+  assert.equal(nombreAdentro("Juan Cruz", "Juan Cruz Lanuti"), false, "dos nombres de pila no alcanzan");
+  assert.equal(nombreAdentro("Ana", "Ana Pérez"), false);
+  const r = cruce([u("1", "Luciano Mazzetti", "mlm@x.com"), u("2", "Juan Cruz Lanuti", "jcl@x.com"), u("3", "Dante Barbieri", "dante@apicanta.com"), u("4", "Nahuel", "nahu@gmail.com"), u("5", "Pedro Gómez", "pg@x.com")], {
+    alumnos: [al("a1", "Marco Luciano Mazzetti", "otro@x.com"), al("a2", "Juan Cruz Caceres", "jc@x.com"), al("a3", "Pedro Gómez Ruiz", "p1@x.com"), al("a4", "Juan Pedro Gómez", "p2@x.com")],
+    equipo: new Set(["nahu@gmail.com"]), clases: new Map([["jcl@x.com", { ultima: "2026-10-22", n: 18 }]]),
+  });
+  assert.deepEqual(["1", "2", "3", "4", "5"].map((x) => grupo(r, x)), ["parecido", "no-esta", "no-es-alumno", "no-es-alumno", "no-esta"]);
+  const jc = r.filas.find((f) => f.usuarioId === "2")!;
+  assert.deepEqual([jc.ultimaClase, jc.clases], ["2026-10-22", 18], "dice si sigue cursando");
 });
 
 test("sólo cuentan los accesos vigentes: vencidos o revocados, afuera", () => {
@@ -54,6 +70,9 @@ test("sólo cuentan los accesos vigentes: vencidos o revocados, afuera", () => {
   assert.equal(accesoVigente({ vence: "2026-11-01T00:00:00Z", estado: "active" }, AHORA), false);
   assert.equal(accesoVigente({ vence: "2027-11-01T00:00:00Z", estado: "active" }, AHORA), true);
   assert.equal(accesoVigente({ vence: null, estado: "expired" }, AHORA), false);
+  /* Los dos que devuelve Wisboo de verdad (30/11). */
+  assert.equal(accesoVigente({ vence: null, estado: "with_access" }, AHORA), true);
+  assert.equal(accesoVigente({ vence: null, estado: "without_access" }, AHORA), false);
   const r = cruce([u("1", "Ana Uno", "a@x.com"), u("2", "Sin Nada", "s@x.com")], {}, [acc("1", { vence: "2026-01-01T00:00:00Z" })]);
   assert.equal(r.conAcceso, 0);
   assert.equal(r.cuentas, 2);
@@ -146,12 +165,14 @@ test("leerWisboo recorre todas las páginas aunque Wisboo devuelva menos de las 
   }
 });
 
-test("la ruta pide ver Alumnos para leer y editar para escribir; en Wisboo sólo se lee; y el aviso lleva a la solapa", () => {
+test("la ruta pide ver Alumnos para leer y editar para escribir; lo único que escribe en Wisboo es sacar el acceso de quien está afuera; y el aviso lleva a la solapa", () => {
   const ruta = readFileSync("src/app/api/wisboo/cruce/route.ts", "utf8");
   assert.match(ruta, /GET[\s\S]*exigirArea\(peticion, \["alumnos"\], 1, \{ cerrado: true \}\)/);
   assert.match(ruta, /POST[\s\S]*exigirArea\(peticion, \["alumnos"\], 2, \{ cerrado: true \}\)/);
   const servidor = readFileSync("src/lib/wisboo-cruce-servidor.ts", "utf8");
-  assert.doesNotMatch(servidor, /method:\s*"(POST|PUT|PATCH|DELETE)"/, "no le escribe nada a Wisboo");
+  assert.doesNotMatch(servidor, /method:\s*"(POST|PUT|PATCH|DELETE)"/, "no le escribe nada a Wisboo por su cuenta");
+  assert.match(servidor, /f\.grupo !== "afuera"\) throw/, "sólo a quien está de baja o egresado");
+  assert.equal(servidor.split("quitarAccesos(").length - 1, 1, "y por el mismo camino que la ficha");
   const sql = readFileSync("supabase/wisboo-cruce.sql", "utf8");
   assert.match(sql, /enable row level security/);
   assert.match(sql, /revoke all on public\.wisboo_cruce, public\.wisboo_decisiones from public, anon, authenticated/);

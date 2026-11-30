@@ -43,8 +43,8 @@ const GRUPO: Record<GrupoWisboo, { texto: string; variante: "danger" | "warning"
 };
 const AYUDA: Record<Vista, string> = {
   "no-esta": "Tienen acceso vigente en Wisboo y ninguna ficha en la app, ni por el mail, ni por el teléfono, ni por el nombre.",
-  parecido: "Hay una ficha con el mismo nombre y otro mail. Si es la misma persona, queda unida; si no, sumala.",
-  afuera: "Su ficha es baja o egresado y siguen entrando a Wisboo. Para sacarles el acceso: su ficha, pestaña Accesos.",
+  parecido: "Hay una ficha con el mismo nombre (o casi) y otro mail. Si es la misma persona, queda unida; si no, sumala.",
+  afuera: "Su ficha es baja o egresado y siguen con acceso en Wisboo: sumados por revisar, o dados de baja a los que nunca se les sacó.",
   "sin-wisboo": "Alumnos activos en la app que no tienen ningún curso vigente en Wisboo con sus mails.",
   todos: "Todas las cuentas de Wisboo con algún curso vigente.",
   "no-es-alumno": "Cuentas del equipo o de prueba: no cuentan.",
@@ -61,6 +61,7 @@ export function CruceWisboo() {
   const [vista, setVista] = useState<Vista>("no-esta");
   const [q, setQ] = useState("");
   const [confirmar, setConfirmar] = useState<FilaWisboo[] | null>(null);
+  const [sacar, setSacar] = useState<FilaWisboo | null>(null);
   const hoy = hoyDelNegocio();
 
   const leer = useCallback(async () => {
@@ -96,6 +97,12 @@ export function CruceWisboo() {
     refrescarSiHaceRato();
   }
 
+  async function sacarAcceso(f: FilaWisboo) {
+    const j = await pedir("sacar", { accion: "sacar-acceso", usuarioId: f.usuarioId });
+    if (!j) return;
+    toast(Number(j.fallaron) > 0 ? `No se pudo sacar todo: ${String(j.error ?? "probá de nuevo")}.` : `${f.nombre} ya no tiene acceso en Wisboo.`, Number(j.fallaron) > 0 ? "err" : "ok");
+  }
+
   const filas = useMemo(() => {
     if (!c?.filas) return [];
     const suyas = c.filas.filter((f) => (vista === "todos" ? f.grupo !== "no-es-alumno" : f.grupo === vista));
@@ -122,6 +129,7 @@ export function CruceWisboo() {
     { clave: "productos", titulo: "Cursos", orden: (f) => f.productos.join(), celda: (f) => <span className="truncate" title={f.productos.join(", ")}>{f.productos.map((x) => x.replace(/^Mentoría \((.+)\)$/, "$1")).join(" · ")}</span> },
     { clave: "desde", titulo: "Con acceso desde", tipo: "secondary", orden: (f) => f.desde, celda: (f) => (f.desde ? formatoDia(diaDeNegocio(f.desde) || f.desde.slice(0, 10), hoy) : "—") },
     { clave: "progreso", titulo: "Avance", tipo: "num", orden: (f) => f.progreso ?? -1, celda: (f) => (f.progreso === null ? "—" : `${f.progreso}%`) },
+    { clave: "ultimaClase", titulo: "Última clase", tipo: "secondary", orden: (f) => f.ultimaClase ?? "", celda: (f) => (f.ultimaClase ? <span title={`Entró a ${f.clases} ${f.clases === 1 ? "clase" : "clases"} de Zoom con ese mail`}>{formatoDia(f.ultimaClase, hoy)}</span> : <span className="t-subtle">—</span>) },
     ...(vista === "todos" || vista === "afuera" ? [{
       clave: "grupo", titulo: "En la app", orden: (f: F) => f.grupo, celda: (f: F) => (f.grupo === "afuera" && f.alumno
         ? <Badge variante={SITUACION_ALUMNO[f.alumno.situacion].variante}>{SITUACION_ALUMNO[f.alumno.situacion].texto}{f.alumno.followUp ? ` · ${f.alumno.followUp}` : ""}</Badge>
@@ -198,10 +206,12 @@ export function CruceWisboo() {
                 </span>
               ) : f.grupo === "parecido" ? (
                 <span className="row-wrap" style={{ gap: 6, flexWrap: "nowrap" }}>
-                  <Button sm variante="secondary" disabled={ocupado !== null} onClick={() => { void pedir("mismo", { accion: "es-el-mismo", usuarioId: f.usuarioId, alumnoId: f.alumno!.id }).then((j) => { if (j) { toast(`${f.email} quedó como otro mail de ${f.alumno!.nombre}.`); refrescarSiHaceRato(); } }); }}>Es el mismo</Button>
+                  <Button sm variante="secondary" disabled={ocupado !== null} onClick={() => { void pedir("mismo", { accion: "es-el-mismo", usuarioId: f.usuarioId, alumnoId: f.alumno!.id }).then((j) => { if (j) { toast(`${f.email} quedó en la ficha de ${f.alumno!.nombre}.`); refrescarSiHaceRato(); } }); }}>Es el mismo</Button>
                   <Button sm variante="ghost" disabled={ocupado !== null} onClick={() => setConfirmar([f])}>Es otro: sumar</Button>
                 </span>
-              ) : f.grupo === "no-es-alumno" ? (
+              ) : f.grupo === "afuera" ? (
+                <Button sm variante="ghost" disabled={ocupado !== null} title="Le saca los cursos que le quedan en Wisboo" onClick={() => setSacar(f)}>Sacar el acceso</Button>
+              ) : f.grupo === "no-es-alumno" && !/@apicanta\.com$/.test(f.email) ? (
                 <Button sm variante="ghost" disabled={ocupado !== null} onClick={() => void pedir("volver", { accion: "volver", usuarioId: f.usuarioId })}>Sí es alumno</Button>
               ) : null
             ) : undefined}
@@ -214,6 +224,12 @@ export function CruceWisboo() {
         titulo={confirmar?.length === 1 ? `¿Sumar a ${confirmar[0].nombre}?` : `¿Sumar ${num(confirmar?.length ?? 0)} personas a la app?`}
         texto="Se les crea su ficha con el mail, el teléfono, los cursos y la fecha de Wisboo. Entran como egresados con el Follow Up «Revisar acceso Wisboo»: no cuentan como activos ni reciben el formulario semanal. En Wisboo no cambia nada."
         onConfirmar={() => { if (confirmar) void sumar(confirmar); }}
+      />
+      <Confirmar
+        abierto={sacar !== null} onCerrar={() => setSacar(null)} confirmarTexto="Sacar el acceso"
+        titulo={`¿Sacarle el acceso a ${sacar?.nombre ?? ""}?`}
+        texto={`Deja de poder entrar a ${sacar?.productos.join(", ") ?? ""} en Wisboo. Queda anotado en los accesos de su ficha. Si vuelve, se le dan de nuevo desde ahí.`}
+        onConfirmar={() => { if (sacar) void sacarAcceso(sacar); }}
       />
     </div>
   );
