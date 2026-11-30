@@ -21,12 +21,16 @@ import type { SituacionAlumno } from "./situacion-alumno";
 
 export interface UsuarioWisboo { id: string; nombre: string; email: string; telefono: string; pais: string; creadoEn: string }
 export interface AccesoWisboo { id: string; usuarioId: string; productoId: string; producto: string; creadoEn: string; vence: string | null; estado: string; progreso: number | null }
-/* Cómo salió la lectura, en números: lo que Wisboo dice que hay contra lo que se leyó de verdad (sin repetidos). `sinUsuario`: accesos que
-   Wisboo cuenta y vienen sin la persona (una cuenta borrada): no son de nadie. */
+/* Cómo salió la lectura, en números: lo que Wisboo dice que hay contra lo que se leyó de verdad (sin repetidos).
+   - repetidos: filas con el MISMO acceso que otra. El 30/11 Wisboo listaba 1.354 accesos y 132 eran el mismo dos veces: por eso su panel decía
+     541 en Hackear IT y eran 489 personas. `personas` es la comprobación: los accesos pedidos persona por persona, que no dependen de las
+     páginas. Si ahí no aparece ninguno nuevo, lo que falta para el total son repetidos y no gente sin leer.
+   - sinUsuario: accesos que Wisboo cuenta y vienen sin la persona (una cuenta borrada): no son de nadie. */
 export interface DiagnosticoWisboo {
   cuentas: { total: number | null; leidas: number };
-  accesos: { total: number | null; leidos: number; repetidos: number; sinUsuario: number };
-  productos: { id: string; nombre: string; total: number | null; leidos: number; sinUsuario: number; sinAcceso: number }[];
+  accesos: { total: number | null; filas: number; leidos: number; repetidos: number; sinUsuario: number; repetidosDe: string[] };
+  personas: { pedidas: number; filtra: boolean; nuevos: number } | null;
+  productos: { id: string; nombre: string; total: number | null; filas: number; leidos: number; sinUsuario: number; sinAcceso: number }[];
 }
 export interface LecturaWisboo { usuarios: UsuarioWisboo[]; accesos: AccesoWisboo[]; /* Lo que no se pudo leer entero. */ incompleta?: string; diagnostico?: DiagnosticoWisboo }
 

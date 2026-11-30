@@ -98,56 +98,59 @@ async function todas(ruta: string, filtro = ""): Promise<{ filas: Fila[]; total:
   return { filas, total };
 }
 
-/* Cuántas personas por pedido al completar: con 6 cursos como mucho, sus accesos entran en una sola página. */
+/* Cuántas personas por pedido al comprobar: con 6 cursos como mucho, sus accesos entran en una sola página. */
 const PERSONAS_POR_PEDIDO = 8;
 
-/** Los accesos, enteros. La lista general puede repetir filas entre páginas y saltear otras (Wisboo no ordena igual dos páginas pedidas por
- *  separado): el 30/11 se contaron 1.232 como si fueran todos y en el panel de Wisboo había 1.364. Por eso se cuenta por id, se vuelve a pedir
- *  curso por curso y, si todavía falta, persona por persona (una sola página: ahí no hay orden que valga). */
-async function leerAccesos(usuarioIds: readonly string[]): Promise<{ filas: Fila[]; diagnostico: Pick<DiagnosticoWisboo, "accesos" | "productos"> }> {
+/** Los accesos, enteros y sin repetir. Wisboo lista algunos dos veces (y su total los cuenta dos veces): el 30/11 eran 132 de 1.354. Contando
+ *  filas parece que está todo; contando accesos parece que faltan 132. Para saber cuál de las dos es, se vuelve a pedir curso por curso y, si
+ *  sigue sin dar el total, persona por persona (una sola página: ahí no se puede saltear ni repetir nadie). */
+async function leerAccesos(usuarioIds: readonly string[]): Promise<{ filas: Fila[]; faltan: number; diagnostico: Pick<DiagnosticoWisboo, "accesos" | "productos" | "personas"> }> {
   const general = await todas("product_accesses");
   const porId = new Map<string, Fila>();
-  const sumar = (xs: readonly Fila[]) => { for (const x of xs) { const id = texto(x.id); if (id) porId.set(id, x); } };
+  const sumar = (xs: readonly Fila[]): number => { const antes = porId.size; for (const x of xs) { const id = texto(x.id); if (id) porId.set(id, x); } return porId.size - antes; };
   sumar(general.filas);
-  const repetidos = general.filas.length - porId.size;
+  const vistos = new Set<string>(), repetidosDe = new Set<string>();
+  for (const x of general.filas) { const id = texto(x.id); if (id && vistos.has(id)) repetidosDe.add(texto(deUsuario(x).id)); vistos.add(id); }
 
   const nombres = new Map(PRODUCTOS_WISBOO.map((p) => [p.id, p.nombre] as const));
   for (const x of porId.values()) { const p = deProducto(x); if (texto(p.id)) nombres.set(texto(p.id), texto(p.name) || nombres.get(texto(p.id)) || ""); }
-  const totales = new Map<string, number | null>();
+  const deCurso = new Map<string, { total: number | null; filas: number }>();
   for (const id of nombres.keys()) {
     const r = await todas("product_accesses", `&product_id[]=${encodeURIComponent(id)}`);
     /* Si Wisboo ignora el filtro (como el de mail en las cuentas), lo que devuelve no es de ese curso: no sirve para contarlo. */
     if (r.filas.some((x) => texto(deProducto(x).id) !== id)) break;
     sumar(r.filas);
-    totales.set(id, r.total);
+    deCurso.set(id, { total: r.total, filas: r.filas.length });
   }
-  const esperados = (): number | null => {
-    const suma = [...totales.values()].reduce<number | null>((a, t) => (a === null || t === null ? null : a + t), 0);
-    return totales.size === nombres.size && suma !== null ? Math.max(suma, general.total ?? 0) : general.total;
-  };
-  const faltan = () => { const e = esperados(); return e !== null && porId.size < e; };
-  if (faltan()) {
+  const total = general.total;
+  let personas: DiagnosticoWisboo["personas"] = null;
+  if (total !== null && porId.size < total) {
     const ids = [...new Set([...usuarioIds, ...[...porId.values()].map((x) => texto(deUsuario(x).id))].filter(Boolean))];
     const tandas = Array.from({ length: Math.ceil(ids.length / PERSONAS_POR_PEDIDO) }, (_, i) => ids.slice(i * PERSONAS_POR_PEDIDO, (i + 1) * PERSONAS_POR_PEDIDO));
-    let anda = true;
-    for (let i = 0; i < tandas.length && anda; i += EN_PARALELO) {
+    personas = { pedidas: 0, filtra: true, nuevos: 0 };
+    for (let i = 0; i < tandas.length && personas.filtra; i += EN_PARALELO) {
       const rs = await Promise.all(tandas.slice(i, i + EN_PARALELO).map(async (t) => {
-        const r = await todas("product_accesses", t.map((u) => `&user_id[]=${encodeURIComponent(u)}`).join(""));
+        const p = await pagina("product_accesses", 1, t.map((u) => `&user_id[]=${encodeURIComponent(u)}`).join(""));
+        const filas = (p.data ?? []) as Fila[];
         const pedidos = new Set(t);
-        return { filas: r.filas, vale: r.filas.every((x) => pedidos.has(texto(deUsuario(x).id))) };
+        return { cuantas: t.length, filas, vale: filas.every((x) => pedidos.has(texto(deUsuario(x).id))) };
       }));
-      for (const r of rs) { if (r.vale) sumar(r.filas); else anda = false; }
+      for (const r of rs) { if (!r.vale) { personas.filtra = false; continue; } personas.pedidas += r.cuantas; personas.nuevos += sumar(r.filas); }
     }
   }
   const filas = [...porId.values()];
+  /* Faltan de verdad: filas que Wisboo no llegó a dar, o accesos que no se pudieron comprobar persona por persona. */
+  const comprobado = personas !== null && personas.filtra && personas.pedidas > 0;
+  const faltan = total === null || filas.length >= total || (general.filas.length >= total && comprobado) ? 0 : total - filas.length;
   return {
-    filas,
+    filas, faltan,
     diagnostico: {
-      accesos: { total: esperados(), leidos: filas.length, repetidos, sinUsuario: filas.filter((x) => !texto(deUsuario(x).id)).length },
+      accesos: { total, filas: general.filas.length, leidos: filas.length, repetidos: general.filas.length - vistos.size, sinUsuario: filas.filter((x) => !texto(deUsuario(x).id)).length, repetidosDe: [...repetidosDe].filter(Boolean) },
+      personas,
       productos: [...nombres].map(([id, nombre]) => {
         const suyos = filas.filter((x) => texto(deProducto(x).id) === id);
         return {
-          id, nombre, total: totales.get(id) ?? null, leidos: suyos.length, sinUsuario: suyos.filter((x) => !texto(deUsuario(x).id)).length,
+          id, nombre, total: deCurso.get(id)?.total ?? null, filas: deCurso.get(id)?.filas ?? 0, leidos: suyos.length, sinUsuario: suyos.filter((x) => !texto(deUsuario(x).id)).length,
           sinAcceso: suyos.filter((x) => !accesoVigente({ vence: texto(x.access_due_date) || null, estado: texto(x.status) }, Date.now())).length,
         };
       }),
@@ -177,10 +180,10 @@ export async function leerWisboo(): Promise<LecturaWisboo> {
     if (!usuarios.has(usuarioId)) usuarios.set(usuarioId, { id: usuarioId, nombre: `${texto(u.name)} ${texto(u.last_name) === "-" ? "" : texto(u.last_name)}`.trim(), email: texto(u.email).toLowerCase(), telefono: "", pais: "", creadoEn: texto(a.created_at) });
   }
   const diagnostico: DiagnosticoWisboo = { cuentas: { total: us.total, leidas }, ...ac.diagnostico };
-  /* Por personas y accesos DISTINTOS: las filas repetidas no cuentan como leídas. */
+  /* Por personas y accesos DISTINTOS: las filas repetidas no cuentan como leídas, ni como faltantes si se comprobó que son repetidas. */
   const faltan = [
     us.total !== null && leidas < us.total ? `${us.total - leidas} ${us.total - leidas === 1 ? "cuenta" : "cuentas"}` : "",
-    diagnostico.accesos.total !== null && diagnostico.accesos.leidos < diagnostico.accesos.total ? `${diagnostico.accesos.total - diagnostico.accesos.leidos} accesos` : "",
+    ac.faltan > 0 ? `${ac.faltan} accesos` : "",
   ].filter(Boolean);
   return { usuarios: [...usuarios.values()], accesos: [...accesos.values()], diagnostico, ...(faltan.length ? { incompleta: `Wisboo no devolvió ${faltan.join(" ni ")}` } : {}) };
 }

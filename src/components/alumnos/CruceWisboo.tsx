@@ -185,10 +185,10 @@ export function CruceWisboo() {
           <span className="rep-chico"><b className="t-num">{num(c.sinWisboo.length)}</b>Activos sin Wisboo</span>
         </div>
       </section>
-      {/* Los mismos números que el panel de Wisboo, curso por curso: si no coinciden, la lectura está mal. */}
-      {c.diagnostico && c.diagnostico.productos.some((p) => p.total) && (
+      {/* Curso por curso, para comparar con el panel de Wisboo: ahí algunas personas figuran dos veces y el número da más (30/11: 541 y eran 489). */}
+      {c.diagnostico && c.diagnostico.productos.some((p) => p.leidos) && (
         <p className="t-sm t-subtle" style={{ margin: 0 }}>
-          En Wisboo: {c.diagnostico.productos.filter((p) => p.total).sort((a, b) => (b.total ?? 0) - (a.total ?? 0)).map((p) => `${p.nombre.replace(/^Mentor[ií]a \((.+)\)$/, "$1")} ${num(p.total ?? 0)}`).join(" · ")}. Una persona puede tener más de un curso.
+          Por curso: {c.diagnostico.productos.filter((p) => p.leidos).sort((a, b) => b.leidos - a.leidos).map((p) => `${p.nombre.replace(/^Mentor[ií]a \((.+)\)$/, "$1")} ${num(p.leidos)}${p.total !== null && p.total > p.leidos ? ` (Wisboo muestra ${num(p.total)}: repite ${num(p.total - p.leidos)})` : ""}`).join(" · ")}.
         </p>
       )}
       {c.incompleta && <div className="aviso-tipo" role="status"><span>{c.incompleta}: los números pueden estar incompletos. Tocá «Actualizar» más tarde.</span></div>}
