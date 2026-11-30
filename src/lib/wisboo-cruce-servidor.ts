@@ -261,7 +261,7 @@ export async function cruzar(db: SupabaseClient, leida: LecturaWisboo, ahoraMs =
       const c = l.contactoId ? contacto.get(l.contactoId) : undefined;
       return { id: l.id, nombre: l.nombre, email: limpiarEmail(l.email), telefono: l.telefono || c?.telefono || "", otrosMails: [...(c ? [c.email ?? "", ...otrosEmails(c)] : [])].filter(Boolean) };
     }),
-    ...contactos.filter((c) => !leads.some((l) => l.id === c.id)).map((c) => ({ id: c.id, nombre: c.nombre, email: limpiarEmail(c.email), telefono: c.telefono ?? "", otrosMails: otrosEmails(c) })),
+    ...contactos.filter((c) => !leads.some((l) => l.id === c.id)).map((c) => ({ id: c.id, nombre: c.nombre, email: limpiarEmail(c.email), telefono: c.telefono ?? "", otrosMails: otrosEmails(c), soloContacto: true })),
   ];
   const usuarioDe = new Map<string, string>();
   for (const a of accesos) { const u = a.externo?.usuarioId; if (typeof u === "string" && u) usuarioDe.set(u, a.alumnoId); }

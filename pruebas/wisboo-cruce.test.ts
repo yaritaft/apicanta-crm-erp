@@ -104,6 +104,9 @@ test("un activo sin curso en Wisboo aparece del otro lado; el teléfono dice de 
   const nadie = r.filas.find((f) => f.usuarioId === "2")!, lead = r.filas.find((f) => f.usuarioId === "3")!;
   assert.deepEqual([nadie.telefono, nadie.telefonoDe], ["+57 300 1234567", "Formulario"]);
   assert.deepEqual([lead.telefonoDe, lead.personaId, lead.compro, lead.grupo], ["La app", "l1", true, "no-esta"]);
+  assert.equal(lead.leadId, "l1", "con lead, la ficha se ata a él");
+  const suelto = cruce([u("7", "Sin Lead", "suelto@x.com")], { personas: [{ id: "con_1", nombre: "Sin Lead", email: "suelto@x.com", telefono: "", soloContacto: true }] }).filas[0];
+  assert.deepEqual([suelto.personaId, suelto.leadId], ["con_1", null], "un contacto suelto no es un lead: la base rechazaba la ficha (30/11)");
   const csv = csvDeWisboo(r.filas.filter((f) => f.grupo === "no-esta"));
   assert.equal(csv[0].length, csv[1].length);
   assert.ok(csv.some((x) => x.includes("Compró, sin ficha de alumno")) && csv.some((x) => x.includes("No está")));

@@ -40,7 +40,7 @@ export interface AlumnoDelCruce {
   situacion: SituacionAlumno; followUp: string; telefono: string; otrosMails: string[];
 }
 /** Un contacto o un lead de la app: de ahí salen otros mails y el teléfono. */
-export interface PersonaDelCruce { id: string; nombre: string; email: string; telefono: string; otrosMails?: string[] }
+export interface PersonaDelCruce { id: string; nombre: string; email: string; telefono: string; otrosMails?: string[]; /* Un contacto suelto, sin lead: la ficha del alumno no se puede atar a él. */ soloContacto?: boolean }
 
 /** no-esta: tiene acceso y no hay ficha · parecido: hay una ficha con su nombre y otro mail · revisar: se sumó desde acá y todavía no se
  *  definió si sigue (Follow Up «Revisar acceso Wisboo») · afuera: su ficha es baja o egresado y sigue con
@@ -61,6 +61,8 @@ export interface FilaWisboo {
   por: string;
   /* Si está como lead o contacto (agendó, se anotó a un webinar, compró) aunque no sea alumno. */
   personaId: string | null; compro: boolean;
+  /* Su lead, si lo tiene: a él se ata la ficha (la base no acepta un contacto suelto). */
+  leadId: string | null;
   /* La última clase de Zoom a la que entró con ese mail (aaaa-mm-dd), y a cuántas: dice si sigue cursando. */
   ultimaClase: string | null; clases: number;
   /* Se llama como alguien del equipo (con su mail personal): no se suma en tanda, lo decide una persona. */
@@ -195,7 +197,7 @@ export function cruzarConWisboo(d: DatosDelCruce): ResultadoCruce {
       progreso: suyos.reduce<number | null>((m, x) => (x.progreso === null ? m : Math.max(m ?? 0, x.progreso)), null),
       grupo, por,
       ...(alumno ? { alumno: { id: alumno.id, nombre: alumno.nombre, email: alumno.email, situacion: alumno.situacion, followUp: alumno.followUp } } : {}),
-      personaId: p?.id ?? (parecido ? null : alumno?.leadId ?? null), compro: Boolean(p && d.compraron.has(p.id)),
+      personaId: p?.id ?? (parecido ? null : alumno?.leadId ?? null), compro: Boolean(p && d.compraron.has(p.id)), leadId: p ? (p.soloContacto ? null : p.id) : null,
       ultimaClase: clases?.ultima ?? null, clases: clases?.n ?? 0,
       comoDelEquipo: d.nombresDelEquipo?.find((n) => nombreAdentro(n, u.nombre)) ?? "",
     });
@@ -249,7 +251,7 @@ export function altaDesdeWisboo(f: FilaWisboo, accesos: readonly AccesoWisboo[],
   const plan = programaDeCursos(f.productos);
   const alumno = {
     id, nombre: f.nombre, email: f.email.trim().toLowerCase(), pais: o.paisNombre, cohorte: "", plan, cuotaMensual: 0, moneda: "USD", estado: "graduado" as const,
-    inicio: f.desde, progreso: 0, leadId: f.personaId, notas: "", creadoEn: o.cuando, etapaServicioId: o.etapaServicioId, ventaId: null,
+    inicio: f.desde, progreso: 0, leadId: f.leadId, notas: "", creadoEn: o.cuando, etapaServicioId: o.etapaServicioId, ventaId: null,
     extra: { wisboo: { usuarioId: f.usuarioId, en: o.cuando, por: o.quien } },
   };
   const seguimiento = {
