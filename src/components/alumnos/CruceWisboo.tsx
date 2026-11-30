@@ -31,12 +31,13 @@ import "@/components/cs/cs.css";
    ================================================================== */
 
 type Cruce = ResultadoCruce & { hechoEn: string | null; hechoPor?: string; incompleta?: string | null };
-type Vista = "no-esta" | "parecido" | "afuera" | "sin-wisboo" | "todos" | "no-es-alumno";
+type Vista = "no-esta" | "parecido" | "revisar" | "afuera" | "sin-wisboo" | "todos" | "no-es-alumno";
 
 const GRUPO: Record<GrupoWisboo, { texto: string; variante: "danger" | "warning" | "success" | "info" | "neutral" }> = {
   "no-esta": { texto: "No está en la app", variante: "danger" },
   parecido: { texto: "Mismo nombre, otro mail", variante: "warning" },
-  afuera: { texto: "Afuera, con acceso", variante: "warning" },
+  revisar: { texto: "Por revisar", variante: "info" },
+  afuera: { texto: "De baja, con acceso", variante: "warning" },
   reserva: { texto: "Reserva", variante: "info" },
   ok: { texto: "Está en la app", variante: "success" },
   "no-es-alumno": { texto: "No es alumno", variante: "neutral" },
@@ -44,7 +45,8 @@ const GRUPO: Record<GrupoWisboo, { texto: string; variante: "danger" | "warning"
 const AYUDA: Record<Vista, string> = {
   "no-esta": "Tienen acceso vigente en Wisboo y ninguna ficha en la app, ni por el mail, ni por el teléfono, ni por el nombre.",
   parecido: "Hay una ficha con el mismo nombre (o casi) y otro mail. Si es la misma persona, queda unida; si no, sumala.",
-  afuera: "Su ficha es baja o egresado y siguen con acceso en Wisboo: sumados por revisar, o dados de baja a los que nunca se les sacó.",
+  revisar: "Se sumaron desde acá y falta definir si siguen. Cuando cambies su Follow Up salen solos de la lista: a Outboarding, la app les saca el acceso.",
+  afuera: "Su ficha es baja o egresado y siguen con acceso en Wisboo: nunca se les sacó.",
   "sin-wisboo": "Alumnos activos en la app que no tienen ningún curso vigente en Wisboo con sus mails.",
   todos: "Todas las cuentas de Wisboo con algún curso vigente.",
   "no-es-alumno": "Cuentas del equipo o de prueba: no cuentan.",
@@ -58,7 +60,9 @@ export function CruceWisboo() {
   const [c, setC] = useState<Cruce | null>(null);
   const [error, setError] = useState("");
   const [ocupado, setOcupado] = useState<string | null>(null);
-  const [vista, setVista] = useState<Vista>("no-esta");
+  /* De entrada, lo que hay para hacer: los que no están o, si ya están todos, los que faltan definir. */
+  const [elegida, setVista] = useState<Vista | null>(null);
+  const vista: Vista = elegida ?? (c?.porGrupo && c.porGrupo["no-esta"] === 0 && c.porGrupo.revisar > 0 ? "revisar" : "no-esta");
   const [q, setQ] = useState("");
   const [confirmar, setConfirmar] = useState<FilaWisboo[] | null>(null);
   const [sacar, setSacar] = useState<FilaWisboo | null>(null);
@@ -116,17 +120,36 @@ export function CruceWisboo() {
   if (!c.hechoEn) return <Card><Empty icono={<Users size={22} />} titulo="Todavía no se leyó Wisboo" texto="Se lee solo una vez por día. Si querés verlo ahora, tocá «Actualizar» (tarda unos segundos)." accion={botonActualizar || undefined} /></Card>;
 
   type F = FilaWisboo & { id: string };
-  const columnas: Columna<F>[] = [
+  const botonesDe = (f: F) => (
+              f.grupo === "no-esta" ? (
+                <span className="row-wrap" style={{ gap: 6, flexWrap: "nowrap" }}>
+                  <Button sm variante="secondary" disabled={ocupado !== null} onClick={() => setConfirmar([f])}>Sumar</Button>
+                  <Button sm variante="ghost" disabled={ocupado !== null} title="Una cuenta del equipo o de prueba: no vuelve a aparecer" onClick={() => void pedir("no", { accion: "no-es-alumno", usuarioId: f.usuarioId })}>No es alumno</Button>
+                </span>
+              ) : f.grupo === "parecido" ? (
+                <span className="row-wrap" style={{ gap: 6, flexWrap: "nowrap" }}>
+                  <Button sm variante="secondary" disabled={ocupado !== null} onClick={() => { void pedir("mismo", { accion: "es-el-mismo", usuarioId: f.usuarioId, alumnoId: f.alumno!.id }).then((j) => { if (j) { toast(`${f.email} quedó en la ficha de ${f.alumno!.nombre}.`); refrescarSiHaceRato(); } }); }}>Es el mismo</Button>
+                  <Button sm variante="ghost" disabled={ocupado !== null} onClick={() => setConfirmar([f])} title="No es esa persona: se le crea su ficha">Es otro</Button>
+                </span>
+              ) : f.grupo === "afuera" || f.grupo === "revisar" ? (
+                <Button sm variante="ghost" disabled={ocupado !== null} title="Le saca los cursos que le quedan en Wisboo" onClick={() => setSacar(f)}>Sacar el acceso</Button>
+              ) : f.grupo === "no-es-alumno" && !/@apicanta\.com$/.test(f.email) ? (
+                <Button sm variante="ghost" disabled={ocupado !== null} onClick={() => void pedir("volver", { accion: "volver", usuarioId: f.usuarioId })}>Sí es alumno</Button>
+              ) : null
+            );
+  /* Donde hay que decidir caso por caso, menos columnas: que los botones se vean sin correr la tabla. */
+  const corta = vista === "parecido" || vista === "afuera";
+  const todas: Columna<F>[] = [
     { clave: "nombre", titulo: "Persona", tipo: "primary", orden: (f) => f.nombre.toLowerCase(), celda: (f) => (
       <span className="stack-1" style={{ minWidth: 0 }}>
         <span className="truncate">{f.nombre}</span>
-        {f.alumno && f.grupo !== "ok" && <span className="t-sm t-subtle truncate">Ficha: {f.alumno.nombre}{f.alumno.email && f.alumno.email !== f.email ? ` · ${f.alumno.email}` : ""}</span>}
+        {f.alumno && (f.grupo === "parecido" || (f.grupo !== "ok" && f.grupo !== "revisar" && f.alumno.nombre !== f.nombre)) && <span className="t-sm t-subtle truncate">Ficha: {f.alumno.nombre}{f.alumno.email && f.alumno.email !== f.email ? ` · ${f.alumno.email}` : ""}</span>}
         {!f.alumno && f.personaId && <span className="t-sm t-subtle">{f.compro ? "Compró, sin ficha de alumno" : "Está como lead, sin ficha de alumno"}</span>}
       </span>
     ) },
     { clave: "email", titulo: "Mail", celda: (f) => (f.email ? <Correo valor={f.email} compacto /> : "—"), orden: (f) => f.email },
     { clave: "telefono", titulo: "Teléfono", orden: (f) => f.telefono, celda: (f) => (f.telefono ? <span title={`Sale de: ${f.telefonoDe}`}><Telefono valor={f.telefono} pais={f.pais} compacto /></span> : <span className="t-subtle">No lo tenemos</span>) },
-    { clave: "productos", titulo: "Cursos", orden: (f) => f.productos.join(), celda: (f) => <span className="truncate" title={f.productos.join(", ")}>{f.productos.map((x) => x.replace(/^Mentoría \((.+)\)$/, "$1")).join(" · ")}</span> },
+    { clave: "productos", titulo: "Cursos", orden: (f) => f.productos.join(), celda: (f) => <span className="truncate" style={{ display: "block", maxWidth: 220 }} title={f.productos.join(", ")}>{f.productos.map((x) => x.replace(/^Mentor[ií]a \((.+)\)$/, "$1")).join(" · ")}</span> },
     { clave: "desde", titulo: "Con acceso desde", tipo: "secondary", orden: (f) => f.desde, celda: (f) => (f.desde ? formatoDia(diaDeNegocio(f.desde) || f.desde.slice(0, 10), hoy) : "—") },
     { clave: "progreso", titulo: "Avance", tipo: "num", orden: (f) => f.progreso ?? -1, celda: (f) => (f.progreso === null ? "—" : `${f.progreso}%`) },
     { clave: "ultimaClase", titulo: "Última clase", tipo: "secondary", orden: (f) => f.ultimaClase ?? "", celda: (f) => (f.ultimaClase ? <span title={`Entró a ${f.clases} ${f.clases === 1 ? "clase" : "clases"} de Zoom con ese mail`}>{formatoDia(f.ultimaClase, hoy)}</span> : <span className="t-subtle">—</span>) },
@@ -136,9 +159,13 @@ export function CruceWisboo() {
         : <Badge variante={GRUPO[f.grupo].variante}>{GRUPO[f.grupo].texto}</Badge>),
     }] : []),
   ];
+  const conBotones = edita && (vista === "no-esta" || vista === "parecido" || vista === "afuera" || vista === "no-es-alumno");
+  const columnas: Columna<F>[] = [...(corta ? todas.filter((x) => x.clave !== "progreso" && x.clave !== "ultimaClase" && x.clave !== "desde") : todas),
+    /* A la vista, no al pasar el mouse: es lo que hay que hacer en esa lista. */
+    ...(conBotones ? [{ clave: "hacer", titulo: "", celda: (f: F) => <span onClick={(ev) => ev.stopPropagation()} onKeyDown={(ev) => ev.stopPropagation()} style={{ display: "inline-flex" }}>{botonesDe(f)}</span> }] : [])];
   const cuenta = (v: Vista) => (v === "sin-wisboo" ? c.sinWisboo.length : v === "todos" ? c.conAcceso - c.porGrupo["no-es-alumno"] : c.porGrupo[v as GrupoWisboo]);
   const porSumar = (filas as F[]).filter((f) => f.grupo === "no-esta");
-  const CHIPS: [Vista, string][] = [["no-esta", "No están en la app"], ["parecido", "Mismo nombre, otro mail"], ["afuera", "Afuera, con acceso"], ["sin-wisboo", "Activos sin Wisboo"], ["todos", "Todos"], ["no-es-alumno", "No son alumnos"]];
+  const CHIPS: [Vista, string][] = [["no-esta", "No están en la app"], ["parecido", "Mismo nombre, otro mail"], ["revisar", "Por revisar"], ["afuera", "De baja, con acceso"], ["sin-wisboo", "Activos sin Wisboo"], ["todos", "Todos"], ["no-es-alumno", "No son alumnos"]];
 
   return (
     <div className="stack-4">
@@ -153,7 +180,8 @@ export function CruceWisboo() {
         <div className="fz-hero__der cs-resumen__fila">
           <span className="rep-chico"><b className="t-num" style={c.porGrupo["no-esta"] ? { color: "var(--danger)" } : undefined}>{num(c.porGrupo["no-esta"])}</b>No están en la app</span>
           <span className="rep-chico"><b className="t-num">{num(c.porGrupo.parecido)}</b>A confirmar</span>
-          <span className="rep-chico"><b className="t-num" style={c.porGrupo.afuera ? { color: "var(--warning)" } : undefined}>{num(c.porGrupo.afuera)}</b>Afuera, con acceso</span>
+          <span className="rep-chico"><b className="t-num">{num(c.porGrupo.revisar)}</b>Por revisar</span>
+          <span className="rep-chico"><b className="t-num" style={c.porGrupo.afuera ? { color: "var(--warning)" } : undefined}>{num(c.porGrupo.afuera)}</b>De baja, con acceso</span>
           <span className="rep-chico"><b className="t-num">{num(c.sinWisboo.length)}</b>Activos sin Wisboo</span>
         </div>
       </section>
@@ -198,23 +226,7 @@ export function CruceWisboo() {
             filas={filas as F[]} columnas={columnas} alto={560} porPagina={50} ordenInicial={{ clave: vista === "no-esta" ? "desde" : "nombre", desc: vista === "no-esta" }}
             onFila={(f) => { if (f.alumno) abrirFicha(f.alumno.id, "servicio", { hoja: "accesos" }); else if (f.personaId) abrirFicha(f.personaId, "ventas"); }}
             etiquetaFila={(f) => `Ver la ficha de ${f.nombre}`}
-            acciones={edita ? (f) => (
-              f.grupo === "no-esta" ? (
-                <span className="row-wrap" style={{ gap: 6, flexWrap: "nowrap" }}>
-                  <Button sm variante="secondary" disabled={ocupado !== null} onClick={() => setConfirmar([f])}>Sumar</Button>
-                  <Button sm variante="ghost" disabled={ocupado !== null} title="Una cuenta del equipo o de prueba: no vuelve a aparecer" onClick={() => void pedir("no", { accion: "no-es-alumno", usuarioId: f.usuarioId })}>No es alumno</Button>
-                </span>
-              ) : f.grupo === "parecido" ? (
-                <span className="row-wrap" style={{ gap: 6, flexWrap: "nowrap" }}>
-                  <Button sm variante="secondary" disabled={ocupado !== null} onClick={() => { void pedir("mismo", { accion: "es-el-mismo", usuarioId: f.usuarioId, alumnoId: f.alumno!.id }).then((j) => { if (j) { toast(`${f.email} quedó en la ficha de ${f.alumno!.nombre}.`); refrescarSiHaceRato(); } }); }}>Es el mismo</Button>
-                  <Button sm variante="ghost" disabled={ocupado !== null} onClick={() => setConfirmar([f])}>Es otro: sumar</Button>
-                </span>
-              ) : f.grupo === "afuera" ? (
-                <Button sm variante="ghost" disabled={ocupado !== null} title="Le saca los cursos que le quedan en Wisboo" onClick={() => setSacar(f)}>Sacar el acceso</Button>
-              ) : f.grupo === "no-es-alumno" && !/@apicanta\.com$/.test(f.email) ? (
-                <Button sm variante="ghost" disabled={ocupado !== null} onClick={() => void pedir("volver", { accion: "volver", usuarioId: f.usuarioId })}>Sí es alumno</Button>
-              ) : null
-            ) : undefined}
+            acciones={edita && vista === "revisar" ? botonesDe : undefined}
             vacio={<Empty icono={<Users size={22} />} titulo="Nadie en esta lista" texto={vista === "no-esta" ? "Todas las personas con acceso en Wisboo tienen su ficha en la app." : "Probá con otro filtro o búsqueda."} />}
           />
         )}

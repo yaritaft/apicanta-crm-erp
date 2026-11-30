@@ -241,7 +241,7 @@ export async function sacarAccesoDeAfuera(db: SupabaseClient, usuarioId: string,
   const guardada = await ultimaLectura(db);
   if (!guardada) throw new ErrorWisboo("Todavía no se leyó Wisboo: tocá «Actualizar».");
   const f = (await cruzar(db, guardada.datos)).filas.find((x) => x.usuarioId === usuarioId);
-  if (!f?.alumno || f.grupo !== "afuera") throw new ErrorWisboo("Sólo se le saca el acceso desde acá a quien está de baja o egresado.");
+  if (!f?.alumno || (f.grupo !== "afuera" && f.grupo !== "revisar")) throw new ErrorWisboo("Sólo se le saca el acceso desde acá a quien está de baja o egresado.");
   const cuando = new Date().toISOString();
   const filas = accesosParaLaFicha(f.alumno.id, usuarioId, guardada.datos.accesos, { quien, cuando, ahoraMs: Date.now() });
   if (!filas.length) throw new ErrorWisboo("No tiene ningún curso vigente en la última lectura.");

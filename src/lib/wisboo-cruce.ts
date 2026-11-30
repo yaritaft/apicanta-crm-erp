@@ -30,9 +30,13 @@ export interface AlumnoDelCruce {
 /** Un contacto o un lead de la app: de ahí salen otros mails y el teléfono. */
 export interface PersonaDelCruce { id: string; nombre: string; email: string; telefono: string; otrosMails?: string[] }
 
-/** no-esta: tiene acceso y no hay ficha · parecido: hay una ficha con su nombre y otro mail · afuera: su ficha es baja o egresado y sigue con
+/** no-esta: tiene acceso y no hay ficha · parecido: hay una ficha con su nombre y otro mail · revisar: se sumó desde acá y todavía no se
+ *  definió si sigue (Follow Up «Revisar acceso Wisboo») · afuera: su ficha es baja o egresado y sigue con
  *  acceso · reserva: sólo reservó · ok: alumno activo (o pausado) · no-es-alumno: el equipo dijo que no lo es. */
-export type GrupoWisboo = "no-esta" | "parecido" | "afuera" | "reserva" | "ok" | "no-es-alumno";
+export type GrupoWisboo = "no-esta" | "parecido" | "revisar" | "afuera" | "reserva" | "ok" | "no-es-alumno";
+
+/* El Follow Up con el que entran los que se suman: Lili los tiene que contactar para saber si siguen o se van. */
+export const FOLLOW_UP_WISBOO = "Revisar acceso Wisboo";
 
 export interface FilaWisboo {
   usuarioId: string; nombre: string; email: string; pais: string;
@@ -163,6 +167,7 @@ export function cruzarConWisboo(d: DatosDelCruce): ResultadoCruce {
     const grupo: GrupoWisboo = d.noSonAlumnos.has(u.id) || delEquipo ? "no-es-alumno"
       : !alumno ? "no-esta"
       : parecido ? "parecido"
+      : alumno.situacion === "graduado" && alumno.followUp === FOLLOW_UP_WISBOO ? "revisar"
       : alumno.situacion === "baja" || alumno.situacion === "graduado" ? "afuera"
       : alumno.situacion === "reserva" ? "reserva" : "ok";
     filas.push({
@@ -179,7 +184,7 @@ export function cruzarConWisboo(d: DatosDelCruce): ResultadoCruce {
   }
   filas.sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
 
-  const porGrupo: Record<GrupoWisboo, number> = { "no-esta": 0, parecido: 0, afuera: 0, reserva: 0, ok: 0, "no-es-alumno": 0 };
+  const porGrupo: Record<GrupoWisboo, number> = { "no-esta": 0, parecido: 0, revisar: 0, afuera: 0, reserva: 0, ok: 0, "no-es-alumno": 0 };
   const producto = new Map<string, number>();
   for (const f of filas) { porGrupo[f.grupo] += 1; for (const x of f.productos) producto.set(x, (producto.get(x) ?? 0) + 1); }
   const activos = d.alumnos.filter((a) => a.situacion === "activo");
@@ -194,9 +199,6 @@ export function cruzarConWisboo(d: DatosDelCruce): ResultadoCruce {
 }
 
 /* ---------- Sumar a la app a quien no está ---------- */
-
-/* El Follow Up con el que entran: Lili los tiene que contactar para saber si siguen o se van. */
-export const FOLLOW_UP_WISBOO = "Revisar acceso Wisboo";
 
 /* De qué programa es cada curso, del más completo al más chico. «Bonos» no dice de cuál. */
 const PROGRAMA_DE_CURSO: [RegExp, string][] = [
@@ -243,7 +245,7 @@ export function csvDeWisboo(filas: readonly FilaWisboo[]): string[][] {
     ["Nombre", "Mail", "Teléfono", "De dónde sale el teléfono", "País", "Cursos", "Con acceso desde", "Avance", "Última clase de Zoom", "En la app", "Ficha", "Follow Up"],
     ...filas.map((f) => [
       f.nombre, f.email, f.telefono, f.telefonoDe, f.pais, f.productos.join(" · "), f.desde.slice(0, 10), f.progreso === null ? "" : `${f.progreso}%`, f.ultimaClase ?? "",
-      f.grupo === "no-esta" ? (f.personaId ? (f.compro ? "Compró, sin ficha de alumno" : "Está como lead, sin ficha de alumno") : "No está") : f.grupo === "parecido" ? "Hay uno con su nombre y otro mail" : f.alumno?.situacion ?? "",
+      f.grupo === "no-esta" ? (f.personaId ? (f.compro ? "Compró, sin ficha de alumno" : "Está como lead, sin ficha de alumno") : "No está") : f.grupo === "parecido" ? "Hay uno con su nombre y otro mail" : f.grupo === "revisar" ? "Por revisar" : f.alumno?.situacion ?? "",
       f.alumno?.nombre ?? "", f.alumno?.followUp ?? "",
     ]),
   ];

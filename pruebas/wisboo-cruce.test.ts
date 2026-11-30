@@ -124,6 +124,10 @@ test("al sumarlo entra como egresado (no infla los activos), con su Follow Up, s
   /* Sumado, el cruce ya no lo pide: lo reconoce por su usuario. */
   const otra = cruce([u(f.usuarioId, "Ana Uno", "cambio@x.com")], { alumnos: [al(x.alumno.id, "Ana Uno", "ana@x.com", { situacion: "graduado" })], usuarioDe: new Map([[f.usuarioId, x.alumno.id]]) });
   assert.equal(otra.porGrupo["no-esta"], 0);
+  const porRevisar = (followUp: string, situacion: AlumnoDelCruce["situacion"]) => cruce([u(f.usuarioId, "Ana Uno", "ana@x.com")], { alumnos: [al(x.alumno.id, "Ana Uno", "ana@x.com", { situacion, followUp })] }).filas[0].grupo;
+  assert.equal(porRevisar(FOLLOW_UP_WISBOO, "graduado"), "revisar", "queda en «Por revisar» hasta que Lili lo define");
+  assert.equal(porRevisar("Outboarding", "baja"), "afuera");
+  assert.equal(porRevisar("Onboarding", "activo"), "ok");
   /* La ficha usa columnas que existen. */
   const vacia = Object.keys(seguimientoVacio("a", configSeguimiento(undefined)));
   for (const k of Object.keys(x.seguimiento)) assert.ok(vacia.includes(k) || k === "id" || k === "alumnoId", `${k} es una columna de la ficha`);
@@ -171,7 +175,7 @@ test("la ruta pide ver Alumnos para leer y editar para escribir; lo único que e
   assert.match(ruta, /POST[\s\S]*exigirArea\(peticion, \["alumnos"\], 2, \{ cerrado: true \}\)/);
   const servidor = readFileSync("src/lib/wisboo-cruce-servidor.ts", "utf8");
   assert.doesNotMatch(servidor, /method:\s*"(POST|PUT|PATCH|DELETE)"/, "no le escribe nada a Wisboo por su cuenta");
-  assert.match(servidor, /f\.grupo !== "afuera"\) throw/, "sólo a quien está de baja o egresado");
+  assert.match(servidor, /f\.grupo !== "afuera" && f\.grupo !== "revisar"\)\) throw/, "sólo a quien está de baja o egresado");
   assert.equal(servidor.split("quitarAccesos(").length - 1, 1, "y por el mismo camino que la ficha");
   const sql = readFileSync("supabase/wisboo-cruce.sql", "utf8");
   assert.match(sql, /enable row level security/);
