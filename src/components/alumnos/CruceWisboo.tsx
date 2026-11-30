@@ -45,12 +45,14 @@ const GRUPO: Record<GrupoWisboo, { texto: string; variante: "danger" | "warning"
 const AYUDA: Record<Vista, string> = {
   "no-esta": "Tienen acceso vigente en Wisboo y ninguna ficha en la app, ni por el mail, ni por el teléfono, ni por el nombre.",
   parecido: "Hay una ficha con el mismo nombre (o casi) y otro mail. Si es la misma persona, queda unida; si no, sumala.",
-  revisar: "Se sumaron desde acá y falta definir si siguen. Cuando cambies su Follow Up salen solos de la lista: a Outboarding, la app les saca el acceso.",
-  afuera: "Su ficha es baja o egresado y siguen con acceso en Wisboo: nunca se les sacó.",
+  revisar: "Se sumaron desde acá y falta definir si siguen. Cuando cambies su Follow Up salen solos de la lista: a Outboarding, la app les saca el acceso (lo que dice «a mano» se saca desde el panel de Wisboo).",
+  afuera: "Su ficha es baja o egresado y siguen con acceso en Wisboo: nunca se les sacó. Lo que dice «a mano» es un acceso viejo: se saca desde el panel de Wisboo.",
   "sin-wisboo": "Alumnos activos en la app que no tienen ningún curso vigente en Wisboo con sus mails.",
   todos: "Todas las cuentas de Wisboo con algún curso vigente.",
   "no-es-alumno": "Cuentas del equipo o de prueba: no cuentan.",
 };
+
+const corto = (curso: string) => curso.replace(/^Mentor[ií]a \((.+)\)$/, "$1");
 
 export function CruceWisboo() {
   const toast = useToast();
@@ -133,7 +135,7 @@ export function CruceWisboo() {
                   <Button sm variante="secondary" disabled={ocupado !== null} onClick={() => { void pedir("mismo", { accion: "es-el-mismo", usuarioId: f.usuarioId, alumnoId: f.alumno!.id }).then((j) => { if (j) { toast(`${f.email} quedó en la ficha de ${f.alumno!.nombre}.`); refrescarSiHaceRato(); } }); }}>Es el mismo</Button>
                   <Button sm variante="ghost" disabled={ocupado !== null} onClick={() => setConfirmar([f])} title="No es esa persona: se le crea su ficha">Es otro</Button>
                 </span>
-              ) : f.grupo === "afuera" || f.grupo === "revisar" ? (
+              ) : (f.grupo === "afuera" || f.grupo === "revisar") && f.aMano.length < f.productos.length ? (
                 <Button sm variante="ghost" disabled={ocupado !== null} title="Le saca los cursos que le quedan en Wisboo" onClick={() => setSacar(f)}>Sacar el acceso</Button>
               ) : f.grupo === "no-es-alumno" && !/@apicanta\.com$/.test(f.email) ? (
                 <Button sm variante="ghost" disabled={ocupado !== null} onClick={() => void pedir("volver", { accion: "volver", usuarioId: f.usuarioId })}>Sí es alumno</Button>
@@ -146,12 +148,18 @@ export function CruceWisboo() {
       <span className="stack-1" style={{ minWidth: 0 }}>
         <span className="truncate">{f.nombre}</span>
         {f.alumno && (f.grupo === "parecido" || (f.grupo !== "ok" && f.grupo !== "revisar" && f.alumno.nombre !== f.nombre)) && <span className="t-sm t-subtle truncate">Ficha: {f.alumno.nombre}{f.alumno.email && f.alumno.email !== f.email ? ` · ${f.alumno.email}` : ""}</span>}
+        {f.comoDelEquipo && (f.grupo === "no-esta" || f.grupo === "parecido") && <span className="t-sm" style={{ color: "var(--warning)" }}>¿Es del equipo? Se llama como {f.comoDelEquipo}</span>}
         {!f.alumno && f.personaId && <span className="t-sm t-subtle">{f.compro ? "Compró, sin ficha de alumno" : "Está como lead, sin ficha de alumno"}</span>}
       </span>
     ) },
     { clave: "email", titulo: "Mail", celda: (f) => (f.email ? <Correo valor={f.email} compacto /> : "—"), orden: (f) => f.email },
     { clave: "telefono", titulo: "Teléfono", orden: (f) => f.telefono, celda: (f) => (f.telefono ? <span title={`Sale de: ${f.telefonoDe}`}><Telefono valor={f.telefono} pais={f.pais} compacto /></span> : <span className="t-subtle">No lo tenemos</span>) },
-    { clave: "productos", titulo: "Cursos", orden: (f) => f.productos.join(), celda: (f) => <span className="truncate" style={{ display: "block", maxWidth: 220 }} title={f.productos.join(", ")}>{f.productos.map((x) => x.replace(/^Mentor[ií]a \((.+)\)$/, "$1")).join(" · ")}</span> },
+    { clave: "productos", titulo: "Cursos", orden: (f) => f.productos.join(), celda: (f) => (
+      <span className="stack-1" style={{ maxWidth: 220 }}>
+        <span className="truncate" title={f.productos.join(", ")}>{f.productos.map(corto).join(" · ")}</span>
+        {f.aMano.length > 0 && <span className="t-sm" style={{ color: "var(--warning)" }} title="Es un acceso viejo: Wisboo no lo deja sacar desde la app, hay que sacarlo desde su panel">{f.aMano.length === f.productos.length ? "Se saca a mano" : `A mano: ${f.aMano.map(corto).join(" · ")}`}</span>}
+      </span>
+    ) },
     { clave: "desde", titulo: "Con acceso desde", tipo: "secondary", orden: (f) => f.desde, celda: (f) => (f.desde ? formatoDia(diaDeNegocio(f.desde) || f.desde.slice(0, 10), hoy) : "—") },
     { clave: "progreso", titulo: "Avance", tipo: "num", orden: (f) => f.progreso ?? -1, celda: (f) => (f.progreso === null ? "—" : `${f.progreso}%`) },
     { clave: "ultimaClase", titulo: "Última clase", tipo: "secondary", orden: (f) => f.ultimaClase ?? "", celda: (f) => (f.ultimaClase ? <span title={`Entró a ${f.clases} ${f.clases === 1 ? "clase" : "clases"} de Zoom con ese mail`}>{formatoDia(f.ultimaClase, hoy)}</span> : <span className="t-subtle">—</span>) },
@@ -166,7 +174,7 @@ export function CruceWisboo() {
     /* A la vista, no al pasar el mouse: es lo que hay que hacer en esa lista. */
     ...(conBotones ? [{ clave: "hacer", titulo: "", celda: (f: F) => <span onClick={(ev) => ev.stopPropagation()} onKeyDown={(ev) => ev.stopPropagation()} style={{ display: "inline-flex" }}>{botonesDe(f)}</span> }] : [])];
   const cuenta = (v: Vista) => (v === "sin-wisboo" ? c.sinWisboo.length : v === "todos" ? c.conAcceso - c.porGrupo["no-es-alumno"] : c.porGrupo[v as GrupoWisboo]);
-  const porSumar = (filas as F[]).filter((f) => f.grupo === "no-esta");
+  const porSumar = (filas as F[]).filter((f) => f.grupo === "no-esta" && !f.comoDelEquipo);
   const CHIPS: [Vista, string][] = [["no-esta", "No están en la app"], ["parecido", "Mismo nombre, otro mail"], ["revisar", "Por revisar"], ["afuera", "De baja, con acceso"], ["sin-wisboo", "Activos sin Wisboo"], ["todos", "Todos"], ["no-es-alumno", "No son alumnos"]];
 
   return (
@@ -190,7 +198,7 @@ export function CruceWisboo() {
       {/* Curso por curso: los mismos números que el panel de Wisboo (Lili, 30/11: 541 en Hackear IT). Si no coinciden, la lectura está mal. */}
       {c.diagnostico && c.diagnostico.productos.some((p) => p.leidos) && (
         <p className="t-sm t-subtle" style={{ margin: 0 }}>
-          Por curso, como en Wisboo: {c.diagnostico.productos.filter((p) => p.leidos).sort((a, b) => b.leidos - a.leidos).map((p) => `${p.nombre.replace(/^Mentor[ií]a \((.+)\)$/, "$1")} ${num(p.leidos)}`).join(" · ")}. Una persona puede tener más de uno.
+          Por curso, como en Wisboo: {c.diagnostico.productos.filter((p) => p.leidos).sort((a, b) => b.leidos - a.leidos).map((p) => `${corto(p.nombre)} ${num(p.leidos)}`).join(" · ")}. Una persona puede tener más de uno.
         </p>
       )}
       {c.incompleta && <div className="aviso-tipo" role="status"><span>{c.incompleta}: los números pueden estar incompletos. Tocá «Actualizar» más tarde.</span></div>}

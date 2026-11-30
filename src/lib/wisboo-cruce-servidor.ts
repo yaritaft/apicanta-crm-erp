@@ -111,7 +111,7 @@ const PERSONAS_POR_PEDIDO = 8;
 /** Los accesos, enteros y sin repetir. Wisboo lista algunos dos veces (y su total los cuenta dos veces): el 30/11 eran 132 de 1.354. Contando
  *  filas parece que está todo; contando accesos parece que faltan 132. Para saber cuál de las dos es, se vuelve a pedir curso por curso y, si
  *  sigue sin dar el total, persona por persona (una sola página: ahí no se puede saltear ni repetir nadie). */
-async function leerAccesos(usuarioIds: readonly string[]): Promise<{ filas: Fila[]; faltan: number; diagnostico: Pick<DiagnosticoWisboo, "accesos" | "productos" | "personas" | "muestra"> }> {
+async function leerAccesos(usuarioIds: readonly string[]): Promise<{ filas: Fila[]; faltan: number; diagnostico: Pick<DiagnosticoWisboo, "accesos" | "productos" | "personas"> }> {
   const general = await todas("product_accesses");
   const porId = new Map<string, Fila>();
   const sumar = (xs: readonly Fila[]): number => { const antes = porId.size; for (const x of xs) { const k = claveDeAcceso(x); if (k && !porId.has(k)) porId.set(k, x); } return porId.size - antes; };
@@ -160,7 +160,6 @@ async function leerAccesos(usuarioIds: readonly string[]): Promise<{ filas: Fila
           sinAcceso: suyos.filter((x) => !accesoVigente({ vence: texto(x.access_due_date) || null, estado: texto(x.status) }, Date.now())).length,
         };
       }),
-      muestra: general.filas.filter((x) => !texto(x.id)).slice(0, 3),
     },
   };
 }
@@ -239,8 +238,8 @@ export async function cruzar(db: SupabaseClient, leida: LecturaWisboo, ahoraMs =
     tabla<Pick<Lead, "id" | "nombre" | "email" | "telefono"> & { contactoId: string | null }>(db, "leads", 'id,nombre,email,telefono,"contactoId"'),
     tabla<{ alumnoId: string; externo: Record<string, unknown> | null; estado: string }>(db, "accesos_alumno", 'id,"alumnoId",externo,estado', "id", ((q: { eq: (c: string, v: string) => unknown }) => q.eq("plataforma", "wisboo")) as never),
     tabla<{ usuarioId: string }>(db, "wisboo_decisiones", '"usuarioId"', "usuarioId"),
-    tabla<{ email: string | null }>(db, "equipo", "id,email"),
-    tabla<{ email: string | null }>(db, "usuarios_permitidos", "email", "email"),
+    tabla<{ email: string | null; nombre: string | null }>(db, "equipo", "id,email,nombre"),
+    tabla<{ email: string | null; nombre: string | null }>(db, "usuarios_permitidos", "email,nombre", "email"),
     /* La asistencia a Zoom es un dato de más: si no se puede leer, el cruce se hace igual. */
     tabla<{ email: string | null; inicio: string | null }>(db, "asistencias_zoom", "id,email,inicio").catch(() => []),
   ]);
@@ -270,7 +269,7 @@ export async function cruzar(db: SupabaseClient, leida: LecturaWisboo, ahoraMs =
     const s = seg.get(a.id);
     return { id: a.id, nombre: a.nombre, email: a.email, leadId: a.leadId ?? null, inicio: a.inicio ?? "", plan: a.plan, situacion: situacion(a), followUp: s?.followUp ?? "", telefono: s?.telefono ?? "", otrosMails: Array.isArray(s?.otrosMails) ? s!.otrosMails : [] };
   });
-  const comun = { lectura, alumnos: lista, personas, usuarioDe, compraron: new Set(ventas.flatMap((v) => (v.contactoId ? [v.contactoId] : []))), noSonAlumnos: new Set(decisiones.map((x) => x.usuarioId)), equipo: new Set([...equipo, ...entran].map((x) => claveEmail(x.email)).filter(Boolean)), clases, ahoraMs };
+  const comun = { lectura, alumnos: lista, personas, usuarioDe, compraron: new Set(ventas.flatMap((v) => (v.contactoId ? [v.contactoId] : []))), noSonAlumnos: new Set(decisiones.map((x) => x.usuarioId)), equipo: new Set([...equipo, ...entran].map((x) => claveEmail(x.email)).filter(Boolean)), nombresDelEquipo: [...equipo, ...entran].map((x) => x.nombre ?? "").filter(Boolean), clases, ahoraMs };
   const primero = cruzarConWisboo(comun);
   /* A quien le falta el teléfono se lo busca en los formularios de los webinars (50 mil filas: sólo esos mails). */
   const mails = primero.filas.filter((f) => !f.telefono && f.email).map((f) => claveEmail(f.email));

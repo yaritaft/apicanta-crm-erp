@@ -32,8 +32,6 @@ export interface DiagnosticoWisboo {
   accesos: { total: number | null; filas: number; leidos: number; repetidos: number; sinId: number; sinUsuario: number };
   personas: { pedidas: number; filtra: boolean; nuevos: number } | null;
   productos: { id: string; nombre: string; total: number | null; filas: number; leidos: number; sinId: number; sinUsuario: number; sinAcceso: number }[];
-  /* Tres filas sin número tal como vinieron, para saber qué son. */
-  muestra?: unknown[];
 }
 export interface LecturaWisboo { usuarios: UsuarioWisboo[]; accesos: AccesoWisboo[]; /* Lo que no se pudo leer entero. */ incompleta?: string; diagnostico?: DiagnosticoWisboo }
 
@@ -65,6 +63,8 @@ export interface FilaWisboo {
   personaId: string | null; compro: boolean;
   /* La última clase de Zoom a la que entró con ese mail (aaaa-mm-dd), y a cuántas: dice si sigue cursando. */
   ultimaClase: string | null; clases: number;
+  /* Se llama como alguien del equipo (con su mail personal): no se suma en tanda, lo decide una persona. */
+  comoDelEquipo: string;
 }
 
 export interface ResultadoCruce {
@@ -99,6 +99,8 @@ export interface DatosDelCruce {
   noSonAlumnos: ReadonlySet<string>;
   /* Los mails del equipo: sus cuentas de Wisboo no son alumnos. */
   equipo?: ReadonlySet<string>;
+  /* Y sus nombres: el mail personal de uno del equipo no está en ningún lado. */
+  nombresDelEquipo?: readonly string[];
   /* Por mail, las clases de Zoom a las que entró. */
   clases?: ReadonlyMap<string, { ultima: string; n: number }>;
   ahoraMs: number;
@@ -195,6 +197,7 @@ export function cruzarConWisboo(d: DatosDelCruce): ResultadoCruce {
       ...(alumno ? { alumno: { id: alumno.id, nombre: alumno.nombre, email: alumno.email, situacion: alumno.situacion, followUp: alumno.followUp } } : {}),
       personaId: p?.id ?? (parecido ? null : alumno?.leadId ?? null), compro: Boolean(p && d.compraron.has(p.id)),
       ultimaClase: clases?.ultima ?? null, clases: clases?.n ?? 0,
+      comoDelEquipo: d.nombresDelEquipo?.find((n) => nombreAdentro(n, u.nombre)) ?? "",
     });
   }
   filas.sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
@@ -251,7 +254,7 @@ export function altaDesdeWisboo(f: FilaWisboo, accesos: readonly AccesoWisboo[],
   };
   const seguimiento = {
     id: `seg_${id}`, alumnoId: id, followUp: FOLLOW_UP_WISBOO, telefono: f.telefono, programas: plan ? [plan] : [], accesoWibo: true,
-    notas: `Estaba en Wisboo y no en la app (cruce del ${o.cuando.slice(0, 10)}). Cursos: ${f.productos.join(", ") || "—"}.`,
+    notas: `Estaba en Wisboo y no en la app (cruce del ${o.cuando.slice(0, 10)}). Cursos: ${f.productos.join(", ") || "—"}.${f.aMano.length ? ` Para sacarle el acceso a ${f.aMano.join(" y ")} hay que ir al panel de Wisboo: es un acceso viejo y la app no puede.` : ""}`,
     actualizadoEn: o.cuando, actualizadoPor: o.quien,
   };
   const suyos = accesosParaLaFicha(id, f.usuarioId, accesos, o);
@@ -261,9 +264,9 @@ export function altaDesdeWisboo(f: FilaWisboo, accesos: readonly AccesoWisboo[],
 /** El CSV para buscarlos en la planilla vieja o mandarles un mail. */
 export function csvDeWisboo(filas: readonly FilaWisboo[]): string[][] {
   return [
-    ["Nombre", "Mail", "Teléfono", "De dónde sale el teléfono", "País", "Cursos", "Con acceso desde", "Avance", "Última clase de Zoom", "En la app", "Ficha", "Follow Up"],
+    ["Nombre", "Mail", "Teléfono", "De dónde sale el teléfono", "País", "Cursos", "Con acceso desde", "Avance", "Última clase de Zoom", "Se saca a mano en Wisboo", "En la app", "Ficha", "Follow Up"],
     ...filas.map((f) => [
-      f.nombre, f.email, f.telefono, f.telefonoDe, f.pais, f.productos.join(" · "), f.desde.slice(0, 10), f.progreso === null ? "" : `${f.progreso}%`, f.ultimaClase ?? "",
+      f.nombre, f.email, f.telefono, f.telefonoDe, f.pais, f.productos.join(" · "), f.desde.slice(0, 10), f.progreso === null ? "" : `${f.progreso}%`, f.ultimaClase ?? "", f.aMano.join(" · "),
       f.grupo === "no-esta" ? (f.personaId ? (f.compro ? "Compró, sin ficha de alumno" : "Está como lead, sin ficha de alumno") : "No está") : f.grupo === "parecido" ? "Hay uno con su nombre y otro mail" : f.grupo === "revisar" ? "Por revisar" : f.alumno?.situacion ?? "",
       f.alumno?.nombre ?? "", f.alumno?.followUp ?? "",
     ]),

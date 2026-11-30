@@ -60,6 +60,8 @@ test("un nombre de más también se pregunta (Luciano Mazzetti / Marco Luciano M
     equipo: new Set(["nahu@gmail.com"]), clases: new Map([["jcl@x.com", { ultima: "2026-10-22", n: 18 }]]),
   });
   assert.deepEqual(["1", "2", "3", "4", "5"].map((x) => grupo(r, x)), ["parecido", "no-esta", "no-es-alumno", "no-es-alumno", "no-esta"]);
+  const tocayo = cruce([u("9", "Mariano Arias", "marianito@gmail.com")], { nombresDelEquipo: ["Dante Barbieri", "Mariano Arias"] }).filas[0];
+  assert.deepEqual([tocayo.grupo, tocayo.comoDelEquipo], ["no-esta", "Mariano Arias"], "con su mail personal no se sabe: se pregunta y no se suma en tanda");
   const jc = r.filas.find((f) => f.usuarioId === "2")!;
   assert.deepEqual([jc.ultimaClase, jc.clases], ["2026-10-22", 18], "dice si sigue cursando");
 });
@@ -233,6 +235,7 @@ test("un acceso sin número es un acceso (30/11: 132 de Hackear IT y Bonos se de
     const f = r.filas.find((x) => x.aMano.length)!;
     assert.ok(f, "quien sólo tiene uno sin número también aparece");
     const ficha = altaDesdeWisboo(f, l.accesos, { quien: "x", cuando: "2026-11-30T20:00:00.000Z", etapaServicioId: null, paisNombre: "", ahoraMs: AHORA });
+    assert.match(ficha.seguimiento.notas, /panel de Wisboo/);
     assert.ok(ficha.accesos.every((x) => x.externo.accesoId && !String(x.externo.accesoId).startsWith("sin-id")), "no se guarda como sacable uno que no se puede sacar");
   });
 });
