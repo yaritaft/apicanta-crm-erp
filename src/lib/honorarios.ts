@@ -21,7 +21,7 @@ import { devolucionesDelMes, liquidadaEn, mesDeLiquidacion, reversasDeComision, 
 import { descuentaPorCierre, descuentoDesde, diaSinCierreDe, reglaDeCierre, ventasSinCierre } from "./cierre-del-dia";
 import { instanteDeAgenda } from "./resells-agendados";
 import { cierreDeResells, escalaNormal, rangoDeEscala, tasaDeEscala, textoDeEscala, textoDelCierre, type CierreDeResells } from "./escala-cierre";
-import { diaAnterior, diaSiguiente, reglasConHistoria } from "./versiones-regla";
+import { diaAnterior, diaSiguiente, reglasConHistoria, versionesDe } from "./versiones-regla";
 
 /* ==================================================================
    Honorarios: lo que cobra cada uno y la liquidación de cada mes.
@@ -108,6 +108,9 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
 export function plata(n: number, moneda: Moneda): string {
   return money(n, moneda, Math.abs(n - Math.round(n)) < 0.005 ? 0 : 2);
 }
+
+/* «octubre»: el mes solo, para decir de cuál viene o a cuál pasa algo. */
+const mesCorto = (periodo: string) => nombrePeriodo(periodo).split(" ")[0].toLowerCase();
 
 const cant = (n: number, uno: string, varios: string) => `${num(n, Number.isInteger(n) ? 0 : 2)} ${n === 1 ? uno : varios}`;
 
@@ -222,6 +225,10 @@ function vigenciaTexto(c: Pick<ConceptoPago, "desde" | "hasta">): string {
   return "";
 }
 
+/** Si lo que sobra de un mes pasa al que sigue: sólo en los tramos de cantidades (resells, llamadas, ventas), no en los de plata. */
+export const acumula = (c: Pick<ConceptoPago, "tipo" | "base" | "acumulaDesde">): boolean =>
+  c.tipo === "tramo" && Boolean(c.acumulaDesde) && !infoBase(c.base).plata;
+
 /** La regla dicha en castellano: "15% del cash collected post pasarelas de
  *  las ventas que cerró", "US$ 500 por cada US$ 100.000 de cash collected
  *  post pasarelas del negocio". Con `hermanos` (todo lo que cobra la
@@ -240,7 +247,7 @@ export function describirConcepto(c: ConceptoPago, e: Catalogos, hermanos?: Conc
         : `${pct((c.tasa ?? 0) * 100, decimalesTasa(c.tasa))} ${queSeMide(c, e, undefined, hermanos)}`;
       break;
     }
-    case "tramo": frase = `${M(c.monto)} por cada ${queSeMide(c, e, c.cada ?? 0)}`; break;
+    case "tramo": frase = `${M(c.monto)} por cada ${queSeMide(c, e, c.cada ?? 0)}${acumula(c) ? "; lo que sobra pasa al mes que sigue" : ""}`; break;
     case "unidad": frase = `${M(c.monto)} por ${c.unidad?.trim() || "pieza"}`; break;
   }
   const v = vigenciaTexto(c);
@@ -843,6 +850,8 @@ function linea(
   hermanos?: ConceptoPago[],
   /* profitPropio: las comisiones de otros que se restan antes del porcentaje. */
   descuentos: DescuentoProfit[] = [],
+  /* tramo que acumula: los que vienen del mes anterior. */
+  vienen?: number,
 ): LineaLiquidada | null {
   /* Quien se fue cobra hasta su fecha de salida: el fijo, prorrateado. */
   const hasta = m.hasta && (!c.hasta || m.hasta < c.hasta) ? m.hasta : c.hasta;
@@ -856,6 +865,7 @@ function linea(
   let monto = 0;
   let detalle = "";
   let medido: number | undefined;
+  let sobran: number | undefined;
   let falta: string | undefined;
   /* Cómo se llegó al monto: se arma con los mismos números de la cuenta. */
   let desglose: DesgloseLinea | undefined;
@@ -956,6 +966,8 @@ function linea(
       medido = valor;
       const lo = medidoTexto(b, valor, cx.base, c.unidad);
       let veces = 0;
+      /* Lo del mes más lo que vino del anterior: con eso se arman los tramos. */
+      const total = r2(valor + (vienen ?? 0));
       /* El % sube según el cierre del mes (resell): el que le toca con sus llamadas y sus ventas de este mes. */
       const escalado = c.tipo === "porcentaje" ? tasaDelMes(cx, c, m, hermanos) : undefined;
       const tasa = escalado?.tasa ?? c.tasa ?? 0;
@@ -964,14 +976,24 @@ function linea(
         detalle = `${pct(tasa * 100, decimalesTasa(tasa))} de ${lo} (${origen})${escalado ? ` · ${textoDelCierre(escalado.cierre)}` : ""}`;
       } else {
         const cada = c.cada ?? 0;
-        veces = cada > 0 ? Math.floor(valor / cada + 1e-9) : 0;
+        veces = cada > 0 ? Math.floor(total / cada + 1e-9) : 0;
         monto = veces * (c.monto ?? 0);
         const tramo = plataBase ? plata(cada, cx.base) : num(cada, Number.isInteger(cada) ? 0 : 2);
         detalle = `${veces} ${veces === 1 ? "tramo" : "tramos"} de ${tramo}: ${lo} (${origen})`;
+        if (vienen !== undefined) {
+          const c1 = (n: number) => num(n, Number.isInteger(n) ? 0 : 2);
+          sobran = r2(total - veces * cada);
+          if (vienen > 0) detalle += ` + ${c1(vienen)} que ${vienen === 1 ? "viene" : "vienen"} de ${mesCorto(moverPeriodo(cx.rango.clave, -1))} = ${c1(total)}`;
+          if (sobran > 0) detalle += ` · ${sobran === 1 ? "pasa" : "pasan"} ${c1(sobran)} a ${mesCorto(moverPeriodo(cx.rango.clave, 1))}`;
+        }
       }
       desglose = desgloseMedido({
         regla, tipo: c.tipo, base: b, plataBase, monedaBase: cx.base, moneda: c.moneda, fuente, valor,
         tasa, cada: c.cada, veces, montoPorTramo: c.monto, monto: r2(monto),
+        ...(vienen !== undefined ? { acumula: {
+          vienen, total, aMano: entrada?.vienen !== undefined, sobran: sobran ?? 0,
+          de: mesCorto(moverPeriodo(cx.rango.clave, -1)), a: mesCorto(moverPeriodo(cx.rango.clave, 1)),
+        } } : {}),
         unidad: c.unidad?.trim() || undefined, utm: c.utmSource,
         ...(escalado ? { escala: {
           texto: textoDeEscala(escalado.escala, c.tasa ?? 0), cierre: textoDelCierre(escalado.cierre),
@@ -1008,8 +1030,37 @@ function linea(
     variable: c.tipo !== "fijo", medido, enFinanzas: calculaFinanzas(m, c), falta, corregido,
     ...(c.tipo === "porcentaje" || c.tipo === "tramo" ? { base: c.base ?? "manual" } : {}),
     ...(c.tipo === "unidad" || c.base === "manual" ? { unidad: c.unidad?.trim() || undefined } : {}),
+    ...(sobran !== undefined ? { vienen: vienen ?? 0, sobran } : {}),
     ...(desglose ? { desglose } : {}),
   };
+}
+
+/* ---------- Lo que sobra de un tramo pasa al mes que sigue ----------
+   Aldana (30/11), por el bono de Lili cada 15 resells: «este mes hizo 18, entonces se le pagan 15 y esos 3 quedan para el mes
+   siguiente». Lo que viene sale solo del mes anterior:
+   - Un mes ya cerrado que se vuelve a calcular usa lo que vino cuando se cerró (la foto): lo que cambió antes no lo toca.
+   - El anterior se mide con los datos de hoy y el mes entero, aunque esté cerrado: si cambió después de cerrar, la plata de esa
+     diferencia ya pasa sola a este mes (restoDelMesAnterior) y lo que sobra tiene que ser de la misma cuenta.
+   - Lo cargado a mano en el mes (entrada.vienen) manda sobre la cuenta. */
+function vienenDelMesAnterior(e: EstadoApp, m: MiembroEquipo, conceptos: ConceptoPago[], c: ConceptoPago, periodo: string, liq?: Liquidacion | null): number | undefined {
+  if (!acumula(c)) return undefined;
+  const aMano = liq?.entradas[claveEntrada(m.id, c.id)]?.vienen;
+  if (aMano !== undefined && Number.isFinite(aMano)) return aMano;
+  const foto = liq?.estado === "cerrada"
+    ? liq.resultado?.personas.find((p) => p.miembroId === m.id)?.lineas.find((l) => l.conceptoId === c.id)?.vienen : undefined;
+  if (foto !== undefined) return foto;
+  const anterior = moverPeriodo(periodo, -1);
+  if (anterior < c.acumulaDesde!.slice(0, 7)) return 0;
+  const cx = armarContexto(e, rangoDePeriodo(anterior), e.ajustes.tipoCambio ?? 0);
+  const liqAnterior = e.liquidaciones.find((l) => l.periodo === anterior);
+  /* La versión de la regla que valía al terminar ese mes: cambiar cuánto se paga no hace perder lo acumulado. */
+  for (const x of versionesDe(conceptos, c).reverse()) {
+    if (x.tipo !== "tramo" || x.base !== c.base) continue;
+    const vienen = vienenDelMesAnterior(e, m, conceptos, { ...x, acumulaDesde: c.acumulaDesde }, anterior, liqAnterior);
+    const l = linea(cx, m, { ...x, acumulaDesde: c.acumulaDesde }, liqAnterior?.entradas[claveEntrada(m.id, x.id)], undefined, conceptos, [], vienen);
+    if (l) return l.sobran ?? 0;
+  }
+  return 0;
 }
 
 /* ---------- El descuento por el cierre del día ----------
@@ -1755,7 +1806,7 @@ export function calcularLiquidacion(e: EstadoApp, periodo: string, liq?: Liquida
         fila.lineas.push(null);
         continue;
       }
-      const l = linea(cx, m, c, entradas[claveEntrada(m.id, c.id)], undefined, conceptos);
+      const l = linea(cx, m, c, entradas[claveEntrada(m.id, c.id)], undefined, conceptos, [], vienenDelMesAnterior(e, m, conceptos, c, periodo, liq));
       fila.lineas.push(l);
       /* Con el interruptor del cierre del día prendido, el renglón que resta lo que no se paga. */
       const descuento = l ? lineaDeDescuento(cx, m, c, l, entradas[claveEntrada(m.id, c.id)], conceptos) : null;
@@ -2066,7 +2117,7 @@ export function informeParaEnviar(p: PersonaLiquidada, periodo: string, corte?: 
       let calculo = "", cuantos = false;
       switch (x.op) {
         case "base": acc = x.valor; calculo = x.nota ?? ""; cuantos = x.formato === "cantidad" || x.formato === "fraccion"; break;
-        case "mas": acc += x.valor; calculo = `${suelto(antes)} + ${enCuenta(x)}`; break;
+        case "mas": acc += x.valor; calculo = `${suelto(antes)} + ${enCuenta(x)}`; cuantos = x.formato === "cantidad"; break;
         case "menos": acc -= x.valor; calculo = `${suelto(antes)} − ${enCuenta(x)}`; break;
         case "por": acc *= x.formato === "fraccion" ? x.valor / (x.de || 1) : x.valor; calculo = `${suelto(antes)} × ${enCuenta(x)}`; break;
         case "tramos": acc = x.valor > 0 ? Math.floor(acc / x.valor + 1e-9) : 0; calculo = `${suelto(antes)} ÷ ${enCuenta(x)}, los tramos completos`; cuantos = true; break;

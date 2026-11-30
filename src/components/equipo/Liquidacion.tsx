@@ -71,6 +71,7 @@ function aPagarTexto(a: Partial<Record<Moneda, number>>): string {
 function limpiar(x: EntradaLiquidacion): EntradaLiquidacion | null {
   const out: EntradaLiquidacion = {};
   if (x.cantidad !== undefined && Number.isFinite(x.cantidad)) out.cantidad = x.cantidad;
+  if (x.vienen !== undefined && Number.isFinite(x.vienen) && x.vienen >= 0) out.vienen = x.vienen;
   if (x.cumplido === false) out.cumplido = false;
   if (x.monto !== undefined && Number.isFinite(x.monto)) out.monto = x.monto;
   if (x.nota?.trim()) out.nota = x.nota.trim();
@@ -1023,6 +1024,7 @@ function Linea({ l, cerrada, soloMirar, entrada, onEntrada, onBorrarExtra, adela
                   <span className="t-sm">Lo ganó</span>
                 </label>
               )}
+              <span className="liq__cantidades">
               {(cuentaPiezas || cuentaCantidad) && (
                 <span className="liq__cantidad">
                   <CampoNumero
@@ -1033,6 +1035,17 @@ function Linea({ l, cerrada, soloMirar, entrada, onEntrada, onBorrarExtra, adela
                   <span className="t-sm t-subtle">{cuentaPiezas ? l.unidad || "piezas" : l.base === "manual" ? l.unidad || "cantidad" : infoBase(l.base).nombre.toLowerCase()}</span>
                 </span>
               )}
+              {l.vienen !== undefined && (
+                <span className="liq__cantidad" title="Los que sobraron del mes anterior. Se completa solo; si no es ese número, escribí el que va.">
+                  <CampoNumero
+                    valor={entrada?.vienen} etiqueta={`${l.nombre}: cuántos vienen del mes anterior`}
+                    placeholder={num(l.vienen)}
+                    onCambiar={(n) => onEntrada({ vienen: n })}
+                  />
+                  <span className="t-sm t-subtle">del mes anterior</span>
+                </span>
+              )}
+              </span>
               {l.tipo === "extra" ? (
                 <IconButton etiqueta="Sacar este monto" onClick={onBorrarExtra}><Trash2 size={15} /></IconButton>
               ) : l.tipo === "descuento" ? null /* Lo calcula la app (el interruptor del cierre del día de Ajustes → CRM, o el % propio de una venta del setter): no se corrige acá. */

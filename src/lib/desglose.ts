@@ -348,6 +348,8 @@ export interface ArgsMedido {
   cada?: number;
   veces?: number;
   montoPorTramo?: number;
+  /* Tramo que acumula: los que vienen del mes anterior, el total con el que se arman los tramos y los que pasan al que sigue. */
+  acumula?: { vienen: number; total: number; aMano: boolean; sobran: number; de: string; a: string };
   /* Lo que dio la cuenta, a centavos. */
   monto: number;
   unidad?: string;
@@ -571,12 +573,19 @@ export function desgloseMedido(a: ArgsMedido): DesgloseLinea {
   } else {
     const cada = a.cada ?? 0;
     const veces = a.veces ?? 0;
+    const ac = a.acumula;
+    if (ac && (ac.vienen > 0 || ac.aMano)) {
+      pasos.push(paso("mas", `Los que vienen de ${ac.de}`, ac.vienen, "cantidad", {
+        nota: ac.aMano ? "Cargado a mano en la liquidación" : `Lo que sobró de ${ac.de}: no llegó a un tramo`,
+      }));
+      pasos.push(paso("igual", "Total para los tramos", ac.total, "cantidad"));
+    }
     pasos.push(paso("tramos", "Se divide en tramos de", cada, formatoBase, {
       moneda: monedaDeBase, nota: a.plataBase ? undefined : queSeCuenta(a),
     }));
-    const sobra = r2(a.valor - veces * cada);
+    const sobra = r2((ac?.total ?? a.valor) - veces * cada);
     pasos.push(paso("igual", "Tramos completos", veces, "cantidad", {
-      nota: sobra > 0.004 ? `Sobran ${a.plataBase ? M(sobra, B) : C(sobra)}: un tramo incompleto no paga` : undefined,
+      nota: sobra > 0.004 && ac ? `Sobran ${C(sobra)}: pasan a ${ac.a}` : sobra > 0.004 ? `Sobran ${a.plataBase ? M(sobra, B) : C(sobra)}: un tramo incompleto no paga` : undefined,
     }));
     pasos.push(plataPaso("por", "Monto por cada tramo", a.montoPorTramo ?? 0, a.moneda));
   }

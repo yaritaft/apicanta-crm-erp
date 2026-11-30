@@ -73,3 +73,69 @@ test("la liquidación cuenta los resells de la agenda: el mismo número que ve C
   assert.equal(l.desglose!.pasos[0].texto, "Resells agendados en el mes");
   assert.equal(resellsDelMes(e.resells, "2026-09").length, 16, "el panel de Lili da lo mismo");
 });
+
+/* Aldana (30/11): «Lili tiene un bono cada 15 resells agendados. Este mes hizo 18: se le pagan 15 y esos 3 quedan para el mes siguiente». */
+const delMes = (mes: string, n: number) => Array.from({ length: n }, (_, k) => resell(`${mes}-${k}`, { fechaHora: `${mes}-${String(k + 1).padStart(2, "0")}T15:00:00.000Z` }));
+
+function conAcumulado(oct: number, nov: number, dic: number) {
+  const e = estadoDePrueba();
+  e.honorarios = e.honorarios.map((h) => h.miembroId === "lili"
+    ? esquema("lili", [concepto({ id: "c_tramo", tipo: "tramo", nombre: "Llamadas de Resell", monto: 100, cada: 15, base: "resells", acumulaDesde: "2026-10" })]) : h);
+  e.resells = [...delMes("2026-09", 23), ...delMes("2026-10", oct), ...delMes("2026-11", nov), ...delMes("2026-12", dic)];
+  e.liquidaciones = [];
+  return e;
+}
+const renglon = (e: ReturnType<typeof conAcumulado>, mes: string, liq = e.liquidaciones.find((l) => l.periodo === mes) ?? liquidacionVacia(mes, "2026-12-01T12:00:00.000Z")) =>
+  renglonDe(calcularLiquidacion(e, mes, liq), "lili", "c_tramo")!.linea;
+const cerrar = (e: ReturnType<typeof conAcumulado>, mes: string) => {
+  const liq = e.liquidaciones.find((l) => l.periodo === mes) ?? liquidacionVacia(mes, "2026-12-01T12:00:00.000Z");
+  e.liquidaciones = [...e.liquidaciones.filter((l) => l.periodo !== mes), { ...liq, estado: "cerrada", resultado: calcularLiquidacion(e, mes, liq), cerradaEn: "2026-12-01T12:00:00.000Z" }];
+};
+
+test("lo que sobra de un tramo pasa solo al mes que sigue", () => {
+  const e = conAcumulado(21, 11, 0);
+  /* El primer mes arranca de cero: los 8 que sobraron en septiembre no entran. */
+  const o = renglon(e, "2026-10");
+  assert.deepEqual([o.vienen, o.medido, o.monto, o.sobran], [0, 21, 100, 6]);
+  const n = renglon(e, "2026-11");
+  assert.deepEqual([n.vienen, n.medido, n.monto, n.sobran], [6, 11, 100, 2]);
+  assert.match(n.detalle, /11 resells agendados .* \+ 6 que vienen de octubre = 17 · pasan 2 a diciembre/);
+  assert.deepEqual(n.desglose!.pasos.map((p) => [p.op, p.valor]), [["base", 11], ["mas", 6], ["igual", 17], ["tramos", 15], ["igual", 1], ["por", 100], ["igual", 100]]);
+  assert.equal(renglon(e, "2026-12").vienen, 2);
+});
+
+test("cerrar un mes guarda lo que vino y el cierre no cambia la cuenta", () => {
+  const e = conAcumulado(21, 11, 14);
+  cerrar(e, "2026-10"); cerrar(e, "2026-11");
+  assert.deepEqual([renglon(e, "2026-12").vienen, renglon(e, "2026-12").monto, renglon(e, "2026-12").sobran], [2, 100, 1]);
+  /* Octubre cambia con noviembre ya cerrado: noviembre sigue con los 6 que tenía. */
+  e.resells = [...(e.resells ?? []).filter((r) => r.id !== "2026-10-0")];
+  assert.equal(renglon(e, "2026-11").vienen, 6);
+  assert.equal(renglon(e, "2026-12").vienen, 2);
+});
+
+test("octubre, cerrado antes de que existiera el acumulado, igual pasa los suyos", () => {
+  const e = conAcumulado(21, 11, 0);
+  cerrar(e, "2026-10");
+  for (const l of e.liquidaciones[0].resultado!.personas.find((p) => p.miembroId === "lili")!.lineas) { delete l.vienen; delete l.sobran; }
+  assert.equal(renglon(e, "2026-11").vienen, 6);
+});
+
+test("lo cargado a mano manda y sigue en el mes que viene; sin la regla, como siempre", () => {
+  const e = conAcumulado(21, 11, 0);
+  e.liquidaciones = [{ ...liquidacionVacia("2026-11", "2026-12-01T12:00:00.000Z"), entradas: { "lili:c_tramo": { vienen: 7 } } }];
+  const n = renglon(e, "2026-11");
+  assert.deepEqual([n.vienen, n.sobran, n.monto], [7, 3, 100]);
+  assert.equal(renglon(e, "2026-12").vienen, 3);
+  const sin = conAcumulado(21, 11, 0);
+  for (const h of sin.honorarios) for (const c of h.conceptos) delete c.acumulaDesde;
+  assert.deepEqual([renglon(sin, "2026-11").vienen, renglon(sin, "2026-11").monto], [undefined, 0]);
+});
+
+test("cambiar cuánto se paga no hace perder lo acumulado", () => {
+  const e = conAcumulado(21, 11, 0);
+  e.honorarios = e.honorarios.map((h) => h.miembroId === "lili" ? { ...h, conceptos: [
+    { ...h.conceptos[0], hasta: "2026-10-31" }, { ...h.conceptos[0], id: "c_v2", versionDe: "c_tramo", desde: "2026-11-01", monto: 120 }] } : h);
+  const l = renglonDe(calcularLiquidacion(e, "2026-11", liquidacionVacia("2026-11", "2026-12-01T12:00:00.000Z")), "lili", "c_v2")!.linea;
+  assert.deepEqual([l.vienen, l.monto], [6, 120]);
+});

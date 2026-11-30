@@ -212,6 +212,8 @@ button.liq-check[data-hecho]:hover { color: var(--surface-000); opacity: .85; }
 /* ---------- Las líneas de una persona: cada dato en su columna ---------- */
 .liq .liq__concepto--linea { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); }
 .liq .liq__carga { flex-wrap: nowrap; justify-content: flex-end; gap: var(--space-3); }
+.liq .liq__cantidades { display: flex; flex-direction: column; gap: 6px; }
+.liq .liq__cantidades:empty { display: none; }
 .liq .liq__cantidad { width: 240px; }
 .liq .liq__cantidad .hk-input { width: 92px; height: 32px; }
 .liq .liq__cantidad > .t-sm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

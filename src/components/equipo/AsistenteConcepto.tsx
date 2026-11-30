@@ -14,6 +14,7 @@ import type {
 } from "@/lib/types";
 import { mismoCalculo, yaValio, type DesdeCuando } from "@/lib/versiones-regla";
 import { ESCALA_DE_RESELL, escalaNormal, rangoDeEscala, textoDeEscala } from "@/lib/escala-cierre";
+import { periodoDe } from "@/lib/periodos";
 import { DesdeCuandoOpciones, hoyLocal, textoDeDesde } from "./DesdeCuando";
 
 /* ==================================================================
@@ -60,6 +61,8 @@ interface Borrador {
   tasa: string;
   base?: BaseMedicion;
   cada: string;
+  /* Tramo de cantidades: desde qué mes lo que sobra pasa al que sigue (ConceptoPago.acumulaDesde). Vacío: no pasa. */
+  acumulaDesde: string;
   alcance?: AlcanceVentas;
   productoIds: string[];
   /* Sin las ventas de estas estrategias (ConceptoPago.sinEmbudoIds). */
@@ -117,7 +120,7 @@ function inicial(m: MiembroEquipo, c: ConceptoPago | null | undefined, base: Mon
     const reparte = m.rol === "growth" || m.rol === "socio";
     return {
       tipo: null, nombre: "", nombreTocado: false, monto: "", moneda: base, tasa: "",
-      base: reparte ? "profit" : "cash-neto", cada: "", alcance: alcanceDeRol(m), productoIds: [], sinEmbudoIds: [], siempreEmbudoIds: [],
+      base: reparte ? "profit" : "cash-neto", cada: "", acumulaDesde: "", alcance: alcanceDeRol(m), productoIds: [], sinEmbudoIds: [], siempreEmbudoIds: [],
       sinVentasSinComision: false, sinExcluidasMarketing: m.rol === "growth",
       profitPropio: false, soloVentasDesdeInicio: false, procesadoresDeTodas: false, descuentaComisionDe: [],
       utmSource: "", unidad: "", condicion: "", desde: "", hasta: "", notas: "",
@@ -128,7 +131,7 @@ function inicial(m: MiembroEquipo, c: ConceptoPago | null | undefined, base: Mon
     tipo: c.tipo, nombre: c.nombre, nombreTocado: true,
     monto: c.monto !== undefined ? escribirMonto(c.monto) : "", moneda: c.moneda,
     tasa: c.tasa !== undefined ? escribirMonto(Math.round(c.tasa * 1e6) / 1e4) : "",
-    base: c.base, cada: c.cada !== undefined ? escribirMonto(c.cada) : "",
+    base: c.base, cada: c.cada !== undefined ? escribirMonto(c.cada) : "", acumulaDesde: c.acumulaDesde ?? "",
     alcance: c.alcance ?? "todas", productoIds: c.productoIds ?? [], sinEmbudoIds: c.sinEmbudoIds ?? [], siempreEmbudoIds: c.siempreEmbudoIds ?? [],
     sinVentasSinComision: Boolean(c.sinVentasSinComision), sinExcluidasMarketing: Boolean(c.sinExcluidasMarketing),
     profitPropio: Boolean(c.profitPropio), soloVentasDesdeInicio: Boolean(c.soloVentasDesdeInicio),
@@ -178,6 +181,7 @@ function armar(b: Borrador, id: string, base: Moneda): ConceptoPago {
   if (tipo === "porcentaje" || tipo === "tramo") {
     c.base = b.base;
     if (tipo === "tramo") c.cada = leerMonto(b.cada) || 0;
+    if (tipo === "tramo" && !info.plata && b.acumulaDesde) c.acumulaDesde = b.acumulaDesde;
     if (info.deVentas) {
       c.alcance = b.alcance ?? "todas";
       if (b.productoIds.length) c.productoIds = b.productoIds;
@@ -729,6 +733,8 @@ function PasoTasa({ b, set }: { b: Borrador; set: Poner }) {
 
 function PasoTramo({ b, set, base }: { b: Borrador; set: Poner; base: Moneda }) {
   const info = infoBase(b.base);
+  /* El primer mes cuyo sobrante pasa: el que ya tenía la regla (apagar y prender no lo pierde) o este. */
+  const [primeroQueAcumula] = useState(b.acumulaDesde || periodoDe(new Date()));
   const unidad = info.plata ? (base === "USD" ? "US$" : "$") : b.base === "manual" ? b.unidad.trim() || "unidades" : info.nombre.toLowerCase();
   return (
     <>
@@ -760,6 +766,15 @@ function PasoTramo({ b, set, base }: { b: Borrador; set: Poner; base: Moneda }) 
           <CampoMonto b={b} set={set} etiqueta="Monto por tramo" />
         )}
       </div>
+      {!info.plata && (
+        <label className="row" style={{ gap: 8 }}>
+          <Switch
+            checked={Boolean(b.acumulaDesde)} etiqueta="Lo que sobra pasa al mes que sigue"
+            onChange={(v) => set({ acumulaDesde: v ? primeroQueAcumula : "" })}
+          />
+          <span className="t-sm">Lo que sobra pasa al mes que sigue{b.cada.trim() ? ` (lo que no llegue a ${b.cada.trim()})` : ""}</span>
+        </label>
+      )}
     </>
   );
 }

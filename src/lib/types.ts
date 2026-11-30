@@ -1695,6 +1695,9 @@ export interface ConceptoPago {
   base?: BaseMedicion;
   /* tramo: cada cuánto de la base se paga el monto (100.000 USD, 15 llamadas). */
   cada?: number;
+  /* tramo de cantidades: lo que sobra de un mes (18 resells con tramos de 15: 3) pasa al que sigue. El primer mes («2026-10») cuyo
+     sobrante pasa: ese mes arranca de cero (Aldana, 30/11: «se le pagan 15 y esos 3 quedan para el mes siguiente»). */
+  acumulaDesde?: string;
   /* Cuando la base sale de las ventas: de cuáles. */
   alcance?: AlcanceVentas;
   /* Sólo las ventas de estos servicios (Hackear AI). Vacío: todos. En la
@@ -1780,6 +1783,8 @@ export type EstadoLiquidacion = "abierta" | "cerrada";
 export interface EntradaLiquidacion {
   /* unidad: cuántas piezas. porcentaje y tramo: lo medido, corregido a mano. */
   cantidad?: number;
+  /* tramo que acumula: cuántos vienen del mes anterior, corregido a mano. Sin dato, los que sobraron (los calcula la app). */
+  vienen?: number;
   /* bono: si lo ganó. Sin dato, lo ganó. */
   cumplido?: boolean;
   /* El monto del renglón corregido a mano: pisa la cuenta. */
@@ -1922,6 +1927,9 @@ export interface LineaLiquidada {
   unidad?: string;
   /* Lo medido (cash, llamadas, piezas), si hay. */
   medido?: number;
+  /* tramo que acumula: cuántos vinieron del mes anterior (los que se usaron en la cuenta) y cuántos pasan al que sigue. */
+  vienen?: number;
+  sobran?: number;
   /* Las comisiones de closers y del director y el reparto del profit:
      Finanzas ya las calcula de las ventas, así que al cerrar no se cargan
      como gasto (se contarían dos veces). */
