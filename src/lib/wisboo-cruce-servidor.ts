@@ -73,6 +73,13 @@ type Fila = Record<string, unknown>;
 const texto = (x: unknown): string => (typeof x === "string" ? x.trim() : typeof x === "number" ? String(x) : "");
 const deUsuario = (a: Fila): Fila => (a.user ?? {}) as Fila;
 const deProducto = (a: Fila): Fila => (a.product ?? {}) as Fila;
+/* Con qué se reconoce un acceso: su número o, si Wisboo no lo da, la persona y el curso. */
+const claveDeAcceso = (a: Fila): string => {
+  const id = texto(a.id);
+  if (id) return id;
+  const u = texto(deUsuario(a).id) || texto(deUsuario(a).email).toLowerCase(), p = texto(deProducto(a).id);
+  return u || p ? `sin-id:${u}:${p}` : "";
+};
 
 /** Todas las filas de una lista. Wisboo devuelve las que quiere por página (50 aunque se pidan 100): las páginas se cuentan con las que
  *  devolvió de verdad. */
@@ -104,13 +111,12 @@ const PERSONAS_POR_PEDIDO = 8;
 /** Los accesos, enteros y sin repetir. Wisboo lista algunos dos veces (y su total los cuenta dos veces): el 30/11 eran 132 de 1.354. Contando
  *  filas parece que está todo; contando accesos parece que faltan 132. Para saber cuál de las dos es, se vuelve a pedir curso por curso y, si
  *  sigue sin dar el total, persona por persona (una sola página: ahí no se puede saltear ni repetir nadie). */
-async function leerAccesos(usuarioIds: readonly string[]): Promise<{ filas: Fila[]; faltan: number; diagnostico: Pick<DiagnosticoWisboo, "accesos" | "productos" | "personas"> }> {
+async function leerAccesos(usuarioIds: readonly string[]): Promise<{ filas: Fila[]; faltan: number; diagnostico: Pick<DiagnosticoWisboo, "accesos" | "productos" | "personas" | "muestra"> }> {
   const general = await todas("product_accesses");
   const porId = new Map<string, Fila>();
-  const sumar = (xs: readonly Fila[]): number => { const antes = porId.size; for (const x of xs) { const id = texto(x.id); if (id) porId.set(id, x); } return porId.size - antes; };
+  const sumar = (xs: readonly Fila[]): number => { const antes = porId.size; for (const x of xs) { const k = claveDeAcceso(x); if (k && !porId.has(k)) porId.set(k, x); } return porId.size - antes; };
   sumar(general.filas);
-  const vistos = new Set<string>(), repetidosDe = new Set<string>();
-  for (const x of general.filas) { const id = texto(x.id); if (id && vistos.has(id)) repetidosDe.add(texto(deUsuario(x).id)); vistos.add(id); }
+  const distintos = porId.size;
 
   const nombres = new Map(PRODUCTOS_WISBOO.map((p) => [p.id, p.nombre] as const));
   for (const x of porId.values()) { const p = deProducto(x); if (texto(p.id)) nombres.set(texto(p.id), texto(p.name) || nombres.get(texto(p.id)) || ""); }
@@ -145,15 +151,16 @@ async function leerAccesos(usuarioIds: readonly string[]): Promise<{ filas: Fila
   return {
     filas, faltan,
     diagnostico: {
-      accesos: { total, filas: general.filas.length, leidos: filas.length, repetidos: general.filas.length - vistos.size, sinUsuario: filas.filter((x) => !texto(deUsuario(x).id)).length, repetidosDe: [...repetidosDe].filter(Boolean) },
+      accesos: { total, filas: general.filas.length, leidos: filas.length, repetidos: general.filas.length - distintos, sinId: filas.filter((x) => !texto(x.id)).length, sinUsuario: filas.filter((x) => !texto(deUsuario(x).id)).length },
       personas,
       productos: [...nombres].map(([id, nombre]) => {
         const suyos = filas.filter((x) => texto(deProducto(x).id) === id);
         return {
-          id, nombre, total: deCurso.get(id)?.total ?? null, filas: deCurso.get(id)?.filas ?? 0, leidos: suyos.length, sinUsuario: suyos.filter((x) => !texto(deUsuario(x).id)).length,
+          id, nombre, total: deCurso.get(id)?.total ?? null, filas: deCurso.get(id)?.filas ?? 0, leidos: suyos.length, sinId: suyos.filter((x) => !texto(x.id)).length, sinUsuario: suyos.filter((x) => !texto(deUsuario(x).id)).length,
           sinAcceso: suyos.filter((x) => !accesoVigente({ vence: texto(x.access_due_date) || null, estado: texto(x.status) }, Date.now())).length,
         };
       }),
+      muestra: general.filas.filter((x) => !texto(x.id)).slice(0, 3),
     },
   };
 }
@@ -170,7 +177,7 @@ export async function leerWisboo(): Promise<LecturaWisboo> {
   const ac = await leerAccesos([...usuarios.keys()]);
   const accesos = new Map<string, AccesoWisboo>();
   for (const a of ac.filas) {
-    const id = texto(a.id);
+    const id = claveDeAcceso(a);
     const u = deUsuario(a), p = deProducto(a);
     const usuarioId = texto(u.id);
     /* Sin la persona no es de nadie: queda contado en el diagnóstico. */
@@ -334,18 +341,22 @@ export async function unirConAlumno(db: SupabaseClient, usuarioId: string, alumn
 
 /** «Sacar el acceso» de quien está de baja y sigue entrando: sus accesos pasan a su ficha (muchos se dieron a mano en Wisboo y la app no los
  *  conocía) y se quitan con el mismo camino de la ficha, que los deja anotados. */
-export async function sacarAccesoDeAfuera(db: SupabaseClient, usuarioId: string, quien: string): Promise<{ nombre: string; quitados: number; fallaron: number; error: string | null }> {
+export async function sacarAccesoDeAfuera(db: SupabaseClient, usuarioId: string, quien: string): Promise<{ nombre: string; quitados: number; fallaron: number; error: string | null; aMano: string[] }> {
   const guardada = await ultimaLectura(db);
   if (!guardada) throw new ErrorWisboo("Todavía no se leyó Wisboo: tocá «Actualizar».");
   const f = (await cruzar(db, guardada.datos)).filas.find((x) => x.usuarioId === usuarioId);
   if (!f?.alumno || (f.grupo !== "afuera" && f.grupo !== "revisar")) throw new ErrorWisboo("Sólo se le saca el acceso desde acá a quien está de baja o egresado.");
   const cuando = new Date().toISOString();
   const filas = accesosParaLaFicha(f.alumno.id, usuarioId, guardada.datos.accesos, { quien, cuando, ahoraMs: Date.now() });
-  if (!filas.length) throw new ErrorWisboo("No tiene ningún curso vigente en la última lectura.");
+  if (!filas.length) {
+    throw new ErrorWisboo(f.aMano.length
+      ? `Wisboo no deja sacar ${f.aMano.join(" ni ")} desde la app (es un acceso viejo): sacalo desde el panel de Wisboo.`
+      : "No tiene ningún curso vigente en la última lectura.");
+  }
   const r = await db.from("accesos_alumno").upsert(filas, { onConflict: "id" });
   if (r.error) throw new Error(r.error.message);
   const q = await quitarAccesos(db, { alumnoId: f.alumno.id, ids: filas.map((x) => x.id), quien });
-  return { nombre: f.alumno.nombre, quitados: q.quitados, fallaron: q.fallaron, error: q.accesos.find((x) => x.error)?.error ?? null };
+  return { nombre: f.alumno.nombre, quitados: q.quitados, fallaron: q.fallaron, error: q.accesos.find((x) => x.error)?.error ?? null, aMano: f.aMano };
 }
 
 export async function marcarNoEsAlumno(db: SupabaseClient, usuarioId: string, quien: string, volver = false): Promise<void> {

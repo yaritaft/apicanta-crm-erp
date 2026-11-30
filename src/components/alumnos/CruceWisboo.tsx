@@ -104,6 +104,8 @@ export function CruceWisboo() {
   async function sacarAcceso(f: FilaWisboo) {
     const j = await pedir("sacar", { accion: "sacar-acceso", usuarioId: f.usuarioId });
     if (!j) return;
+    const aMano = (j.aMano ?? []) as string[];
+    if (aMano.length && !Number(j.fallaron)) { toast(`Se sacó lo que se puede desde acá. ${aMano.join(" y ")} hay que sacarlo desde el panel de Wisboo (es un acceso viejo).`, "info"); return; }
     toast(Number(j.fallaron) > 0 ? `No se pudo sacar todo: ${String(j.error ?? "probá de nuevo")}.` : `${f.nombre} ya no tiene acceso en Wisboo.`, Number(j.fallaron) > 0 ? "err" : "ok");
   }
 
@@ -185,10 +187,10 @@ export function CruceWisboo() {
           <span className="rep-chico"><b className="t-num">{num(c.sinWisboo.length)}</b>Activos sin Wisboo</span>
         </div>
       </section>
-      {/* Curso por curso, para comparar con el panel de Wisboo: ahí algunas personas figuran dos veces y el número da más (30/11: 541 y eran 489). */}
+      {/* Curso por curso: los mismos números que el panel de Wisboo (Lili, 30/11: 541 en Hackear IT). Si no coinciden, la lectura está mal. */}
       {c.diagnostico && c.diagnostico.productos.some((p) => p.leidos) && (
         <p className="t-sm t-subtle" style={{ margin: 0 }}>
-          Por curso: {c.diagnostico.productos.filter((p) => p.leidos).sort((a, b) => b.leidos - a.leidos).map((p) => `${p.nombre.replace(/^Mentor[ií]a \((.+)\)$/, "$1")} ${num(p.leidos)}${p.total !== null && p.total > p.leidos ? ` (Wisboo muestra ${num(p.total)}: repite ${num(p.total - p.leidos)})` : ""}`).join(" · ")}.
+          Por curso, como en Wisboo: {c.diagnostico.productos.filter((p) => p.leidos).sort((a, b) => b.leidos - a.leidos).map((p) => `${p.nombre.replace(/^Mentor[ií]a \((.+)\)$/, "$1")} ${num(p.leidos)}`).join(" · ")}. Una persona puede tener más de uno.
         </p>
       )}
       {c.incompleta && <div className="aviso-tipo" role="status"><span>{c.incompleta}: los números pueden estar incompletos. Tocá «Actualizar» más tarde.</span></div>}

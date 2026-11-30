@@ -21,16 +21,19 @@ import type { SituacionAlumno } from "./situacion-alumno";
 
 export interface UsuarioWisboo { id: string; nombre: string; email: string; telefono: string; pais: string; creadoEn: string }
 export interface AccesoWisboo { id: string; usuarioId: string; productoId: string; producto: string; creadoEn: string; vence: string | null; estado: string; progreso: number | null }
-/* Cómo salió la lectura, en números: lo que Wisboo dice que hay contra lo que se leyó de verdad (sin repetidos).
-   - repetidos: filas con el MISMO acceso que otra. El 30/11 Wisboo listaba 1.354 accesos y 132 eran el mismo dos veces: por eso su panel decía
-     541 en Hackear IT y eran 489 personas. `personas` es la comprobación: los accesos pedidos persona por persona, que no dependen de las
-     páginas. Si ahí no aparece ninguno nuevo, lo que falta para el total son repetidos y no gente sin leer.
-   - sinUsuario: accesos que Wisboo cuenta y vienen sin la persona (una cuenta borrada): no son de nadie. */
+/* Cómo salió la lectura, en números: lo que Wisboo dice que hay contra lo que se leyó de verdad.
+   - repetidos: filas con el MISMO acceso que otra.
+   - sinId: accesos que Wisboo lista sin su número (30/11: 132 de 1.354, todos de Hackear IT y Bonos, los dos cursos viejos). Son accesos de
+     verdad: se cuentan por persona y curso. Descartarlos era lo que hacía que la app leyera 489 donde el panel decía 541.
+   - sinUsuario: accesos que vienen sin la persona (una cuenta borrada): no son de nadie.
+   - personas: los accesos pedidos persona por persona, que no dependen de las páginas; `nuevos`, los que no habían aparecido. */
 export interface DiagnosticoWisboo {
   cuentas: { total: number | null; leidas: number };
-  accesos: { total: number | null; filas: number; leidos: number; repetidos: number; sinUsuario: number; repetidosDe: string[] };
+  accesos: { total: number | null; filas: number; leidos: number; repetidos: number; sinId: number; sinUsuario: number };
   personas: { pedidas: number; filtra: boolean; nuevos: number } | null;
-  productos: { id: string; nombre: string; total: number | null; filas: number; leidos: number; sinUsuario: number; sinAcceso: number }[];
+  productos: { id: string; nombre: string; total: number | null; filas: number; leidos: number; sinId: number; sinUsuario: number; sinAcceso: number }[];
+  /* Tres filas sin número tal como vinieron, para saber qué son. */
+  muestra?: unknown[];
 }
 export interface LecturaWisboo { usuarios: UsuarioWisboo[]; accesos: AccesoWisboo[]; /* Lo que no se pudo leer entero. */ incompleta?: string; diagnostico?: DiagnosticoWisboo }
 
@@ -52,8 +55,8 @@ export const FOLLOW_UP_WISBOO = "Revisar acceso Wisboo";
 export interface FilaWisboo {
   usuarioId: string; nombre: string; email: string; pais: string;
   telefono: string; telefonoDe: "Wisboo" | "La app" | "Formulario" | "";
-  /* Los cursos con acceso vigente, y desde cuándo (el más viejo). */
-  productos: string[]; desde: string; progreso: number | null;
+  /* Los cursos con acceso vigente, y desde cuándo (el más viejo). `aMano`: los que hay que sacar desde Wisboo (vienen sin número). */
+  productos: string[]; aMano: string[]; desde: string; progreso: number | null;
   grupo: GrupoWisboo;
   alumno?: { id: string; nombre: string; email: string; situacion: SituacionAlumno; followUp: string };
   /* Por qué se lo ató: «mail», «usuario de Wisboo», «teléfono», «mismo nombre». */
@@ -185,6 +188,7 @@ export function cruzarConWisboo(d: DatosDelCruce): ResultadoCruce {
       usuarioId: u.id, nombre: u.nombre.trim() || u.email, email: u.email, pais: u.pais,
       telefono, telefonoDe: !telefono ? "" : u.telefono ? "Wisboo" : telefono === deFormulario && !p?.telefono && !deLaFicha ? "Formulario" : "La app",
       productos: [...new Set(suyos.map((x) => x.producto).filter(Boolean))].sort((a, b) => a.localeCompare(b, "es")),
+      aMano: [...new Set(suyos.filter(esSinNumero).map((x) => x.producto).filter(Boolean))],
       desde: suyos.map((x) => x.creadoEn).filter(Boolean).sort()[0] ?? u.creadoEn,
       progreso: suyos.reduce<number | null>((m, x) => (x.progreso === null ? m : Math.max(m ?? 0, x.progreso)), null),
       grupo, por,
@@ -222,9 +226,13 @@ export function programaDeCursos(productos: readonly string[]): string {
 
 export const idAlumnoDeWisboo = (usuarioId: string): string => `alu_wis_${usuarioId.replace(/^USR-/i, "").replace(/[^\w]/g, "").slice(-20)}`;
 
-/** Los accesos vigentes de una cuenta, como los guarda la ficha: con lo que hace falta para poder sacarlos. */
+/** Un acceso que Wisboo lista sin su número: existe, pero por la API no se puede sacar (hace falta el número). */
+export const esSinNumero = (a: Pick<AccesoWisboo, "id">): boolean => a.id.startsWith("sin-id:");
+
+/** Los accesos vigentes de una cuenta, como los guarda la ficha: con lo que hace falta para poder sacarlos. Los que vienen sin número no van:
+ *  quedarían como «quitados» sin haberse sacado. */
 export function accesosParaLaFicha(alumnoId: string, usuarioId: string, accesos: readonly AccesoWisboo[], o: { quien: string; cuando: string; ahoraMs: number }) {
-  return accesos.filter((x) => x.usuarioId === usuarioId && accesoVigente(x, o.ahoraMs)).map((x) => ({
+  return accesos.filter((x) => x.usuarioId === usuarioId && accesoVigente(x, o.ahoraMs) && !esSinNumero(x)).map((x) => ({
     id: `acc_${alumnoId}_wisboo_${x.productoId}`.replace(/[^\w-]/g, "_").slice(0, 180), alumnoId, contratoId: null, programa: "", plataforma: "wisboo", recurso: x.productoId, recursoNombre: x.producto,
     estado: "dado", externo: { usuarioId, accesoId: x.id, yaLoTenia: true }, error: null, dadoEn: x.creadoEn || o.cuando, quitadoEn: null, origen: "manual", quien: o.quien,
     creadoEn: o.cuando, actualizadoEn: o.cuando, venceEn: null,

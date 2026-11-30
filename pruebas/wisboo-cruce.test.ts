@@ -220,16 +220,31 @@ test("si Wisboo repite filas y además ignora los filtros, no se da por entera: 
   });
 });
 
-test("si Wisboo lista el mismo acceso dos veces (su panel decía 541 y eran 489), se cuenta una y no se dice que faltó leer", async () => {
+test("un acceso sin número es un acceso (30/11: 132 de Hackear IT y Bonos se descartaban, 489 en vez de 541): se lee, se cruza y se dice que se saca a mano", async () => {
+  const { leerWisboo } = await import("@/lib/wisboo-cruce-servidor");
+  const accesos = accesosDe(60).map((a, i) => (i % 5 === 0 ? { ...a, id: undefined as never } : a));
+  await conWisboo({ accesos, filtra: true, desordena: false }, async () => {
+    const l = await leerWisboo();
+    assert.equal(l.accesos.length, 60);
+    assert.equal(l.diagnostico!.accesos.sinId, 12);
+    assert.equal(l.incompleta, undefined);
+    assert.deepEqual(l.diagnostico!.productos.filter((p) => p.total).map((p) => [p.total, p.leidos]), [[40, 40], [20, 20]], "los mismos números que el panel");
+    const r = cruce(l.usuarios, {}, l.accesos.map((x) => ({ ...x, vence: null })));
+    const f = r.filas.find((x) => x.aMano.length)!;
+    assert.ok(f, "quien sólo tiene uno sin número también aparece");
+    const ficha = altaDesdeWisboo(f, l.accesos, { quien: "x", cuando: "2026-11-30T20:00:00.000Z", etapaServicioId: null, paisNombre: "", ahoraMs: AHORA });
+    assert.ok(ficha.accesos.every((x) => x.externo.accesoId && !String(x.externo.accesoId).startsWith("sin-id")), "no se guarda como sacable uno que no se puede sacar");
+  });
+});
+
+test("una fila repetida no es otro acceso: se cuenta una vez y, comprobado persona por persona, no se dice que faltó leer", async () => {
   const { leerWisboo } = await import("@/lib/wisboo-cruce-servidor");
   const unicos = accesosDe(30);
   await conWisboo({ accesos: [...unicos, ...unicos.slice(0, 7)], filtra: true, desordena: false }, async () => {
     const l = await leerWisboo();
     assert.equal(l.accesos.length, 30);
-    assert.equal(l.incompleta, undefined, "persona por persona no apareció ninguno nuevo: son repetidos, no gente sin leer");
-    assert.deepEqual([l.diagnostico!.accesos.total, l.diagnostico!.accesos.filas, l.diagnostico!.accesos.leidos, l.diagnostico!.accesos.repetidos], [37, 37, 30, 7]);
-    assert.equal(l.diagnostico!.accesos.repetidosDe.length, 7);
-    assert.deepEqual([l.diagnostico!.personas?.filtra, l.diagnostico!.personas?.nuevos, l.diagnostico!.personas?.pedidas], [true, 0, 40]);
+    assert.equal(l.incompleta, undefined);
+    assert.deepEqual([l.diagnostico!.accesos.filas, l.diagnostico!.accesos.repetidos, l.diagnostico!.personas?.nuevos], [37, 7, 0]);
   });
   /* Sin poder comprobarlo persona por persona, se avisa. */
   await conWisboo({ accesos: [...unicos, ...unicos.slice(0, 7)], filtra: false, desordena: false }, async () => {
