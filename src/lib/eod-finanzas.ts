@@ -170,6 +170,20 @@ export function diasDelEod(chequeos: Chequeos, ahora: number, cuantos = 7): DiaD
   return out;
 }
 
+/** El día en el que se abre la pantalla: el primero que quedó sin cerrar (el mismo que cuenta el menú) y, si no quedó ninguno, hoy. El día se suele
+ *  cerrar al siguiente: hasta el 30/11, todos los cierres se hicieron después del día que cierran, del más viejo al más nuevo. */
+export function diaParaAbrir(chequeos: Chequeos, ahora: number): string {
+  return diasDelEod(chequeos, ahora, 7).find((d) => d.estado === "sin-cerrar")?.dia ?? diaDeNegocio(new Date(ahora).toISOString());
+}
+
+/** El día que se está mirando. Mientras no se tocó nada es el que toca abrir; desde que se elige un día o se contesta algo queda ése, aunque pase la
+ *  medianoche o se cierre (el 29/11 se vio que a las 00:00 saltaba al día nuevo y se perdía lo que se estaba escribiendo). Nunca uno que no llegó. */
+export function diaQueSeMira(elegido: string | null, chequeos: Chequeos, ahora: number, soloMirar = false): string {
+  const hoy = diaDeNegocio(new Date(ahora).toISOString());
+  if (elegido) return elegido <= hoy ? elegido : hoy;
+  return soloMirar ? hoy : diaParaAbrir(chequeos, ahora);
+}
+
 /* ---------- El día en una pantalla ----------
    Aldana (27/11): «completar el reporte diario me toma mucho tiempo porque las pantallas tardan en pasar… ¿tipo que esté en una sola pantalla tipo
    checklist?». Todas las tareas del día en una lista: cada una se contesta con un toque y se guarda en el momento (la misma fila de siempre,

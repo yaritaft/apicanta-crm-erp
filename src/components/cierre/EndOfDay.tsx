@@ -8,8 +8,8 @@ import { useEstado } from "@/lib/store";
 import { diaDeNegocio } from "@/lib/dia-negocio";
 import { num } from "@/lib/format";
 import {
-  CIERRE_DEL_DIA, NOMBRE_CORTO, RESPUESTAS, claveEod, cierreDe, cuentaDelDia, diasDelEod, preguntasConTareas, problemaDeRespuesta,
-  registrosEod, respuestasDelDia, sigueFaltandoEnLaApp, tareasDelDia,
+  CIERRE_DEL_DIA, NOMBRE_CORTO, RESPUESTAS, claveEod, cierreDe, cuentaDelDia, diaQueSeMira, diasDelEod, preguntasConTareas,
+  problemaDeRespuesta, registrosEod, respuestasDelDia, sigueFaltandoEnLaApp, tareasDelDia,
   type DiaDelEod, type PreguntaDia, type Respuesta, type RespuestaDia,
 } from "@/lib/eod-finanzas";
 import type { Chequeos } from "@/lib/finanzas-pasos";
@@ -21,7 +21,9 @@ import type { Chequeos } from "@/lib/finanzas-pasos";
    las pantallas tardan en pasar… ¿tipo que esté en una sola pantalla tipo
    checklist?». Antes era un asistente de una pantalla por tarea, y cada
    «Continuar» recalculaba todo Finanzas cuatro veces. Ahora:
-   - arriba los últimos 7 días (cuál se cerró y cuál no): tocar uno lo abre acá;
+   - arriba los últimos 7 días (cuál se cerró y cuál no): tocar uno lo abre acá.
+     Al entrar se abre el primero que quedó sin cerrar, y desde que se toca algo
+     la pantalla queda en ese día aunque pase la medianoche;
    - todas las tareas del día en una lista, cada una con lo que ve la app y
      sus tres respuestas a un toque; cada toque se guarda en el momento
      (la misma fila de siempre, `eod|día|tarea`);
@@ -50,9 +52,9 @@ interface Props {
 export function EndOfDay({ ahora, esDueno, chequeos, marcar, soloMirar = false }: Props) {
   const e = useEstado();
   const hoy = diaDeNegocio(new Date(ahora).toISOString());
-  /* El día que se está mirando: hoy, salvo que se toque otro (pasada la medianoche, «hoy» se mueve solo). */
+  /* El día que se está mirando: el que toca abrir, hasta que se elige uno o se contesta algo (desde ahí no se mueve solo). */
   const [elegido, setElegido] = useState<string | null>(null);
-  const dia = elegido && elegido <= hoy ? elegido : hoy;
+  const dia = diaQueSeMira(elegido, chequeos, ahora, soloMirar);
   const dias = useMemo(() => diasDelEod(chequeos, ahora, 7), [chequeos, ahora]);
   /* Lo que ve la app (lo pesado) depende de lo cargado y del reloj, no de lo que se tilda. */
   const tareas = useMemo(() => tareasDelDia(e, dia, { ahora, esDueno }), [e, dia, ahora, esDueno]);
@@ -66,7 +68,7 @@ export function EndOfDay({ ahora, esDueno, chequeos, marcar, soloMirar = false }
           {dias.map((d) => (
             <li key={d.dia}>
               <button
-                type="button" className={`cm-dial cm-dial--${d.estado}`} aria-pressed={d.dia === dia} onClick={() => setElegido(d.dia === hoy ? null : d.dia)}
+                type="button" className={`cm-dial cm-dial--${d.estado}`} aria-pressed={d.dia === dia} onClick={() => setElegido(d.dia)}
                 aria-label={`${fechaLarga(d.dia)}: ${ESTADO_DEL_DIA[d.estado].toLowerCase()}`}
                 title={d.estado === "cerrado" ? resumenCorto(d) : d.estado === "sin-cerrar" && !soloMirar ? "Tocá para cerrarlo" : ESTADO_DEL_DIA[d.estado]}
               >
@@ -83,7 +85,10 @@ export function EndOfDay({ ahora, esDueno, chequeos, marcar, soloMirar = false }
       </section>
 
       {/* Un día por vez: lo que se estaba escribiendo de otro día no se mezcla. */}
-      <Checklist key={dia} dia={dia} hoy={hoy} preguntas={preguntas} chequeos={chequeos} marcar={marcar} soloMirar={soloMirar} />
+      <Checklist
+        key={dia} dia={dia} hoy={hoy} sinCerrar={dias.some((d) => d.dia === dia && d.estado === "sin-cerrar")} preguntas={preguntas}
+        chequeos={chequeos} marcar={marcar} soloMirar={soloMirar} onTocar={() => setElegido(dia)}
+      />
     </div>
   );
 }
@@ -106,11 +111,13 @@ const ICONO: Record<RespuestaDia, React.ReactNode> = {
 };
 
 interface PropsChecklist {
-  dia: string; hoy: string; preguntas: PreguntaDia[]; chequeos: Chequeos;
+  dia: string; hoy: string; sinCerrar: boolean; preguntas: PreguntaDia[]; chequeos: Chequeos;
   marcar: Props["marcar"]; soloMirar: boolean;
+  /* Se empezó a completar este día: la pantalla se queda en él. */
+  onTocar: () => void;
 }
 
-function Checklist({ dia, hoy, preguntas, chequeos, marcar, soloMirar }: PropsChecklist) {
+function Checklist({ dia, hoy, sinCerrar, preguntas, chequeos, marcar, soloMirar, onTocar }: PropsChecklist) {
   const toast = useToast();
   const guardado = useMemo(() => respuestasDelDia(chequeos, dia), [chequeos, dia]);
   /* Lo que todavía no se guardó: un «No llegué» sin el motivo, o una nota a medio escribir. Lo demás se guarda al toque. */
@@ -139,6 +146,7 @@ function Checklist({ dia, hoy, preguntas, chequeos, marcar, soloMirar }: PropsCh
     return true;
   };
   const elegir = (id: string, estado: RespuestaDia) => {
+    onTocar();
     const r = { ...resp(id), estado };
     if (estado === "no-llegue" && !r.nota?.trim()) {
       setBorradores((b) => ({ ...b, [id]: r }));
@@ -148,7 +156,7 @@ function Checklist({ dia, hoy, preguntas, chequeos, marcar, soloMirar }: PropsCh
     }
     guardar(id, r);
   };
-  const escribir = (id: string, nota: string) => setBorradores((b) => ({ ...b, [id]: { ...resp(id), nota } }));
+  const escribir = (id: string, nota: string) => { onTocar(); setBorradores((b) => ({ ...b, [id]: { ...resp(id), nota } })); };
   const alSalir = (id: string) => { if (borradores[id]) guardar(id, resp(id)); };
 
   const listo = cuenta.faltan.length === 0 && cuenta.total > 0;
@@ -162,6 +170,7 @@ function Checklist({ dia, hoy, preguntas, chequeos, marcar, soloMirar }: PropsCh
 
   const cerrar = () => {
     if (!listo || soloMirar) return;
+    onTocar();
     for (const p of preguntas) guardar(p.id, resp(p.id));
     marcar(claveEod(dia, CIERRE_DEL_DIA), notaDia.trim() || undefined, "cerrado");
     toast(`${dia === hoy ? "Día cerrado" : `Cerraste el ${fechaCorta(dia)}`}: ${num(cuenta.hechas)} ${cuenta.hechas === 1 ? "hecha" : "hechas"}${cuenta.noLlegue ? `, ${num(cuenta.noLlegue)} para mañana` : ""}.`);
@@ -193,7 +202,8 @@ function Checklist({ dia, hoy, preguntas, chequeos, marcar, soloMirar }: PropsCh
               {cierre
                 ? <>Lo cerró <b>{cierre.por ?? "alguien"}</b> a las {HORA.format(new Date(cierre.en))}{diaDeNegocio(cierre.en) !== dia ? ` del ${fechaCorta(diaDeNegocio(cierre.en))}` : ""}.</>
                 : soloMirar ? "Tu cuenta sólo puede mirar Finanzas: el cierre lo hace quien la edita."
-                  : "Tocá cómo te fue con cada tarea: se guarda al instante."}
+                  : sinCerrar ? "Todavía sin cerrar. Tocá cómo te fue con cada tarea: se guarda al instante."
+                    : "Tocá cómo te fue con cada tarea: se guarda al instante."}
             </p>
           </div>
           <div className="eodl-avance" aria-label={`${cuenta.contestadas} de ${cuenta.total} contestadas`}>
@@ -225,7 +235,7 @@ function Checklist({ dia, hoy, preguntas, chequeos, marcar, soloMirar }: PropsCh
         <div className="eodl-notadia">
           <label className="t-label" htmlFor={`nota-dia-${dia}`}>¿Algo más del día? <span className="eodl-opcional">opcional</span></label>
           <Textarea
-            id={`nota-dia-${dia}`} rows={2} value={notaDia} readOnly={soloMirar} onChange={(ev) => setNotaDia(ev.target.value)}
+            id={`nota-dia-${dia}`} rows={2} value={notaDia} readOnly={soloMirar} onChange={(ev) => { onTocar(); setNotaDia(ev.target.value); }}
             placeholder="Lo que quieras que lea el resto del equipo"
           />
         </div>

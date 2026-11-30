@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  CIERRE_DEL_DIA, claveEod, cuentaDelDia, preguntasConTareas, preguntasDelDia, problemaDeRespuesta, respuestasDelDia, sigueFaltandoEnLaApp,
-  tareasDelDia, type PreguntaDia, type Respuesta,
+  CIERRE_DEL_DIA, claveEod, cuentaDelDia, diaParaAbrir, diaQueSeMira, diasDelEod, esLaboral, preguntasConTareas, preguntasDelDia,
+  problemaDeRespuesta, respuestasDelDia, sigueFaltandoEnLaApp, tareasDelDia, type PreguntaDia, type Respuesta,
 } from "@/lib/eod-finanzas";
 import { llamadasEnDevolucionSinCargar, ventasDelPedido, type PedidoDeVentas } from "@/lib/devoluciones";
 import type { Chequeos } from "@/lib/finanzas-pasos";
@@ -184,4 +184,72 @@ test("las llamadas en «Devolución» sin cargar se calculan rápido con el tama
   /* Antes eran ~500 ms en esta máquina; el tope es holgado para que no falle con la máquina ocupada. */
   assert.ok(porVez < 60, `tardó ${porVez.toFixed(1)} ms de CPU por vez`);
   assert.equal(llamadasEnDevolucionSinCargar(e).length, 30);
+});
+
+/* ---------- En qué día abre y qué pasa a la medianoche (30/11) ---------- */
+
+/* Argentina es UTC−3 todo el año. */
+const arg = (dia: string, hora: string) => Date.parse(`${dia}T${hora}:00.000-03:00`);
+
+test("abre en el primer día laborable sin cerrar, y cerrando de a uno llega a hoy", () => {
+  let c: Chequeos = { ...resp("2026-11-25", "d-banco", "hecho"), ...cierre("2026-11-25"), ...resp("2026-11-26", "d-banco", "hecho") };
+  const ahora = arg("2026-11-30", "13:45");                                    // lunes
+  assert.equal(diaParaAbrir(c, ahora), "2026-11-26", "a medias cuenta como sin cerrar");
+  c = { ...c, ...cierre("2026-11-26") };
+  assert.equal(diaParaAbrir(c, ahora), "2026-11-27");
+  c = { ...c, ...cierre("2026-11-27") };
+  assert.equal(diaParaAbrir(c, ahora), "2026-11-30", "el fin de semana no se reclama: queda hoy");
+  c = { ...c, ...cierre("2026-11-30") };
+  assert.equal(diaParaAbrir(c, ahora), "2026-11-30", "con todo cerrado, hoy");
+});
+
+test("sin nada cargado todavía abre en hoy, y sólo mira los 7 días que se ven arriba", () => {
+  assert.equal(diaParaAbrir({}, arg("2026-11-30", "10:00")), "2026-11-30");
+  /* Empezó a usarse el 02/11 y nunca más se cerró: no reclama desde el 02/11, sino desde el primero que se ve. */
+  assert.equal(diaParaAbrir(cierre("2026-11-02"), arg("2026-11-30", "10:00")), "2026-11-24");
+});
+
+test("el día en el que abre es el mismo que cuenta el menú, en cualquier combinación de cierres", () => {
+  let semilla = 7;
+  const azar = () => (semilla = (semilla * 1103515245 + 12345) % 2147483648) / 2147483648;
+  for (let vuelta = 0; vuelta < 300; vuelta++) {
+    const ahora = arg("2026-11-01", "00:00") + Math.floor(azar() * 29 * 24 * 60) * 60000;
+    const c: Chequeos = {};
+    for (let d = 1; d <= 29; d++) {
+      const dia = `2026-11-${String(d).padStart(2, "0")}`;
+      if (azar() < 0.4) Object.assign(c, resp(dia, "d-slack", "hecho"));
+      if (azar() < 0.5) Object.assign(c, cierre(dia));
+    }
+    const dias = diasDelEod(c, ahora, 7);
+    const pendientes = dias.filter((d) => d.estado === "sin-cerrar").map((d) => d.dia);
+    const abre = diaParaAbrir(c, ahora);
+    assert.equal(abre, pendientes[0] ?? dias[6].dia, `vuelta ${vuelta}`);
+    if (pendientes.length) assert.ok(esLaboral(abre) && abre < dias[6].dia, `vuelta ${vuelta}`);
+  }
+});
+
+test("si ya se tocó algo, la medianoche no mueve el día: ni hoy, ni uno anterior, ni el fin de semana", () => {
+  for (const [dia, hora, despuesDia] of [["2026-11-30", "23:59", "2026-12-01"], ["2026-11-27", "23:59", "2026-11-28"], ["2026-11-28", "23:59", "2026-11-29"]]) {
+    assert.equal(diaQueSeMira(dia, {}, arg(dia, hora)), dia);
+    assert.equal(diaQueSeMira(dia, {}, arg(despuesDia, "00:00")), dia, `pasó la medianoche del ${dia}`);
+    assert.equal(diaQueSeMira(dia, {}, arg(despuesDia, "09:00")), dia, `y sigue ahí a la mañana`);
+  }
+  /* Completando un día anterior, tampoco: ni al cerrarlo salta al siguiente pendiente. */
+  const c = { ...cierre("2026-11-25"), ...cierre("2026-11-26") };
+  assert.equal(diaQueSeMira("2026-11-26", c, arg("2026-12-01", "00:01")), "2026-11-26");
+});
+
+test("sin tocar nada, al pasar la medianoche queda en el día laborable que faltaba cerrar", () => {
+  const c = { ...cierre("2026-11-27") };
+  assert.equal(diaQueSeMira(null, c, arg("2026-11-30", "23:59")), "2026-11-30");
+  assert.equal(diaQueSeMira(null, c, arg("2026-12-01", "00:00")), "2026-11-30");
+});
+
+test("quien sólo mira Finanzas sigue viendo hoy, y nunca se abre un día que no llegó", () => {
+  const c = { ...cierre("2026-11-25") };
+  const ahora = arg("2026-11-30", "10:00");
+  assert.equal(diaQueSeMira(null, c, ahora), "2026-11-26");
+  assert.equal(diaQueSeMira(null, c, ahora, true), "2026-11-30");
+  assert.equal(diaQueSeMira("2026-11-25", c, ahora, true), "2026-11-25", "pero puede abrir cualquiera de los de arriba");
+  assert.equal(diaQueSeMira("2026-12-02", c, ahora), "2026-11-30", "el reloj de la compu se corrigió para atrás");
 });
