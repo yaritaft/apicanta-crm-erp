@@ -30,14 +30,15 @@ import { ordenAURL, ordenDeURL, paginaDeURL, useBusquedaURL, useParamsURL } from
 import { ETAPAS_DEL_ALUMNO, panelDeServicio } from "@/lib/panel-servicio";
 import { familiasParaFiltrar, opcionesDePrograma } from "@/lib/clientes-cs";
 import { FiltroPrograma } from "@/components/alumnos/FiltroPrograma";
+import { CruceWisboo } from "@/components/alumnos/CruceWisboo";
 import { formatoDia, hoyDelNegocio } from "@/lib/seguimiento";
 import { rachasAHoy } from "@/lib/reportes";
 import { diaDeNegocio } from "@/lib/dia-negocio";
 import { num } from "@/lib/format";
 import type { Alumno } from "@/lib/types";
 
-type Vista = "lista" | "pipeline" | "clientes" | "hoy" | "testimonios" | "resells" | "cvs" | "zoom";
-const VISTAS: Vista[] = ["lista", "pipeline", "clientes", "hoy", "testimonios", "resells", "cvs", "zoom"];
+type Vista = "lista" | "pipeline" | "clientes" | "hoy" | "testimonios" | "resells" | "cvs" | "zoom" | "wisboo";
+const VISTAS: Vista[] = ["lista", "pipeline", "clientes", "hoy", "testimonios", "resells", "cvs", "zoom", "wisboo"];
 
 /* Lo que se está mirando vive en la URL (lib/useParamsURL): el menú lateral
    entra directo al pipeline (/alumnos?seccion=pipeline), y el link se puede
@@ -250,6 +251,8 @@ export default function Alumnos() {
           { valor: "cvs", texto: "CVs" },
           /* Las clases de Zoom: cuánta gente entra y qué alumnos vienen (Juan Cruz, 23/10). */
           { valor: "zoom", texto: "Sesiones Zoom" },
+          /* Quién tiene acceso en Wisboo y cómo está en la app (Liliana, 30/11). */
+          { valor: "wisboo", texto: "Wisboo" },
         ]}
       />
 
@@ -281,6 +284,7 @@ export default function Alumnos() {
       {vista === "resells" && <ResellsCs />}
       {vista === "cvs" && <RevisionCvCs />}
       {vista === "zoom" && <SesionesZoomGeneral />}
+      {vista === "wisboo" && <CruceWisboo />}
 
       {vista === "pipeline" && enURL.tablero !== "mano" && (
         <TableroFollowUp

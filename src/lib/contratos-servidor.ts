@@ -205,7 +205,9 @@ export async function avisarDelContrato(
       ...(que === "error"
         ? {
           titulo: `El contrato de ${nombre} NO salió`,
-          cuerpo: `${nombre} no recibió nada. Abrí su ficha y tocá «Volver a intentar». ${motivo ? `Motivo: ${motivo.slice(0, 220)}` : ""}`.trim(),
+          cuerpo: motivo && PASAJERO.test(motivo)
+            ? `${nombre} todavía no recibió nada: PandaDoc tardó en armarlo. La app lo vuelve a mandar sola; si querés, abrí su ficha y tocá «Volver a intentar».`
+            : `${nombre} no recibió nada. Abrí su ficha y tocá «Volver a intentar». ${motivo ? `Motivo: ${motivo.slice(0, 220)}` : ""}`.trim(),
         }
         : { titulo: `${nombre} firmó el contrato`, cuerpo: "Ya figura firmado en su ficha." }),
     }));
@@ -257,6 +259,7 @@ async function refrescarEnlace(db: SupabaseClient, id: string, modo: ModoContrat
     en PandaDoc, así un reintento no gasta otro documento del plan (el 24/10 se gastaron cuatro probando «Mandar uno nuevo»). */
 export async function mandarBorrador(db: SupabaseClient, c: Contrato, quien: string, config?: ConfigContratos): Promise<void> {
   if (!c.documentoId) throw new Error("Este contrato no llegó a PandaDoc: mandá uno nuevo.");
+  let yaSalio = false;
   try {
     if (c.estado === "error") {
       /* Un intento que se cortó puede no estar más en PandaDoc (26/10, Jacob Mendoza: «no encuentra el documento»). */
@@ -264,9 +267,11 @@ export async function mandarBorrador(db: SupabaseClient, c: Contrato, quien: str
         if (e instanceof ErrorPandadoc && e.status === 404) throw new ErrorPandadoc(404, "Ese intento ya no está en PandaDoc: tocá «Mandar uno nuevo».", e.detalle);
         throw e;
       });
-      if (estado !== "document.draft") throw new ErrorPandadoc(409, `Ese intento quedó en «${estado || "sin estado"}» en PandaDoc: mandá uno nuevo.`);
+      /* El pedido había entrado y lo que falló fue la respuesta: ya le llegó, no se manda dos veces. */
+      yaSalio = estado === "document.sent" || estado === "document.viewed";
+      if (!yaSalio && estado !== "document.draft") throw new ErrorPandadoc(409, `Ese intento quedó en «${estado || "sin estado"}» en PandaDoc: mandá uno nuevo.`);
     }
-    await mandarDocumento(c.modo, c.documentoId, mensajeDelContrato(config, c.datos, nombrePrograma(c)));
+    if (!yaSalio) await mandarDocumento(c.modo, c.documentoId, mensajeDelContrato(config, c.datos, nombrePrograma(c)));
   } catch (e) {
     if (c.estado === "error") {
       await guardar(db, c.id, { error: mensajeDe(e) });
@@ -279,7 +284,53 @@ export async function mandarBorrador(db: SupabaseClient, c: Contrato, quien: str
   }
   await guardar(db, c.id, { estado: "enviado", enviadoEn: ahora(), sincronizadoEn: ahora(), error: null });
   await evento(db, c.id, "enviado", quien, "app", { a: c.destinatario.email });
+  /* Ya salió: el «NO salió» de la campanita no tiene que seguir pidiendo que lo mande. */
+  if (c.estado === "error") {
+    try { await db.from("avisos").update({ leidoEn: ahora() }).like("id", `av_contrato_error_${c.id}_%`).is("leidoEn", null); }
+    catch (err) { console.error("[contratos] no se pudo apagar el aviso", c.id, mensajeDe(err)); }
+  }
   await refrescarEnlace(db, c.id, c.modo, c.documentoId, c.destinatario.email ?? "");
+}
+
+/* Los textos de los errores que se van solos (lib/pandadoc-servidor.ts): PandaDoc tardó, no contestó o pidió esperar. */
+const PASAJERO = /todavía está armando|no contestó a tiempo|No se pudo hablar con PandaDoc|pidió esperar|tardó demasiado|no deja hacer eso con el documento en este estado/;
+const HORAS_DE_REINTENTO = 48;
+const TOPE_DE_REINTENTOS = 6;
+
+/** ¿A este contrato que no salió hay que volver a mandarlo solo? Sólo si falló por algo pasajero, hace poco, sin que nadie haya mandado otro
+ *  después (dos contratos para la misma venta) y con la venta en pie. */
+export function seReintentaSolo(
+  c: Pick<Contrato, "estado" | "modo" | "documentoId" | "error" | "creadoEn">,
+  d: { errores: number; hayOtroDespues: boolean; ventaDeBaja: boolean }, ahoraMs: number = Date.now(),
+): boolean {
+  return c.estado === "error" && c.modo === "produccion" && Boolean(c.documentoId) && PASAJERO.test(c.error ?? "")
+    && ahoraMs - Date.parse(c.creadoEn) <= HORAS_DE_REINTENTO * 3_600_000
+    && d.errores < TOPE_DE_REINTENTOS && !d.hayOtroDespues && !d.ventaDeBaja;
+}
+
+/** La red de seguridad del cron: los contratos que no salieron por algo pasajero de PandaDoc se vuelven a mandar con el MISMO documento. */
+export async function reintentarContratosQueNoSalieron(db: SupabaseClient): Promise<{ probados: number; salieron: number }> {
+  const desde = new Date(Date.now() - HORAS_DE_REINTENTO * 3_600_000).toISOString();
+  const r = await db.from("contratos").select("*").eq("estado", "error").not("documentoId", "is", null).gte("creadoEn", desde).limit(20);
+  if (r.error) throw new Error(r.error.message);
+  const lista = ((r.data ?? []) as Contrato[]).filter((c) => seReintentaSolo(c, { errores: 0, hayOtroDespues: false, ventaDeBaja: false }));
+  if (!lista.length) return { probados: 0, salieron: 0 };
+  const { config } = await programasGuardados(db);
+  let probados = 0, salieron = 0;
+  for (const c of lista) {
+    const errores = await db.from("contrato_eventos").select("id", { count: "exact", head: true }).eq("contratoId", c.id).eq("evento", "error");
+    const otros = c.ventaId
+      ? await db.from("contratos").select("id").eq("ventaId", c.ventaId).neq("id", c.id).gt("creadoEn", c.creadoEn).not("estado", "in", "(error,anulado,rechazado)").limit(1)
+      : null;
+    const venta = c.ventaId ? await db.from("ventas").select("estado").eq("id", c.ventaId).maybeSingle() : null;
+    /* Si algo de esto no se pudo leer, no se manda: la próxima pasada prueba de nuevo. */
+    if (errores.error || otros?.error || venta?.error) continue;
+    const deBaja = Boolean(c.ventaId) && (!venta?.data || ["cancelada", "reembolsada"].includes(String((venta.data as { estado?: string }).estado)));
+    if (!seReintentaSolo(c, { errores: errores.count ?? 0, hayOtroDespues: Boolean(otros?.data?.length), ventaDeBaja: deBaja })) continue;
+    probados++;
+    try { await mandarBorrador(db, c, "Apicanta", config); salieron++; } catch (e) { console.error("[contratos] el reintento no salió", c.id, mensajeDe(e)); }
+  }
+  return { probados, salieron };
 }
 
 export async function reenviar(db: SupabaseClient, c: Contrato, quien: string): Promise<void> {

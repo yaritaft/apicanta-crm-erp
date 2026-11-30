@@ -198,18 +198,22 @@ export interface ContactosDeIngreso {
 }
 
 /** Qué contactos del ingreso faltan. Un contacto cargado en la ficha vale, y también cualquier «Último contacto» posterior al día
- *  que correspondía (Lili marcaba el último contacto y la lista seguía diciendo que faltaba el primero: 13/11). */
+ *  que correspondía (Lili marcaba el último contacto y la lista seguía diciendo que faltaba el primero: 13/11).
+ *  `completoReserva`: el día que pagó lo que le faltaba a su reserva (lib/reservas.ts → diaQueCompletoLaReserva). Ese día entra de verdad y
+ *  lleva la bienvenida al programa: la que se le dio al reservar no vale (Lili, 30/11: Fabiola Tapara reservó en diciembre de 2025, completó
+ *  el 30/11/26 y no aparecía en ningún lado). */
 export function contactosDeIngreso(
-  x: { inicio: string; inicioReal?: string; contactoInicial: string | null; contactoSemana: string | null; ultimoContacto: string | null },
+  x: { inicio: string; inicioReal?: string; contactoInicial: string | null; contactoSemana: string | null; ultimoContacto: string | null; completoReserva?: string | null },
   hoy: string,
 ): ContactosDeIngreso {
-  const ingreso = x.inicio.slice(0, 10);
+  const completo = (x.completoReserva ?? "").slice(0, 10);
+  const ingreso = completo || x.inicio.slice(0, 10);
   const arranque = (x.inicioReal || x.inicio).slice(0, 10);
   const uc = (x.ultimoContacto ?? "").slice(0, 10);
   if (!ingreso) return { inicial: false, semanal: false, desdeElIngreso: 0, desdeElInicio: 0 };
   const desdeElIngreso = diasEntre(ingreso, hoy);
   const desdeElInicio = diasEntre(arranque, hoy);
-  const inicialHecho = Boolean(x.contactoInicial) || (uc !== "" && uc >= ingreso);
+  const inicialHecho = (completo ? (x.contactoInicial ?? "").slice(0, 10) >= completo : Boolean(x.contactoInicial)) || (uc !== "" && uc >= ingreso);
   const semanalHecho = Boolean(x.contactoSemana) || (uc !== "" && diasEntre(arranque, uc) >= DIA_CONTACTO_SEMANAL);
   return {
     inicial: !inicialHecho && desdeElIngreso >= 0 && desdeElIngreso <= DIAS_DEL_INGRESO,

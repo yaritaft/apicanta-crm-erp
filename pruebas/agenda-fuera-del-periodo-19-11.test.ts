@@ -57,7 +57,7 @@ test("la Agenda muestra el aviso sólo si hay algo afuera y lo cuenta con los fi
   /* Sólo se calcula si hay una búsqueda o un filtro que recorte... */
   assert.match(page, /const hayCorte = t !== "" \|\| FACETAS\.some\(\(k\) => f\[k\]\.length > 0\)/);
   /* ...con la misma búsqueda y los mismos filtros que la lista. */
-  assert.match(page, /fueraDelPeriodo\(e\.sesiones, enPeriodo,[^\n]*normal\(`\$\{s\.invitado\} \$\{s\.email \?\? ""\}`\)\.includes\(t\)\) && pasa\(s\)\)/);
+  assert.match(page, /fueraDelPeriodo\(e\.sesiones, enPeriodo,[^\n]*coincide\.has\(s\.id\)\) && pasa\(s\)\)/);
   assert.match(page, /\{fuera > 0 && \(/);
   assert.match(page, /rangoDePreset\("max", limites\.min, true, undefined, limites\.max\)/);
   assert.match(page, /onClick=\{verTodas\}>Ver todas</);

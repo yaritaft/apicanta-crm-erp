@@ -437,7 +437,7 @@ const personaDe = (s: Sesion) => s.contactoId || s.leadId || claveEmail(s.email)
 
 /* Una agenda cancelada porque se reprogramó no es una fila: la reemplaza
    la agenda nueva, que sigue la historia. */
-function reprogramada(s: Sesion, reemplazadas: Set<string>): boolean {
+export function reprogramada(s: Pick<Sesion, "id" | "estado" | "motivoCancelacion">, reemplazadas: ReadonlySet<string> | ReadonlyMap<string, unknown>): boolean {
   return s.estado === "cancelada" && (s.motivoCancelacion === "Reprogramada" || reemplazadas.has(s.id));
 }
 

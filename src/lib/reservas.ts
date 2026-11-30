@@ -1,3 +1,4 @@
+import { diaDeNegocio } from "./dia-negocio";
 import type { Alumno, Cuota, EstadoApp, ID, Pago, Producto, Venta } from "./types";
 import { mismaPersona, quienDeLaVenta, type QuienCompra } from "./ventas-repetidas";
 
@@ -44,8 +45,34 @@ export function precioDeLista(e: { ventas?: readonly Pick<Venta, "id" | "product
 
 const sinTildes = (x: string) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
 
+/** El día que se completó la reserva desde la app (acciones.completarReserva lo deja en la venta), o null. Los arreglos hechos por SQL no
+ *  cuentan: esos ya se hablaron. */
+export function diaQueCompletoLaReserva(venta?: Pick<Venta, "extra"> | null): string | null {
+  const r = venta?.extra?.reservaCompletada as { en?: unknown; por?: unknown } | undefined;
+  if (!r || typeof r.en !== "string" || !String(r.por ?? "").includes("@")) return null;
+  return diaDeNegocio(r.en) || null;
+}
+
 /** Lili le puso «Reserva» en el Follow Up: la reserva se pagó por fuera de la app (o todavía no está cargada). */
 export const followUpDeReserva = (followUp: string | null | undefined) => sinTildes(followUp ?? "").startsWith("reserva");
+
+/** El Follow Up que deja de decir «Reserva» con el primer pago del programa (Lili, 30/11: Fabiola Tapara tenía todo pago y seguía «Alumno ·
+ *  Reserva»). La base lo hace al guardar el pago (supabase/reserva-completada-avisa-30-11.sql: la misma regla) y le avisa a Servicio; esto es
+ *  para verlo al instante. Devuelve el alumno cuyo Follow Up cambia, o null. `antes`: los cobros que ya había. */
+export const FOLLOW_UP_AL_COMPLETAR = "Onboarding";
+export function saleDeReserva(
+  e: Pick<EstadoApp, "alumnos" | "cuotas"> & Partial<Pick<EstadoApp, "seguimientos">>,
+  cuota: Pick<Cuota, "id" | "ventaId" | "esReserva">, antes: readonly Pick<Pago, "cuotaId" | "monto">[],
+): ID | null {
+  if (cuota.esReserva) return null;
+  const deVenta = new Map(e.cuotas.filter((c) => c.ventaId === cuota.ventaId).map((c) => [c.id, Boolean(c.esReserva)] as const));
+  const pagoReserva = antes.some((p) => deVenta.get(p.cuotaId) === true && p.monto > 0.009);
+  const pagoPrograma = antes.some((p) => deVenta.get(p.cuotaId) === false && p.monto > 0.009);
+  if (!pagoReserva || pagoPrograma) return null;
+  const alumno = e.alumnos.find((a) => a.ventaId === cuota.ventaId);
+  const seg = alumno ? e.seguimientos?.find((s) => s.alumnoId === alumno.id) : undefined;
+  return alumno && seg && followUpDeReserva(seg.followUp) ? alumno.id : null;
+}
 
 /** Quién es hoy sólo una reserva (Lili, 22/10: «para que no me aparezca que falta el contacto a la semana»): lo único que
  *  pagó de su venta es la reserva, o su Follow Up dice «Reserva». Todavía no arrancó: no entra al seguimiento, no se le

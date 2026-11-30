@@ -1,0 +1,161 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import {
+  accesoVigente, altaDesdeWisboo, cruzarConWisboo, csvDeWisboo, FOLLOW_UP_WISBOO, idAlumnoDeWisboo, programaDeCursos,
+  type AccesoWisboo, type AlumnoDelCruce, type DatosDelCruce, type UsuarioWisboo,
+} from "@/lib/wisboo-cruce";
+import { situacionDelAlumno } from "@/lib/situacion-alumno";
+import { seguimientoVacio, configSeguimiento } from "@/lib/seguimiento";
+import { dondeEs } from "@/lib/avisos";
+
+/* Liliana, 30/11: «434 activos en la app y 540 en Wisboo: 106 no están registrados». */
+
+const AHORA = Date.parse("2026-11-30T20:00:00Z");
+const u = (id: string, nombre: string, email: string, telefono = ""): UsuarioWisboo => ({ id, nombre, email, telefono, pais: "AR", creadoEn: "2025-03-01T00:00:00Z" });
+const acc = (usuarioId: string, x: Partial<AccesoWisboo> = {}): AccesoWisboo => ({
+  id: `PA-${usuarioId}-${x.productoId ?? "it"}`, usuarioId, productoId: "it", producto: "Mentoría (Hackear IT)", creadoEn: "2025-03-01T00:00:00Z", vence: null, estado: "active", progreso: 20, ...x,
+});
+const al = (id: string, nombre: string, email: string, x: Partial<AlumnoDelCruce> = {}): AlumnoDelCruce => ({
+  id, nombre, email, leadId: null, inicio: "2026-01-01", plan: "Hackear IT", situacion: "activo", followUp: "Avanzando", telefono: "", otrosMails: [], ...x,
+});
+const datos = (x: Partial<DatosDelCruce>): DatosDelCruce => ({
+  lectura: { usuarios: [], accesos: [] }, alumnos: [], personas: [], usuarioDe: new Map(), compraron: new Set(), noSonAlumnos: new Set(), ahoraMs: AHORA, ...x,
+});
+const cruce = (usuarios: UsuarioWisboo[], x: Partial<DatosDelCruce> = {}, accesos = usuarios.map((y) => acc(y.id))) => cruzarConWisboo(datos({ lectura: { usuarios, accesos }, ...x }));
+const grupo = (r: ReturnType<typeof cruce>, id: string) => r.filas.find((f) => f.usuarioId === id)?.grupo;
+
+test("ata por el mail, los otros mails, el mail del contacto, el usuario de Wisboo y el teléfono; y dice por qué", () => {
+  const r = cruce(
+    [u("1", "Ana Uno", "ANA@x.com "), u("2", "Beto Dos", "beto.viejo@x.com"), u("3", "Caro Tres", "caro@contacto.com"), u("4", "Dani Cuatro", "otro@x.com"), u("5", "Eva Cinco", "eva@x.com", "+54 9 11 5555-4444"), u("6", "Fede Seis", "fede@x.com")],
+    {
+      alumnos: [al("a1", "Ana", "ana@x.com"), al("a2", "Beto", "beto@x.com", { otrosMails: ["beto.viejo@x.com"] }), al("a3", "Caro", "caro@x.com", { leadId: "l3" }), al("a4", "Daniel C", "dani@x.com"), al("a5", "Eva", "eva.otra@x.com", { telefono: "11 55554444" })],
+      personas: [{ id: "l3", nombre: "Caro", email: "caro@contacto.com", telefono: "" }], usuarioDe: new Map([["4", "a4"]]),
+    });
+  assert.deepEqual(["1", "2", "3", "4", "5"].map((x) => grupo(r, x)), ["ok", "ok", "ok", "ok", "ok"]);
+  assert.deepEqual(["1", "4", "5"].map((x) => r.filas.find((f) => f.usuarioId === x)!.por), ["mail", "usuario de Wisboo", "teléfono"]);
+  assert.equal(grupo(r, "6"), "no-esta");
+  assert.equal(r.porGrupo["no-esta"], 1);
+  assert.equal(r.porGrupo.ok, 5);
+});
+
+test("el mismo nombre con otro mail queda a confirmar, no se da por hecho; dos que se llaman igual no atan a nadie; y un nombre solo tampoco", () => {
+  const r = cruce([u("1", "Juan Pérez", "jp@x.com"), u("2", "María López", "ml@x.com"), u("3", "Pedro", "p@x.com")], {
+    alumnos: [al("a1", "juan perez", "juan@x.com"), al("a2", "Maria Lopez", "m1@x.com"), al("a3", "María López", "m2@x.com"), al("a4", "Pedro", "pp@x.com")],
+  });
+  assert.equal(grupo(r, "1"), "parecido");
+  assert.equal(grupo(r, "2"), "no-esta");
+  assert.equal(grupo(r, "3"), "no-esta");
+});
+
+test("sólo cuentan los accesos vigentes: vencidos o revocados, afuera", () => {
+  assert.equal(accesoVigente({ vence: null, estado: "active" }, AHORA), true);
+  assert.equal(accesoVigente({ vence: null, estado: "" }, AHORA), true);
+  assert.equal(accesoVigente({ vence: "2026-11-01T00:00:00Z", estado: "active" }, AHORA), false);
+  assert.equal(accesoVigente({ vence: "2027-11-01T00:00:00Z", estado: "active" }, AHORA), true);
+  assert.equal(accesoVigente({ vence: null, estado: "expired" }, AHORA), false);
+  const r = cruce([u("1", "Ana Uno", "a@x.com"), u("2", "Sin Nada", "s@x.com")], {}, [acc("1", { vence: "2026-01-01T00:00:00Z" })]);
+  assert.equal(r.conAcceso, 0);
+  assert.equal(r.cuentas, 2);
+});
+
+test("baja o egresado que sigue entrando va aparte; la reserva y la cuenta del equipo, también", () => {
+  const r = cruce([u("1", "B", "b@x.com"), u("2", "G", "g@x.com"), u("3", "R", "r@x.com"), u("4", "Equipo", "e@apicanta.com")], {
+    alumnos: [al("a1", "B", "b@x.com", { situacion: "baja" }), al("a2", "G", "g@x.com", { situacion: "graduado" }), al("a3", "R", "r@x.com", { situacion: "reserva" })],
+    noSonAlumnos: new Set(["4"]),
+  });
+  assert.deepEqual(["1", "2", "3", "4"].map((x) => grupo(r, x)), ["afuera", "afuera", "reserva", "no-es-alumno"]);
+});
+
+test("con dos fichas de la misma persona vale la que cursa hoy", () => {
+  const r = cruce([u("1", "Ana Uno", "ana@x.com")], { alumnos: [al("vieja", "Ana Uno", "ana@x.com", { situacion: "baja" }), al("nueva", "Ana Uno", "ana@x.com")], usuarioDe: new Map([["1", "vieja"]]) });
+  assert.equal(grupo(r, "1"), "ok");
+  assert.equal(r.filas[0].alumno?.id, "nueva");
+});
+
+test("un activo sin curso en Wisboo aparece del otro lado; el teléfono dice de dónde sale", () => {
+  const r = cruce([u("1", "Ana Uno", "ana@x.com"), u("2", "Nadie Más", "nadie@x.com"), u("3", "Con Lead", "lead@x.com")], {
+    alumnos: [al("a1", "Ana Uno", "ana@x.com"), al("a2", "Sin Curso", "sin@x.com"), al("a3", "De Baja", "baja@x.com", { situacion: "baja" })],
+    personas: [{ id: "l1", nombre: "Con Lead", email: "lead@x.com", telefono: "+54 11 1111-2222" }], compraron: new Set(["l1"]),
+    telefonoDeFormulario: new Map([["nadie@x.com", "+57 300 1234567"]]),
+  });
+  assert.deepEqual(r.sinWisboo.map((x) => x.id), ["a2"]);
+  const nadie = r.filas.find((f) => f.usuarioId === "2")!, lead = r.filas.find((f) => f.usuarioId === "3")!;
+  assert.deepEqual([nadie.telefono, nadie.telefonoDe], ["+57 300 1234567", "Formulario"]);
+  assert.deepEqual([lead.telefonoDe, lead.personaId, lead.compro, lead.grupo], ["La app", "l1", true, "no-esta"]);
+  const csv = csvDeWisboo(r.filas.filter((f) => f.grupo === "no-esta"));
+  assert.equal(csv[0].length, csv[1].length);
+  assert.ok(csv.some((x) => x.includes("Compró, sin ficha de alumno")) && csv.some((x) => x.includes("No está")));
+});
+
+test("al sumarlo entra como egresado (no infla los activos), con su Follow Up, sus cursos y lo que hace falta para sacarle el acceso", () => {
+  const f = cruce([u("USR-06ad8c6761f87000bf178af815382e93", "Ana Uno", "Ana@X.com", "+54 11 1111-2222")]).filas[0];
+  const accesos = [acc(f.usuarioId), acc(f.usuarioId, { productoId: "bonos", producto: "Bonos" }), acc(f.usuarioId, { productoId: "viejo", vence: "2025-01-01T00:00:00Z" }), acc("otro")];
+  const x = altaDesdeWisboo(f, accesos, { quien: "lili@x.com", cuando: "2026-11-30T20:00:00.000Z", etapaServicioId: "ets_nueva", paisNombre: "Argentina", ahoraMs: AHORA });
+  assert.equal(x.alumno.estado, "graduado");
+  assert.equal(x.alumno.email, "ana@x.com");
+  assert.equal(x.alumno.inicio, "2025-03-01T00:00:00Z");
+  assert.equal(x.seguimiento.followUp, FOLLOW_UP_WISBOO);
+  assert.equal(situacionDelAlumno({ estado: x.alumno.estado, followUp: x.seguimiento.followUp }), "graduado", "no cuenta como activo ni como baja");
+  assert.equal(situacionDelAlumno({ estado: x.alumno.estado, followUp: "Outboarding" }), "baja", "cuando Lili lo cierra, es baja y la pasada le saca el acceso");
+  assert.deepEqual(x.accesos.map((y) => y.recurso), ["it", "bonos"], "sólo los vigentes y suyos");
+  assert.ok(x.accesos.every((y) => y.externo.accesoId && y.externo.usuarioId === f.usuarioId && y.estado === "dado"));
+  assert.equal(new Set(x.accesos.map((y) => y.id)).size, 2);
+  assert.equal(idAlumnoDeWisboo(f.usuarioId), x.alumno.id, "el id sale de su cuenta: sumarlo dos veces no lo duplica");
+  /* Sumado, el cruce ya no lo pide: lo reconoce por su usuario. */
+  const otra = cruce([u(f.usuarioId, "Ana Uno", "cambio@x.com")], { alumnos: [al(x.alumno.id, "Ana Uno", "ana@x.com", { situacion: "graduado" })], usuarioDe: new Map([[f.usuarioId, x.alumno.id]]) });
+  assert.equal(otra.porGrupo["no-esta"], 0);
+  /* La ficha usa columnas que existen. */
+  const vacia = Object.keys(seguimientoVacio("a", configSeguimiento(undefined)));
+  for (const k of Object.keys(x.seguimiento)) assert.ok(vacia.includes(k) || k === "id" || k === "alumnoId", `${k} es una columna de la ficha`);
+});
+
+test("programaDeCursos: el más completo manda; «Bonos» solo no dice de cuál", () => {
+  assert.equal(programaDeCursos(["Bonos", "Mentoría (Hackear IT)", "Mentoría (Hackear AI)"]), "Hackear AI");
+  assert.equal(programaDeCursos(["Mentoría (Principals Mastermind)", "Mentoría (Hackear AI)"]), "Principals");
+  assert.equal(programaDeCursos(["Mentoría (Hackear Biz)"]), "Hackear Biz");
+  assert.equal(programaDeCursos(["Bonos"]), "");
+});
+
+test("leerWisboo recorre todas las páginas aunque Wisboo devuelva menos de las pedidas, y avisa si faltó algo", async () => {
+  const { leerWisboo } = await import("@/lib/wisboo-cruce-servidor");
+  const antes = { f: globalThis.fetch, k: process.env.WISBOO_API_KEY, s: process.env.WISBOO_STORE_ID };
+  process.env.WISBOO_API_KEY = "x"; process.env.WISBOO_STORE_ID = "t";
+  try {
+    const usuarios = Array.from({ length: 123 }, (_, i) => ({ id: `U${i}`, name: "N", last_name: String(i), email: `u${i}@x.com` }));
+    const accesos = Array.from({ length: 70 }, (_, i) => ({ id: `A${i}`, status: "active", created_at: "2025-01-01", user: { id: `U${i}`, email: `u${i}@x.com` }, product: { id: "p", name: "Mentoría" } }));
+    accesos.push({ id: "AX", status: "active", created_at: "2025-01-01", user: { id: "UX", email: "fuera@lista.com" }, product: { id: "p", name: "Mentoría" } });
+    let total = usuarios.length;
+    globalThis.fetch = (async (url: unknown) => {
+      const x = new URL(String(url));
+      const n = Number(x.searchParams.get("page"));
+      const [lista, t] = x.pathname.endsWith("/users") ? [usuarios, total] as const : [accesos, accesos.length] as const;
+      return new Response(JSON.stringify({ data: lista.slice((n - 1) * 50, n * 50), metadata: { total_record_count: t } }), { status: 200 });
+    }) as typeof fetch;
+    const l = await leerWisboo();
+    assert.equal(l.usuarios.length, 124, "los 123 y la cuenta que sólo vino en los accesos");
+    assert.equal(l.accesos.length, 71);
+    assert.equal(l.incompleta, undefined);
+    total = 130;
+    assert.match((await leerWisboo()).incompleta ?? "", /7 cuentas/);
+    globalThis.fetch = (async () => new Response("{}", { status: 401 })) as unknown as typeof fetch;
+    await assert.rejects(leerWisboo(), /no acepta la clave/);
+  } finally {
+    globalThis.fetch = antes.f;
+    for (const [k, v] of [["WISBOO_API_KEY", antes.k], ["WISBOO_STORE_ID", antes.s]] as const) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+  }
+});
+
+test("la ruta pide ver Alumnos para leer y editar para escribir; en Wisboo sólo se lee; y el aviso lleva a la solapa", () => {
+  const ruta = readFileSync("src/app/api/wisboo/cruce/route.ts", "utf8");
+  assert.match(ruta, /GET[\s\S]*exigirArea\(peticion, \["alumnos"\], 1, \{ cerrado: true \}\)/);
+  assert.match(ruta, /POST[\s\S]*exigirArea\(peticion, \["alumnos"\], 2, \{ cerrado: true \}\)/);
+  const servidor = readFileSync("src/lib/wisboo-cruce-servidor.ts", "utf8");
+  assert.doesNotMatch(servidor, /method:\s*"(POST|PUT|PATCH|DELETE)"/, "no le escribe nada a Wisboo");
+  const sql = readFileSync("supabase/wisboo-cruce.sql", "utf8");
+  assert.match(sql, /enable row level security/);
+  assert.match(sql, /revoke all on public\.wisboo_cruce, public\.wisboo_decisiones from public, anon, authenticated/);
+  assert.equal(dondeEs({ persona: null, tipo: "wisboo" }), "Alumnos · Wisboo");
+  assert.match(readFileSync("src/components/avisos/Campanita.tsx", "utf8"), /a\.tipo === "wisboo"/);
+  assert.ok(JSON.parse(readFileSync("vercel.json", "utf8")).crons.some((c: { path: string }) => c.path === "/api/cron/wisboo"));
+});

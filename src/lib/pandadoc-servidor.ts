@@ -30,7 +30,7 @@ export function clavePandadoc(modo?: ModoContrato): { clave: string; modo: ModoC
 }
 
 /** Por qué dijo que no: la clave, el tope de documentos del plan, un permiso, u otra cosa. */
-export type MotivoPandadoc = "clave" | "limite" | "permiso" | "otro";
+export type MotivoPandadoc = "clave" | "limite" | "permiso" | "espera" | "otro";
 
 /** Un error de PandaDoc, con un texto propio (el de PandaDoc va aparte, para el registro). */
 export class ErrorPandadoc extends Error {
@@ -44,6 +44,14 @@ export const esLimiteDelPlan = (status: number, detalle: string): boolean =>
 
 export const MENSAJE_LIMITE = "PandaDoc llegó al límite de contratos que su plan deja mandar desde la app. Ya se les avisó a los dueños para ampliarlo. "
   + "Mientras tanto, mandalo desde PandaDoc con la plantilla (la app lo toma solo) o tocá «Volver a intentar» más tarde.";
+
+/** PandaDoc todavía está armando el documento: contesta 409 «The document isn't ready for a status transition yet… please consider
+    implementing a retry». No es un problema del contrato: hay que volver a pedirlo en unos segundos (30/11, Fabiola Tapara: el contrato no
+    salió, el aviso decía «no deja hacer eso con el documento en este estado» y salió recién cuando Aldana tocó «Volver a intentar»). */
+export const esTodaviaNoListo = (status: number, detalle: string): boolean =>
+  status === 409 && /isn.?t ready|not ready|status transition|implementing a retry/i.test(detalle);
+
+export const MENSAJE_ESPERA = "PandaDoc todavía está armando el contrato. La app lo vuelve a mandar sola; si querés, tocá «Volver a intentar».";
 
 async function pd(modo: ModoContrato, ruta: string, init: RequestInit = {}): Promise<Response> {
   const c = clavePandadoc(modo);
@@ -69,8 +77,10 @@ async function json<T = Record<string, unknown>>(r: Response, que: string): Prom
     const detalle = typeof cuerpo?.detail === "string" ? cuerpo.detail : JSON.stringify(cuerpo?.detail ?? cuerpo ?? "").slice(0, 300);
     /* Lo que dice PandaDoc decide el texto: un 403 no siempre es la clave (el tope del plan también es 403). */
     const limite = esLimiteDelPlan(r.status, detalle);
-    const motivo: MotivoPandadoc = limite ? "limite" : r.status === 401 ? "clave" : r.status === 403 ? "permiso" : "otro";
+    const espera = esTodaviaNoListo(r.status, detalle);
+    const motivo: MotivoPandadoc = limite ? "limite" : espera ? "espera" : r.status === 401 ? "clave" : r.status === 403 ? "permiso" : "otro";
     const texto = limite ? MENSAJE_LIMITE
+      : espera ? MENSAJE_ESPERA
       : r.status === 401 ? "PandaDoc no acepta la clave."
       : r.status === 403 ? `PandaDoc no le da permiso a la cuenta de la clave para ${que}.`
       : r.status === 404 ? "PandaDoc no encuentra el documento."
@@ -116,10 +126,28 @@ export async function detalleDocumento(modo: ModoContrato, id: string): Promise<
   return json(await pd(modo, `/documents/${encodeURIComponent(id)}/details`), "pedir el detalle");
 }
 
-export async function mandarDocumento(modo: ModoContrato, id: string, mail: { subject: string; message: string }): Promise<void> {
-  await json(await pd(modo, `/documents/${encodeURIComponent(id)}/send`, {
-    method: "POST", body: JSON.stringify({ ...mail, silent: false }),
-  }), "mandar el contrato");
+/* Cuánto se espera antes de cada intento de mandarlo, en milisegundos: unos 30 segundos en total (la ruta tiene 120). */
+export const ESPERAS_AL_MANDAR = [1500, 2500, 4000, 6000, 8000, 9000] as const;
+
+/** Lo manda a firmar. Si PandaDoc todavía lo está armando, lo vuelve a pedir solo. Antes de cada reintento se fija si ya salió (que un pedido
+    que sí entró no lo mande dos veces). `dormir` se cambia en las pruebas. */
+export async function mandarDocumento(
+  modo: ModoContrato, id: string, mail: { subject: string; message: string },
+  dormir: (ms: number) => Promise<unknown> = (ms) => new Promise((listo) => setTimeout(listo, ms)),
+): Promise<void> {
+  for (let intento = 0; ; intento++) {
+    try {
+      await json(await pd(modo, `/documents/${encodeURIComponent(id)}/send`, {
+        method: "POST", body: JSON.stringify({ ...mail, silent: false }),
+      }), "mandar el contrato");
+      return;
+    } catch (e) {
+      if (!(e instanceof ErrorPandadoc) || e.motivo !== "espera" || intento >= ESPERAS_AL_MANDAR.length) throw e;
+      await dormir(ESPERAS_AL_MANDAR[intento]);
+      const estado = await estadoDocumento(modo, id).catch(() => "");
+      if (estado === "document.sent" || estado === "document.viewed") return;
+    }
+  }
 }
 
 /** El link para firmar (una sesión de firma del destinatario). Sólo con el documento enviado. */

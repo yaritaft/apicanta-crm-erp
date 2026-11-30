@@ -41,6 +41,15 @@ const fmtCorta = (s: string) => {
   const d = deIso(s);
   return `${d.getDate()} ${MESES[d.getMonth()]}`;
 };
+const fmtConAnio = (s: string) => `${fmtCorta(s)} ${s.slice(0, 4)}`;
+
+/* «20 dic – 8 dic» no dice de qué año es cada uno (Mariano y Aldana, 30/11: «tenés filtrada la fecha en enero» mirando «Máximo»). Si el
+   período sale de este año, se lee con el año. */
+const fmtRango = (desde: string, hasta: string) => {
+  const este = String(hoyEn(TZ_NEGOCIO).getFullYear());
+  if (desde.slice(0, 4) !== hasta.slice(0, 4)) return `${fmtConAnio(desde)} – ${fmtConAnio(hasta)}`;
+  return `${fmtCorta(desde)} – ${desde.slice(0, 4) === este ? fmtCorta(hasta) : fmtConAnio(hasta)}`;
+};
 
 /* "Hoy" como fecha calendario en la tz del negocio. */
 function hoyEn(tz?: string | null): Date {
@@ -157,10 +166,10 @@ export function rangoMax(minDate: string | null, maxDate?: string | null): Rango
 /* Un solo día se lee con el nombre del día («vie 16 oct»): con «16 oct» hay que contar en el calendario qué día era
    (Mariano, 19/10). Un rango queda con los números, que si no la barra se ensancha. */
 const DIAS_CORTOS = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
-const conDiaDeSemana = (s: string) => `${DIAS_CORTOS[deIso(s).getDay()]} ${fmtCorta(s)}`;
+const conDiaDeSemana = (s: string) => `${DIAS_CORTOS[deIso(s).getDay()]} ${s.slice(0, 4) === String(hoyEn(TZ_NEGOCIO).getFullYear()) ? fmtCorta(s) : fmtConAnio(s)}`;
 
 export function rangoStr(r: RangoFechas): string {
-  return r.desde === r.hasta ? conDiaDeSemana(r.desde) : `${fmtCorta(r.desde)} – ${fmtCorta(r.hasta)}`;
+  return r.desde === r.hasta ? conDiaDeSemana(r.desde) : fmtRango(r.desde, r.hasta);
 }
 
 /* Para el sub de los StatCard: "últimos 30 días", o el rango si es a mano. */
@@ -362,7 +371,7 @@ export function DateRangePicker({
               </div>
               <div className="dp-resumen">
                 {completo
-                  ? `${fmtCorta(dDesde!)} – ${fmtCorta(dHasta!)} · ${nDias} día${nDias > 1 ? "s" : ""}`
+                  ? `${fmtRango(dDesde!, dHasta!)} · ${nDias} día${nDias > 1 ? "s" : ""}`
                   : dDesde ? `${conDiaDeSemana(dDesde)} — elegí la fecha de fin, o Actualizar para ver sólo ese día` : "Elegí la fecha de inicio"}
               </div>
             </div>

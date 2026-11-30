@@ -120,6 +120,7 @@ export const PANTALLAS_SIN_MENU: { href: string; texto: string; ayuda: string }[
   { href: "/alumnos?seccion=testimonios", texto: "Testimonios", ayuda: "Quién grabó, con quién y en qué quedó cada video" },
   { href: "/alumnos?seccion=resells", texto: "Resells", ayuda: "Cada llamada de renovación y en qué quedó" },
   { href: "/alumnos?seccion=cvs", texto: "Revisión de CVs", ayuda: "En qué etapa está el CV de cada alumno" },
+  { href: "/alumnos?seccion=wisboo", texto: "Wisboo y la app", ayuda: "Quién tiene acceso en Wisboo y cómo está en la app" },
   { href: "/alumnos?seccion=zoom", texto: "Sesiones de Zoom", ayuda: "Las clases por Zoom y quién estuvo" },
   { href: "/conciliacion", texto: "Conciliación de cobros", ayuda: "La plata que entró a una pasarela y hay que asignar a su cuota para que cuente como cobrada" },
 ];
@@ -132,6 +133,13 @@ function alAlcance(menu: GrupoNav[], a: MiAcceso | null): GrupoNav[] {
     .filter((g) => g.items.length > 0);
 }
 
+/* El closer con «Leads de todos» no tiene sólo lo suyo: el CRM y la Agenda le muestran a toda la empresa, y el menú lo dice (Mariano, 30/11:
+   «¿cómo hago para buscar un lead en el CRM macro de la empresa?»; la pantalla decía «Todas tus llamadas»). */
+const DE_TODA_LA_EMPRESA: Record<string, string> = {
+  "/crm": "Las llamadas de toda la empresa: buscá a cualquier lead, aunque lo haya atendido otro",
+  "/agenda": "Las llamadas de toda la empresa, por día: entran solas desde Calendly",
+};
+
 /* El menú de quien está usando la app: lo que su tipo de cuenta ve; el
    closer, el mínimo. Un tipo de «sólo lo suyo» que no tiene CRM ni Ventas
    (Customer Success, Marketing…, porque el interruptor se puede marcar en
@@ -140,7 +148,9 @@ function alAlcance(menu: GrupoNav[], a: MiAcceso | null): GrupoNav[] {
 export function navPara(a: MiAcceso | null): GrupoNav[] {
   /* El menú del closer es para quien tiene el CRM o Ventas: que Customer Success vea «Mi panel» (por Alumnos) no lo hace closer. */
   const delCloser = esCuentaDeCloser(a) && (nivelEn(a, "crm") >= 1 || nivelEn(a, "ventas") >= 1) ? alAlcance(NAV_CLOSER, a) : [];
-  return delCloser.length > 0 ? delCloser : alAlcance(NAV, a);
+  if (delCloser.length === 0) return alAlcance(NAV, a);
+  if (!a?.veTodosLosLeads) return delCloser;
+  return delCloser.map((g) => ({ ...g, items: g.items.map((i) => (DE_TODA_LA_EMPRESA[i.href] ? { ...i, ayuda: DE_TODA_LA_EMPRESA[i.href] } : i)) }));
 }
 
 /* A dónde va el inicio: el Dashboard, o la primera pantalla que ve (el

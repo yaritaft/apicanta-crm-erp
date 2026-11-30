@@ -2,6 +2,7 @@
 
 import { useAltoTabla } from "@/lib/useAltoTabla";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { ArrowDown, ArrowRightLeft, ArrowUp, ClipboardCheck, Download, ExternalLink, FileSpreadsheet, Pencil, Search, Star, X } from "lucide-react";
 import { Button, Card, Chip, Empty, Input, Tabs } from "@/components/ui/ui";
@@ -17,6 +18,7 @@ import { AsistenteVenta } from "@/components/ventas/AsistenteVenta";
 import { PastillaEstado, useCambiarEstado } from "@/components/estados/EstadoLlamada";
 import { acciones, useEstado, type CambiosLlamada } from "@/lib/store";
 import { personasQueCoinciden } from "@/lib/buscar-persona";
+import { inicioDeLaHistoria } from "@/lib/inicio-historia";
 import { useAcceso } from "@/lib/acceso";
 import { laBaseLeRecortaLlamadas, nivelEn, paseDeLlamadas, puedeEditar, puedeLeer } from "@/lib/permisos";
 import { useUsuarioActual } from "@/lib/usuario";
@@ -39,7 +41,7 @@ import { bajarExcel, excelCobros, filasExcelCobros } from "@/lib/excelCobros";
 import { paginaDeURL, useBusquedaURL, useEscribirURL, useParamsURL } from "@/lib/useParamsURL";
 import { useRangoURL } from "@/lib/useRango";
 import {
-  CAMPO_DE_OPCIONES, COLOR_SIN_RECONTACTAR, COLUMNA, COLUMNAS, COLUMNAS_DE_ANTES, COLUMNAS_DE_COBROS, COLUMNAS_SUMADAS, COLOR_COBROS, EDITOR, escrituraDe, filasTabla, filtroAURL, filtrosDeURL, llamadasQueSeVen,
+  CAMPO_DE_OPCIONES, COLOR_SIN_RECONTACTAR, COLUMNA, COLUMNAS, COLUMNAS_DE_ANTES, COLUMNAS_DE_COBROS, COLUMNAS_SUMADAS, COLOR_COBROS, EDITOR, escrituraDe, filasTabla, filtroAURL, filtrosDeURL, buscarLlamadas,
   hayFiltro, MAX_ORDENES, opcionesDeColumna, ORDEN_CHEQUEO, ORDEN_COMPROBANTE, ORDEN_CONCILIADO, ORDEN_POR_DEFECTO, ordenarFilas, pagosDeLlamadas, totalCobrado, ordenesAURL, ordenesDeURL, PAISES, pasaFiltros, POR_QUE_NO,
   campoDeColumna, clavesPropias, esColumnaPropia, followUpVisible, opcionesDeCampoPropio, registrarCamposPropios, SIN_RECONTACTAR, textoDeCampoPropio, textoDeFiltro, VACIAS, valorEditable, VISIBLES_POR_DEFECTO,
   type ClaveColumna, type FilaTabla, type FiltroColumna as Filtro, type OrdenColumna,
@@ -135,8 +137,10 @@ export function CrmTabla({ misLlamadas = false }: { misLlamadas?: boolean } = {}
   const limites = useMemo(() => {
     const dias = e.sesiones.map((s) => diaDeNegocio(s.inicia)).filter(Boolean).sort();
     const ultimo = dias[dias.length - 1];
-    return { min: dias[0] ?? null, max: ultimo && ultimo > hoy ? ultimo : hoy };
-  }, [e.sesiones, hoy]);
+    /* «Máximo» arranca donde arranca la historia (las ventas y los leads de 2025), no en la primera llamada cargada. */
+    return { min: inicioDeLaHistoria(e) ?? dias[0] ?? null, max: ultimo && ultimo > hoy ? ultimo : hoy };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [e.sesiones, e.ventas, e.leads, e.contactos, hoy]);
   const alto = useAltoTabla();
   const [rango, setRango] = useRangoURL(misLlamadas ? "hoy" : "mes", { futuro: true, limites });
 
@@ -147,17 +151,16 @@ export function CrmTabla({ misLlamadas = false }: { misLlamadas?: boolean } = {}
      las recorta). En el CRM ve todas, con «Mis llamadas» a un clic. */
   const soloSusLlamadas = misLlamadas && Boolean(acceso?.soloLoSuyo) && !laBaseLeRecortaLlamadas(acceso) ? yo.miembro?.nombre ?? null : null;
   /* Las llamadas de resell tienen su propio grupo (CrmConResells): acá sólo las de venta. */
+  const deTodos = useMemo(() => filasTabla(e, ahora).filter((f) => esLlamadaDeVenta(f.sesion)), [e, ahora]);
   const todas = useMemo(
-    () => filasTabla(e, ahora).filter((f) => esLlamadaDeVenta(f.sesion) && (!soloSusLlamadas || esDelCloser(f.sesion, soloSusLlamadas, e.equipo))),
-    [e, ahora, soloSusLlamadas],
+    () => (soloSusLlamadas ? deTodos.filter((f) => esDelCloser(f.sesion, soloSusLlamadas, e.equipo)) : deTodos),
+    [deTodos, soloSusLlamadas, e.equipo],
   );
   /* Buscar a alguien es mirar TODO el historial (Mariano, 26/10: el período quedaba recordado del día anterior y, para encontrar a
-     una persona, tenía que acordarse de qué día era su llamada): con algo escrito en el buscador, el período no recorta. */
+     una persona, tenía que acordarse de qué día era su llamada): con algo escrito en el buscador, el período no recorta.
+     Y aunque el nombre no esté escrito igual (30/11: «solomon» por Salomon). */
   const buscando = q.trim().length > 0;
-  const enPeriodo = useMemo(
-    () => llamadasQueSeVen(todas, rango, q),
-    [todas, rango, q],
-  );
+  const { filas: enPeriodo, parecidos } = useMemo(() => buscarLlamadas(todas, rango, q), [todas, rango, q]);
   const textoParams = params.toString();
   const filtros = useMemo(() => {
     const f = filtrosDeURL(new URLSearchParams(textoParams));
@@ -244,10 +247,30 @@ export function CrmTabla({ misLlamadas = false }: { misLlamadas?: boolean } = {}
   const conFiltro = (Object.keys(filtros) as ClaveColumna[]).filter((k) => hayFiltro(filtros[k]));
   const hayAlgo = conFiltro.length > 0 || soloSinCargar || Boolean(q);
   /* Una búsqueda sin llamadas no dice que la persona no exista: puede tener una venta o ser alumno. */
-  const hallados = useMemo(() => (filas.length === 0 && q ? personasQueCoinciden(e, q) : []), [filas.length, q, e]);
+  const hallados = useMemo(() => {
+    if (!buscando) return [];
+    /* Las que ya están en la tabla no se repiten; con filas que coinciden tal cual, tampoco se suman «parecidas». */
+    const aLaVista = new Set(enPeriodo.flatMap((f) => [f.sesion.contactoId, f.sesion.leadId, f.personaId].filter((x): x is string => Boolean(x))));
+    return personasQueCoinciden(e, q, 6, aLaVista).filter((h) => !h.parecida || enPeriodo.length === 0);
+  }, [buscando, enPeriodo, q, e]);
+  /* Coinciden con lo que se busca y no se ven: las tapan los filtros puestos («Mis llamadas», un estado), o son de otro closer. */
+  const tapadas = buscando ? enPeriodo.length - filas.length : 0;
+  const deOtros = useMemo(
+    () => (buscando && soloSusLlamadas ? buscarLlamadas(deTodos, rango, q).filas.filter((f) => !enPeriodo.some((x) => x.id === f.id)).length : 0),
+    [buscando, soloSusLlamadas, deTodos, rango, q, enPeriodo],
+  );
   const limpiar = () => escribir({
     ...Object.assign({}, ...(Object.keys(filtros) as ClaveColumna[]).map((k) => filtroAURL(k, null))),
     pendientes: null, q: null, pag: null, [PARAM_VISTA]: null,
+  });
+
+  /* No hay ninguna fila, pero la persona está: lo que se ve es eso y no un «ninguna llamada coincide» (Mariano no vio el botón: 30/11). */
+  const sinFilas = filas.length === 0 && buscando && (hallados.length > 0 || tapadas > 0 || deOtros > 0);
+
+  /* Lo mismo que se está buscando, sin ningún filtro: en toda la empresa. */
+  const verEnTodaLaEmpresa = () => escribir({
+    ...Object.assign({}, ...(Object.keys(filtros) as ClaveColumna[]).map((k) => filtroAURL(k, null))),
+    pendientes: null, pag: null, [PARAM_VISTA]: null,
   });
 
   /* Si quien mira atiende llamadas y ve las de todos, las suyas a un clic
@@ -423,16 +446,20 @@ export function CrmTabla({ misLlamadas = false }: { misLlamadas?: boolean } = {}
           <div className="crm-t__buscar">
             <Input icono={<Search size={16} />} value={q} onChange={(ev) => setQ(ev.target.value)} placeholder="Buscar por nombre, mail o teléfono" aria-label="Buscar" />
           </div>
-          {buscando && <span className="t-sm t-subtle" role="status" style={{ whiteSpace: "nowrap" }}>Buscando en todo el historial</span>}
           <DateRangePicker
             value={rango} minDate={limites.min} maxDate={limites.max} futuro
+            /* Buscando, el período no recorta: el botón lo dice (decía «Máximo · 1 ene – 8 dic» y parecía que sí). */
+            etiqueta={buscando ? "Todo el historial" : undefined}
             onApply={(r) => setRango(r, { pag: null })}
             footerNota="Por el día de la llamada · hora de Argentina"
           />
+          {/* De quién se mira: se lee de un vistazo si el buscador está en todo el equipo o sólo en lo propio (Mariano, 30/11). */}
           {miNombre && !misLlamadas && (
-            <Chip activo={soloMias} onClick={() => cambiarFiltro("closer", soloMias ? null : { modo: "solo", valores: [miNombre] })}>
-              Mis llamadas
-            </Chip>
+            <Tabs<"todas" | "mias">
+              valor={soloMias ? "mias" : "todas"}
+              onChange={(v) => cambiarFiltro("closer", v === "mias" ? { modo: "solo", valores: [miNombre] } : null)}
+              opciones={[{ valor: "todas", texto: "Toda la empresa" }, { valor: "mias", texto: "Mis llamadas" }]}
+            />
           )}
           <Chip activo={soloSinCargar} count={sinCargar} onClick={() => escribir({ pendientes: soloSinCargar ? null : "1", pag: null })}>
             Sin cargar
@@ -473,8 +500,9 @@ export function CrmTabla({ misLlamadas = false }: { misLlamadas?: boolean } = {}
 
         <div className="crm-t__filtros">
           <span className="t-sm t-subtle t-num crm-t__cuenta">
-            {num(filas.length)} {filas.length === 1 ? "llamada" : "llamadas"}
-            {filas.length !== enPeriodo.length ? ` de ${num(enPeriodo.length)}` : ""}{buscando ? " en todo el historial" : " en el período"}
+            {num(filas.length)} {filas.length === 1 ? "llamada" : "llamadas"}{buscando && (soloMias || misLlamadas) ? (filas.length === 1 ? " tuya" : " tuyas") : ""}
+            {filas.length !== enPeriodo.length ? ` de ${num(enPeriodo.length)}` : ""}
+            {!buscando ? " en el período" : miNombre && !soloMias && !misLlamadas ? " de toda la empresa, en todo el historial" : " en todo el historial"}
           </span>
           {soloSinCargar && (
             <span className="crm-t__pastilla">
@@ -503,9 +531,44 @@ export function CrmTabla({ misLlamadas = false }: { misLlamadas?: boolean } = {}
           {hayAlgo && <button type="button" className="link t-sm" onClick={limpiar}>Limpiar todo</button>}
         </div>
 
+        {buscando && (parecidos || tapadas > 0 || deOtros > 0 || hallados.length > 0) && (
+          <div className={`crm-t__hallados${sinFilas ? " crm-t__hallados--solo" : ""}`} role="status">
+            {parecidos && <p className="t-sm t-muted">Nadie se llama «{q.trim()}» tal cual. {enPeriodo.length === 1 ? "Es el más parecido:" : "Son los más parecidos:"}</p>}
+            {tapadas > 0 && (
+              <p className="t-sm t-muted">
+                {num(tapadas)} {tapadas === 1 ? "llamada más coincide" : "llamadas más coinciden"} con «{q.trim()}», pero {soloMias ? (tapadas === 1 ? "no es tuya" : "no son tuyas") : "los filtros no la muestran"}.{" "}
+                <button type="button" className="link" onClick={verEnTodaLaEmpresa}>{soloMias ? "Ver en toda la empresa" : "Sacar los filtros y verlas"}</button>
+              </p>
+            )}
+            {deOtros > 0 && (
+              <p className="t-sm t-muted">
+                {num(deOtros)} {deOtros === 1 ? "llamada de otro closer coincide" : "llamadas de otros closers coinciden"}.{" "}
+                <Link className="link" href={`/crm?q=${encodeURIComponent(q.trim())}`}>Buscar en toda la empresa</Link>
+              </p>
+            )}
+            {hallados.length > 0 && (
+              <>
+                <p className="t-sm t-muted">{filas.length > 0 ? "También en el sistema:" : hallados.some((h) => h.parecida) && !parecidos ? "No hay llamadas con ese nombre. Las personas más parecidas:" : "No aparece entre las llamadas, pero está en el sistema:"}</p>
+                <ul className="crm-t__personas">
+                  {hallados.map((h) => (
+                    <li key={h.id}>
+                      <button type="button" className="crm-t__hallado" onClick={() => abrirFicha(h.id, "ventas")}>
+                        <span className="t-strong truncate">{h.nombre}</span>
+                        <span className="t-sm t-subtle">{[h.email, h.detalle, h.closer ? `con ${h.closer}` : ""].filter(Boolean).join(" · ")}</span>
+                        <span className="crm-t__hallado-abrir">Abrir la ficha</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+            {sinFilas && <button type="button" className="link t-sm" onClick={limpiar}>Limpiar la búsqueda</button>}
+          </div>
+        )}
+
         {enInforme ? (
           <ResumenCrm filas={filas} onFiltrar={(clave, valor) => { escribir({ ...filtroAURL(clave, { modo: "solo", valores: [valor] }), seccion: null, pag: null }); }} />
-        ) : (
+        ) : sinFilas ? null : (
           <DataTable
             filas={filas}
             columnas={columnas} alto={alto}
@@ -515,15 +578,8 @@ export function CrmTabla({ misLlamadas = false }: { misLlamadas?: boolean } = {}
               <Empty
                 icono={<Search size={22} />}
                 titulo={hayAlgo ? "Ninguna llamada coincide" : "No hay llamadas en este período"}
-                texto={hayAlgo ? (hallados.length ? "No tiene llamadas con estos filtros, pero está en el sistema:" : "Probá sacando algún filtro.") : "Elegí otro período en la barra."}
-                accion={hayAlgo ? (
-                  <div className="stack-2" style={{ alignItems: "center" }}>
-                    {hallados.map((h) => (
-                      <Button key={h.id} variante="primary" sm onClick={() => abrirFicha(h.id, "ventas")}>Abrir la ficha de {h.nombre} · {h.detalle}</Button>
-                    ))}
-                    <Button variante="secondary" onClick={limpiar}>Limpiar filtros</Button>
-                  </div>
-                ) : undefined}
+                texto={hayAlgo ? (buscando ? "No hay nadie con ese nombre, mail o teléfono en toda la empresa." : "Probá sacando algún filtro.") : "Elegí otro período en la barra."}
+                accion={hayAlgo ? <Button variante="secondary" onClick={limpiar}>Limpiar filtros</Button> : undefined}
               />
             }
           />

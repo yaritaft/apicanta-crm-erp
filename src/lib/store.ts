@@ -56,7 +56,7 @@ import { atarPropuesta, conciliarReembolsos, quienDelReembolso, type ReembolsoCr
 import { porcentajeDelSetterMarcado, setterDeAgendas } from "./setter-agendas";
 import { paseDeLaVenta, responsableTrasPase } from "./pasar-llamadas";
 import { rearmarPlan } from "./cambio-de-plan";
-import { planParaCompletar, problemaDeCompletar } from "./reservas";
+import { planParaCompletar, problemaDeCompletar, FOLLOW_UP_AL_COMPLETAR, saleDeReserva } from "./reservas";
 import { estadoPorFollowUp } from "./situacion-alumno";
 import { esVentaDeBaja } from "./contratos-de-baja";
 import { anotarRechazo, motivoDeLaBase, olvidarRechazo } from "./rechazos";
@@ -3585,13 +3585,19 @@ export const acciones = {
 
     const vs = ventaSaldada;
     const ventas = vs ? e.ventas.map((v) => (v.id === vs.id ? vs : v)) : e.ventas;
-    guardar({ ...e, pagos, cuotas, ventas, movimientos, actividad: lista });
+    /* El primer pago del programa de quien tenía sólo la reserva: deja de ser «Reserva». Lo escribe la base con el pago (y le avisa a
+       Servicio); acá se ve al instante y, cuando la base lo confirma, se vuelve a traer su ficha. */
+    const dejaLaReserva = cobrado > 0.009 ? saleDeReserva(e, cuota, e.pagos) : null;
+    const ficha = dejaLaReserva
+      ? { seguimientos: (e.seguimientos ?? []).map((x) => (x.alumnoId === dejaLaReserva ? { ...x, followUp: FOLLOW_UP_AL_COMPLETAR } : x)) } : {};
+    guardar({ ...e, pagos, cuotas, ventas, movimientos, ...ficha, actividad: lista });
     empujar({ tipo: "upsert", tabla: "pagos", filas: nuevosPagos });
     const cuotasEscritas = [...(nueva ? [nueva] : []), ...cambiadas.values()];
     if (cuotasEscritas.length) empujar({ tipo: "upsert", tabla: "cuotas", filas: cuotasEscritas });
     if (ventaSaldada) empujar({ tipo: "update", tabla: "ventas", ids: [venta.id], cambios: { precioAcordado: ventaSaldada.precioAcordado } });
     empujarMovimientos(movimientosTocados);
     empujar({ tipo: "upsert", tabla: "actividad", filas: [nuevo] });
+    if (dejaLaReserva) void esperarGuardado().then(() => acciones.traerFichaDe(dejaLaReserva));
     return true;
   },
 

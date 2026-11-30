@@ -1,0 +1,220 @@
+"use client";
+
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { Download, RefreshCw, Search, UserPlus, Users } from "lucide-react";
+import { Badge, Button, Card, Chip, Empty, Input } from "@/components/ui/ui";
+import { Confirmar } from "@/components/ui/Modal";
+import { Columna, DataTable } from "@/components/ui/DataTable";
+import { Correo, Telefono } from "@/components/ui/Telefono";
+import { useToast } from "@/components/ui/Toast";
+import { useAbrirFicha } from "@/components/ficha/abrir";
+import { cabeceras } from "@/components/webinars/useYoutube";
+import { refrescarSiHaceRato } from "@/lib/store";
+import { useAcceso } from "@/lib/acceso";
+import { puedeEditar } from "@/lib/permisos";
+import { bajarCSV } from "@/lib/agendas-descarga";
+import { buscarPersonas } from "@/lib/texto-parecido";
+import { csvDeWisboo, type FilaWisboo, type GrupoWisboo, type ResultadoCruce } from "@/lib/wisboo-cruce";
+import { SITUACION_ALUMNO } from "@/lib/situacion-alumno";
+import { formatoDia, hoyDelNegocio } from "@/lib/seguimiento";
+import { diaDeNegocio } from "@/lib/dia-negocio";
+import { fechaHora, num } from "@/lib/format";
+import "@/components/cs/cs.css";
+
+/* ==================================================================
+   Alumnos → Wisboo (Liliana, 30/11): «434 activos en la app y 540 en Wisboo».
+   Quién tiene acceso en Wisboo y cómo está acá, persona por persona
+   (lib/wisboo-cruce.ts). Los que no están se suman con un clic (entran como
+   egresados, con el Follow Up «Revisar acceso Wisboo»: no inflan los activos)
+   y la lista se baja para buscarlos en la planilla vieja o escribirles.
+   Se vuelve a leer sola una vez por día y avisa si aparece alguien nuevo.
+   ================================================================== */
+
+type Cruce = ResultadoCruce & { hechoEn: string | null; hechoPor?: string; incompleta?: string | null };
+type Vista = "no-esta" | "parecido" | "afuera" | "sin-wisboo" | "todos" | "no-es-alumno";
+
+const GRUPO: Record<GrupoWisboo, { texto: string; variante: "danger" | "warning" | "success" | "info" | "neutral" }> = {
+  "no-esta": { texto: "No está en la app", variante: "danger" },
+  parecido: { texto: "Mismo nombre, otro mail", variante: "warning" },
+  afuera: { texto: "Afuera, con acceso", variante: "warning" },
+  reserva: { texto: "Reserva", variante: "info" },
+  ok: { texto: "Está en la app", variante: "success" },
+  "no-es-alumno": { texto: "No es alumno", variante: "neutral" },
+};
+const AYUDA: Record<Vista, string> = {
+  "no-esta": "Tienen acceso vigente en Wisboo y ninguna ficha en la app, ni por el mail, ni por el teléfono, ni por el nombre.",
+  parecido: "Hay una ficha con el mismo nombre y otro mail. Si es la misma persona, queda unida; si no, sumala.",
+  afuera: "Su ficha es baja o egresado y siguen entrando a Wisboo. Para sacarles el acceso: su ficha, pestaña Accesos.",
+  "sin-wisboo": "Alumnos activos en la app que no tienen ningún curso vigente en Wisboo con sus mails.",
+  todos: "Todas las cuentas de Wisboo con algún curso vigente.",
+  "no-es-alumno": "Cuentas del equipo o de prueba: no cuentan.",
+};
+
+export function CruceWisboo() {
+  const toast = useToast();
+  const abrirFicha = useAbrirFicha();
+  const { acceso } = useAcceso();
+  const edita = puedeEditar(acceso, "alumnos");
+  const [c, setC] = useState<Cruce | null>(null);
+  const [error, setError] = useState("");
+  const [ocupado, setOcupado] = useState<string | null>(null);
+  const [vista, setVista] = useState<Vista>("no-esta");
+  const [q, setQ] = useState("");
+  const [confirmar, setConfirmar] = useState<FilaWisboo[] | null>(null);
+  const hoy = hoyDelNegocio();
+
+  const leer = useCallback(async () => {
+    try {
+      const r = await fetch("/api/wisboo/cruce", { cache: "no-store", headers: await cabeceras() });
+      const j = (await r.json().catch(() => ({}))) as Cruce & { error?: string };
+      if (!r.ok) { setError(j.error ?? `No se pudo leer (error ${r.status}).`); return; }
+      setError(""); setC(j);
+    } catch { setError("No se pudo hablar con el servidor."); }
+  }, []);
+  useEffect(() => { void leer(); }, [leer]);
+
+  async function pedir(cual: string, cuerpo: Record<string, unknown>): Promise<Record<string, unknown> | null> {
+    setOcupado(cual);
+    try {
+      const r = await fetch("/api/wisboo/cruce", { method: "POST", cache: "no-store", headers: { ...(await cabeceras()), "Content-Type": "application/json" }, body: JSON.stringify(cuerpo) });
+      const j = (await r.json().catch(() => ({}))) as Record<string, unknown> & { error?: string; cruce?: Cruce };
+      if (!r.ok) { toast(j.error ?? `No se pudo (error ${r.status}).`, "err"); return null; }
+      setC((j.cruce ?? j) as Cruce);
+      return j;
+    } catch { toast("No se pudo hablar con el servidor.", "err"); return null; } finally { setOcupado(null); }
+  }
+
+  async function actualizar() {
+    const j = await pedir("actualizar", { accion: "actualizar" });
+    if (j) toast("Listo: Wisboo está al día.");
+  }
+  async function sumar(filas: FilaWisboo[]) {
+    const j = await pedir("sumar", { accion: "sumar", usuarioIds: filas.map((f) => f.usuarioId) });
+    if (!j) return;
+    const s = (j.sumados ?? []) as { id: string; nombre: string }[], no = (j.noSumados ?? []) as { nombre: string; motivo: string }[];
+    toast(`${s.length === 1 ? `${s[0].nombre} ya tiene su ficha` : `${num(s.length)} personas ya tienen su ficha`} en la app.${no.length ? ` ${no.length} no: ${no[0].nombre} (${no[0].motivo}).` : ""}`, no.length ? "info" : "ok");
+    refrescarSiHaceRato();
+  }
+
+  const filas = useMemo(() => {
+    if (!c?.filas) return [];
+    const suyas = c.filas.filter((f) => (vista === "todos" ? f.grupo !== "no-es-alumno" : f.grupo === vista));
+    return buscarPersonas(suyas, q, (f) => [f.nombre, f.email, f.telefono, f.alumno?.nombre, f.alumno?.email], (f) => [f.nombre, f.email]).filas.map((f) => ({ ...f, id: f.usuarioId }));
+  }, [c, vista, q]);
+  const sinWisboo = useMemo(() => buscarPersonas(c?.sinWisboo ?? [], q, (f) => [f.nombre, f.email]).filas, [c, q]);
+
+  if (error && !c) return <Card><Empty icono={<Users size={22} />} titulo="No se pudo traer el cruce con Wisboo" texto={error} accion={<Button variante="secondary" onClick={() => void leer()}>Probar de nuevo</Button>} /></Card>;
+  if (!c) return <div className="skeleton" style={{ height: 240, borderRadius: 12 }} />;
+  const botonActualizar = edita && <Button sm variante="ghost" icono={<RefreshCw size={14} />} cargando={ocupado === "actualizar"} onClick={() => void actualizar()}>Actualizar</Button>;
+  if (!c.hechoEn) return <Card><Empty icono={<Users size={22} />} titulo="Todavía no se leyó Wisboo" texto="Se lee solo una vez por día. Si querés verlo ahora, tocá «Actualizar» (tarda unos segundos)." accion={botonActualizar || undefined} /></Card>;
+
+  type F = FilaWisboo & { id: string };
+  const columnas: Columna<F>[] = [
+    { clave: "nombre", titulo: "Persona", tipo: "primary", orden: (f) => f.nombre.toLowerCase(), celda: (f) => (
+      <span className="stack-1" style={{ minWidth: 0 }}>
+        <span className="truncate">{f.nombre}</span>
+        {f.alumno && f.grupo !== "ok" && <span className="t-sm t-subtle truncate">Ficha: {f.alumno.nombre}{f.alumno.email && f.alumno.email !== f.email ? ` · ${f.alumno.email}` : ""}</span>}
+        {!f.alumno && f.personaId && <span className="t-sm t-subtle">{f.compro ? "Compró, sin ficha de alumno" : "Está como lead, sin ficha de alumno"}</span>}
+      </span>
+    ) },
+    { clave: "email", titulo: "Mail", celda: (f) => (f.email ? <Correo valor={f.email} compacto /> : "—"), orden: (f) => f.email },
+    { clave: "telefono", titulo: "Teléfono", orden: (f) => f.telefono, celda: (f) => (f.telefono ? <span title={`Sale de: ${f.telefonoDe}`}><Telefono valor={f.telefono} pais={f.pais} compacto /></span> : <span className="t-subtle">No lo tenemos</span>) },
+    { clave: "productos", titulo: "Cursos", orden: (f) => f.productos.join(), celda: (f) => <span className="truncate" title={f.productos.join(", ")}>{f.productos.map((x) => x.replace(/^Mentoría \((.+)\)$/, "$1")).join(" · ")}</span> },
+    { clave: "desde", titulo: "Con acceso desde", tipo: "secondary", orden: (f) => f.desde, celda: (f) => (f.desde ? formatoDia(diaDeNegocio(f.desde) || f.desde.slice(0, 10), hoy) : "—") },
+    { clave: "progreso", titulo: "Avance", tipo: "num", orden: (f) => f.progreso ?? -1, celda: (f) => (f.progreso === null ? "—" : `${f.progreso}%`) },
+    ...(vista === "todos" || vista === "afuera" ? [{
+      clave: "grupo", titulo: "En la app", orden: (f: F) => f.grupo, celda: (f: F) => (f.grupo === "afuera" && f.alumno
+        ? <Badge variante={SITUACION_ALUMNO[f.alumno.situacion].variante}>{SITUACION_ALUMNO[f.alumno.situacion].texto}{f.alumno.followUp ? ` · ${f.alumno.followUp}` : ""}</Badge>
+        : <Badge variante={GRUPO[f.grupo].variante}>{GRUPO[f.grupo].texto}</Badge>),
+    }] : []),
+  ];
+  const cuenta = (v: Vista) => (v === "sin-wisboo" ? c.sinWisboo.length : v === "todos" ? c.conAcceso - c.porGrupo["no-es-alumno"] : c.porGrupo[v as GrupoWisboo]);
+  const porSumar = (filas as F[]).filter((f) => f.grupo === "no-esta");
+  const CHIPS: [Vista, string][] = [["no-esta", "No están en la app"], ["parecido", "Mismo nombre, otro mail"], ["afuera", "Afuera, con acceso"], ["sin-wisboo", "Activos sin Wisboo"], ["todos", "Todos"], ["no-es-alumno", "No son alumnos"]];
+
+  return (
+    <div className="stack-4">
+      <section className="fz-hero fz-hero--bajo cs-resumen" aria-label="Wisboo y la app">
+        <div>
+          <span className="fz-hero__etiqueta">Con acceso en Wisboo</span>
+          <div className="cs-resumen__cifra">
+            <span className="fz-semana__valor">{num(c.conAcceso - c.porGrupo["no-es-alumno"])}</span>
+            <span className="fz-hero__sub">y {num(c.activosApp)} activos en la app</span>
+          </div>
+        </div>
+        <div className="fz-hero__der cs-resumen__fila">
+          <span className="rep-chico"><b className="t-num" style={c.porGrupo["no-esta"] ? { color: "var(--danger)" } : undefined}>{num(c.porGrupo["no-esta"])}</b>No están en la app</span>
+          <span className="rep-chico"><b className="t-num">{num(c.porGrupo.parecido)}</b>A confirmar</span>
+          <span className="rep-chico"><b className="t-num" style={c.porGrupo.afuera ? { color: "var(--warning)" } : undefined}>{num(c.porGrupo.afuera)}</b>Afuera, con acceso</span>
+          <span className="rep-chico"><b className="t-num">{num(c.sinWisboo.length)}</b>Activos sin Wisboo</span>
+        </div>
+      </section>
+      {c.incompleta && <div className="aviso-tipo" role="status"><span>{c.incompleta}: los números pueden estar incompletos. Tocá «Actualizar» más tarde.</span></div>}
+
+      <Card className="cs-t" style={{ padding: 0, overflow: "hidden" }}>
+        <div style={{ padding: "var(--space-4) var(--space-4) 0" }}>
+          <div className="toolbar" style={{ flexWrap: "wrap" }}>
+            <Input value={q} onChange={(ev) => setQ(ev.target.value)} placeholder="Buscar por nombre o mail" aria-label="Buscar en Wisboo" icono={<Search size={15} />} />
+            {CHIPS.filter(([v]) => v !== "no-es-alumno" || c.porGrupo["no-es-alumno"] > 0).map(([v, texto]) => (
+              <Chip key={v} activo={vista === v} count={cuenta(v)} onClick={() => setVista(v)}>{texto}</Chip>
+            ))}
+            <span className="toolbar__fin">
+              {botonActualizar}
+              {vista !== "sin-wisboo" && filas.length > 0 && (
+                <Button sm variante="secondary" icono={<Download size={15} />} onClick={() => { bajarCSV(`wisboo-${vista}-${hoy}.csv`, csvDeWisboo(filas)); toast(`Se bajó la lista: ${num(filas.length)} personas.`); }}>Descargar</Button>
+              )}
+              {vista === "no-esta" && edita && porSumar.length > 0 && (
+                <Button sm variante="primary" icono={<UserPlus size={15} />} cargando={ocupado === "sumar"} onClick={() => setConfirmar(porSumar)}>
+                  Sumar {porSumar.length === 1 ? "a la app" : `${num(porSumar.length)} a la app`}
+                </Button>
+              )}
+            </span>
+          </div>
+          <p className="t-sm t-subtle" style={{ margin: "var(--space-2) 0 var(--space-3)" }}>{AYUDA[vista]} Última lectura: {fechaHora(c.hechoEn)}.</p>
+        </div>
+        {vista === "sin-wisboo" ? (
+          <DataTable
+            filas={sinWisboo} alto={560} porPagina={50} ordenInicial={{ clave: "nombre", desc: false }}
+            columnas={[
+              { clave: "nombre", titulo: "Alumno", tipo: "primary", celda: (f) => f.nombre, orden: (f) => f.nombre.toLowerCase() },
+              { clave: "email", titulo: "Mail", celda: (f) => (f.email ? <Correo valor={f.email} compacto /> : <span className="t-subtle">Sin mail</span>), orden: (f) => f.email },
+              { clave: "plan", titulo: "Programa", celda: (f) => f.plan || "—", orden: (f) => f.plan },
+              { clave: "followUp", titulo: "Follow Up", celda: (f) => f.followUp || "—", orden: (f) => f.followUp },
+              { clave: "inicio", titulo: "Inicio", tipo: "secondary", celda: (f) => (f.inicio ? formatoDia(diaDeNegocio(f.inicio) || "", hoy) : "—"), orden: (f) => f.inicio },
+            ]}
+            onFila={(f) => abrirFicha(f.id, "servicio", { hoja: "accesos" })} etiquetaFila={(f) => `Ver los accesos de ${f.nombre}`}
+            vacio={<Empty icono={<Users size={22} />} titulo="Nadie en esta lista" texto="Todos los activos tienen su curso en Wisboo." />}
+          />
+        ) : (
+          <DataTable
+            filas={filas as F[]} columnas={columnas} alto={560} porPagina={50} ordenInicial={{ clave: vista === "no-esta" ? "desde" : "nombre", desc: vista === "no-esta" }}
+            onFila={(f) => { if (f.alumno) abrirFicha(f.alumno.id, "servicio", { hoja: "accesos" }); else if (f.personaId) abrirFicha(f.personaId, "ventas"); }}
+            etiquetaFila={(f) => `Ver la ficha de ${f.nombre}`}
+            acciones={edita ? (f) => (
+              f.grupo === "no-esta" ? (
+                <span className="row-wrap" style={{ gap: 6, flexWrap: "nowrap" }}>
+                  <Button sm variante="secondary" disabled={ocupado !== null} onClick={() => setConfirmar([f])}>Sumar</Button>
+                  <Button sm variante="ghost" disabled={ocupado !== null} title="Una cuenta del equipo o de prueba: no vuelve a aparecer" onClick={() => void pedir("no", { accion: "no-es-alumno", usuarioId: f.usuarioId })}>No es alumno</Button>
+                </span>
+              ) : f.grupo === "parecido" ? (
+                <span className="row-wrap" style={{ gap: 6, flexWrap: "nowrap" }}>
+                  <Button sm variante="secondary" disabled={ocupado !== null} onClick={() => { void pedir("mismo", { accion: "es-el-mismo", usuarioId: f.usuarioId, alumnoId: f.alumno!.id }).then((j) => { if (j) { toast(`${f.email} quedó como otro mail de ${f.alumno!.nombre}.`); refrescarSiHaceRato(); } }); }}>Es el mismo</Button>
+                  <Button sm variante="ghost" disabled={ocupado !== null} onClick={() => setConfirmar([f])}>Es otro: sumar</Button>
+                </span>
+              ) : f.grupo === "no-es-alumno" ? (
+                <Button sm variante="ghost" disabled={ocupado !== null} onClick={() => void pedir("volver", { accion: "volver", usuarioId: f.usuarioId })}>Sí es alumno</Button>
+              ) : null
+            ) : undefined}
+            vacio={<Empty icono={<Users size={22} />} titulo="Nadie en esta lista" texto={vista === "no-esta" ? "Todas las personas con acceso en Wisboo tienen su ficha en la app." : "Probá con otro filtro o búsqueda."} />}
+          />
+        )}
+      </Card>
+      <Confirmar
+        abierto={confirmar !== null} onCerrar={() => setConfirmar(null)} confirmarTexto="Sumar" variante="primary"
+        titulo={confirmar?.length === 1 ? `¿Sumar a ${confirmar[0].nombre}?` : `¿Sumar ${num(confirmar?.length ?? 0)} personas a la app?`}
+        texto="Se les crea su ficha con el mail, el teléfono, los cursos y la fecha de Wisboo. Entran como egresados con el Follow Up «Revisar acceso Wisboo»: no cuentan como activos ni reciben el formulario semanal. En Wisboo no cambia nada."
+        onConfirmar={() => { if (confirmar) void sumar(confirmar); }}
+      />
+    </div>
+  );
+}

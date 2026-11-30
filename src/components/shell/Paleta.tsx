@@ -9,6 +9,7 @@ import { useAcceso } from "@/lib/acceso";
 import { nivelDeRuta } from "@/lib/permisos";
 import { useEstado } from "@/lib/store";
 import { fechaHora, money } from "@/lib/format";
+import { buscarPersonas } from "@/lib/texto-parecido";
 
 interface Resultado {
   id: string; grupo: string; texto: string; sub?: string;
@@ -59,25 +60,26 @@ export function Paleta({ abierto, onCerrar }: { abierto: boolean; onCerrar: () =
     }
 
     if (term.length >= 2) {
-      for (const l of ve("/leads") ? e.leads : []) {
-        if (normal(l.nombre).includes(term) || normal(l.email).includes(term)) {
-          out.push({ id: `l${l.id}`, grupo: "Leads", texto: l.nombre, sub: `${l.email} · ${money(l.monto, l.moneda)}`, icono: <span className="hk-avatar" style={{ width: 22, height: 22, fontSize: 10 }}>{l.nombre.slice(0, 1)}</span>, ir: `/leads?ver=${l.id}` });
-        }
+      /* Las personas, también si el nombre no está escrito igual (lib/texto-parecido.ts). Si lo escrito es una sección («caja»), sólo
+         las que coinciden tal cual: lo parecido sería ruido. */
+      const haySeccion = out.length > 0;
+      const buscar = <T,>(filas: readonly T[], textos: (f: T) => (string | null | undefined)[], nombres = textos): T[] => {
+        const r = buscarPersonas(filas, q, textos, nombres);
+        return r.parecidos && haySeccion ? [] : r.filas;
+      };
+      for (const l of buscar(ve("/leads") ? e.leads : [], (x) => [x.nombre, x.email, x.telefono], (x) => [x.nombre, x.email])) {
+        out.push({ id: `l${l.id}`, grupo: "Leads", texto: l.nombre, sub: [l.email, l.responsable || money(l.monto, l.moneda)].filter(Boolean).join(" · "), icono: <span className="hk-avatar" style={{ width: 22, height: 22, fontSize: 10 }}>{l.nombre.slice(0, 1)}</span>, ir: `/leads?ver=${l.id}` });
       }
-      for (const a of ve("/alumnos") ? e.alumnos : []) {
-        if (normal(a.nombre).includes(term) || normal(a.email).includes(term)) {
-          out.push({ id: `a${a.id}`, grupo: "Alumnos", texto: a.nombre, sub: [a.plan, a.cohorte].filter(Boolean).join(" · "), icono: <span className="hk-avatar" style={{ width: 22, height: 22, fontSize: 10 }}>{a.nombre.slice(0, 1)}</span>, ir: `/alumnos?ver=${a.id}` });
-        }
+      for (const a of buscar(ve("/alumnos") ? e.alumnos : [], (x) => [x.nombre, x.email])) {
+        out.push({ id: `a${a.id}`, grupo: "Alumnos", texto: a.nombre, sub: [a.plan, a.cohorte].filter(Boolean).join(" · "), icono: <span className="hk-avatar" style={{ width: 22, height: 22, fontSize: 10 }}>{a.nombre.slice(0, 1)}</span>, ir: `/alumnos?ver=${a.id}` });
       }
       for (const w of ve("/webinars") ? e.webinars : []) {
         if (normal(w.titulo).includes(term)) {
           out.push({ id: `w${w.id}`, grupo: "Webinars", texto: w.titulo, sub: fechaHora(w.fecha), icono: <Search size={18} />, ir: `/webinars/${w.id}` });
         }
       }
-      for (const s of ve("/agenda") ? e.sesiones : []) {
-        if (normal(s.invitado).includes(term) || normal(s.titulo).includes(term)) {
-          out.push({ id: `s${s.id}`, grupo: "Agenda", texto: `${s.titulo} — ${s.invitado}`, sub: fechaHora(s.inicia), icono: <Search size={18} />, ir: s.contactoId || s.leadId ? `/agenda?ficha=${s.id}&vista=llamadas` : `/agenda?ver=${s.id}` });
-        }
+      for (const s of buscar(ve("/agenda") ? e.sesiones : [], (x) => [x.invitado, x.titulo, x.email], (x) => [x.invitado, x.email])) {
+        out.push({ id: `s${s.id}`, grupo: "Agenda", texto: `${s.titulo} — ${s.invitado}`, sub: [fechaHora(s.inicia), s.anfitrion].filter(Boolean).join(" · "), icono: <Search size={18} />, ir: s.contactoId || s.leadId ? `/agenda?ficha=${s.id}&vista=llamadas` : `/agenda?ver=${s.id}` });
       }
     }
     return out.slice(0, 24);

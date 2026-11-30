@@ -21,5 +21,6 @@ export function useUsuarioActual(): { email: string | null; nombre: string; miem
   const miembro = miembroActual(e.equipo, email);
   if (miembro) return { email, nombre: miembro.nombre, miembro };
   if (email) return { email, nombre: nombreDeCorreo(email) };
-  return { email: null, nombre: e.ajustes.responsable || "Yo" };
+  /* Sin sesión (la app local): el responsable de Ajustes, si es alguien del equipo. */
+  return { email: null, nombre: e.ajustes.responsable || "Yo", miembro: e.equipo.find((m) => m.nombre === e.ajustes.responsable) };
 }

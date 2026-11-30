@@ -1,0 +1,252 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { createHash } from "node:crypto";
+import { claveEmail, limpiarEmail } from "./contactos";
+import { indiceDeSituaciones } from "./situacion-alumno";
+import { otrosEmails } from "./duplicados";
+import {
+  altaDesdeWisboo, cruzarConWisboo, idAlumnoDeWisboo, type AccesoWisboo, type AlumnoDelCruce, type FilaWisboo, type LecturaWisboo, type PersonaDelCruce, type ResultadoCruce, type UsuarioWisboo,
+} from "./wisboo-cruce";
+import type { Alumno, Contacto, Cuota, Lead, Producto, SeguimientoAlumno, Venta } from "./types";
+
+/* ==================================================================
+   El cruce con Wisboo, del lado del servidor: lee las cuentas y los accesos
+   (la clave vive en Vercel), los guarda en `wisboo_cruce` y los compara con la
+   base cada vez que alguien abre la pantalla. Así sumar a un alumno o cambiarle
+   el Follow Up se ve al instante, sin volver a pedirle todo a Wisboo.
+   En Wisboo sólo se lee: los accesos se sacan desde la ficha, como siempre.
+   ================================================================== */
+
+const ESPERA_MS = 20_000;
+const EN_PARALELO = 4;
+const base = () => `https://api.wisboo.com/v1/stores/${encodeURIComponent(process.env.WISBOO_STORE_ID ?? "")}`;
+const hay = () => Boolean(process.env.WISBOO_API_KEY && process.env.WISBOO_STORE_ID);
+
+export class ErrorWisboo extends Error {}
+
+type Pagina = { data?: unknown[]; metadata?: { total_record_count?: number } };
+async function pagina(ruta: string, n: number): Promise<Pagina> {
+  for (let intento = 0; ; intento++) {
+    let r: Response;
+    try {
+      r = await fetch(`${base()}/${ruta}?page=${n}&size=100`, {
+        headers: { Authorization: `Bearer ${process.env.WISBOO_API_KEY}` }, cache: "no-store", signal: AbortSignal.timeout(ESPERA_MS),
+      });
+    } catch {
+      if (intento < 2) continue;
+      throw new ErrorWisboo("Wisboo no contestó a tiempo. Probá de nuevo en un rato.");
+    }
+    if (r.status === 401 || r.status === 403) throw new ErrorWisboo("Wisboo no acepta la clave.");
+    if ((r.status === 429 || r.status >= 500) && intento < 3) { await new Promise((x) => setTimeout(x, 1200 * (intento + 1))); continue; }
+    if (!r.ok) throw new ErrorWisboo(`Wisboo contestó ${r.status}.`);
+    return (await r.json().catch(() => ({}))) as Pagina;
+  }
+}
+
+/** Todas las filas de una lista. Wisboo devuelve las que quiere por página (50 aunque se pidan 100): las páginas se cuentan con las que
+ *  devolvió de verdad. */
+async function todas(ruta: string): Promise<{ filas: Record<string, unknown>[]; total: number | null }> {
+  const primera = await pagina(ruta, 1);
+  const filas = [...((primera.data ?? []) as Record<string, unknown>[])];
+  const total = typeof primera.metadata?.total_record_count === "number" ? primera.metadata.total_record_count : null;
+  const porPagina = Math.max(1, filas.length);
+  const ultima = total !== null ? Math.min(400, Math.ceil(total / porPagina)) : null;
+  if (ultima !== null) {
+    for (let n = 2; n <= ultima; n += EN_PARALELO) {
+      const tanda = await Promise.all(Array.from({ length: Math.min(EN_PARALELO, ultima - n + 1) }, (_, i) => pagina(ruta, n + i)));
+      for (const p of tanda) filas.push(...((p.data ?? []) as Record<string, unknown>[]));
+    }
+  } else {
+    for (let n = 2; n <= 400; n++) {
+      const p = await pagina(ruta, n);
+      const xs = (p.data ?? []) as Record<string, unknown>[];
+      if (!xs.length) break;
+      filas.push(...xs);
+    }
+  }
+  return { filas, total };
+}
+
+const texto = (x: unknown): string => (typeof x === "string" ? x.trim() : typeof x === "number" ? String(x) : "");
+
+export async function leerWisboo(): Promise<LecturaWisboo> {
+  if (!hay()) throw new ErrorWisboo("Falta la clave de Wisboo en Vercel.");
+  const us = await todas("users");
+  const ac = await todas("product_accesses");
+  const usuarios = new Map<string, UsuarioWisboo>();
+  for (const u of us.filas) {
+    const id = texto(u.id);
+    if (id) usuarios.set(id, { id, nombre: `${texto(u.name)} ${texto(u.last_name) === "-" ? "" : texto(u.last_name)}`.trim(), email: texto(u.email).toLowerCase(), telefono: texto(u.phone), pais: texto(u.country), creadoEn: texto(u.created_at) });
+  }
+  const accesos = new Map<string, AccesoWisboo>();
+  for (const a of ac.filas) {
+    const id = texto(a.id);
+    const u = (a.user ?? {}) as Record<string, unknown>, p = (a.product ?? {}) as Record<string, unknown>;
+    const usuarioId = texto(u.id);
+    if (!id || !usuarioId) continue;
+    accesos.set(id, { id, usuarioId, productoId: texto(p.id), producto: texto(p.name), creadoEn: texto(a.created_at), vence: texto(a.access_due_date) || null, estado: texto(a.status), progreso: typeof a.progress === "number" ? a.progress : null });
+    /* Una cuenta con acceso que no vino en la lista de usuarios: igual se cruza, con lo que trae el acceso. */
+    if (!usuarios.has(usuarioId)) usuarios.set(usuarioId, { id: usuarioId, nombre: `${texto(u.name)} ${texto(u.last_name) === "-" ? "" : texto(u.last_name)}`.trim(), email: texto(u.email).toLowerCase(), telefono: "", pais: "", creadoEn: texto(a.created_at) });
+  }
+  const faltan = [us.total !== null && us.filas.length < us.total ? `${us.total - us.filas.length} cuentas` : "", ac.total !== null && ac.filas.length < ac.total ? `${ac.total - ac.filas.length} accesos` : ""].filter(Boolean);
+  return { usuarios: [...usuarios.values()], accesos: [...accesos.values()], ...(faltan.length ? { incompleta: `Wisboo no devolvió ${faltan.join(" ni ")}` } : {}) };
+}
+
+/* PostgREST corta en 1000 filas sin avisar: de a páginas, siempre. */
+async function tabla<T>(db: SupabaseClient, nombre: string, columnas: string, orden = "id", filtro?: (q: never) => never): Promise<T[]> {
+  const out: T[] = [];
+  for (let d = 0; d < 200_000; d += 1000) {
+    let q = db.from(nombre).select(columnas).order(orden).range(d, d + 999);
+    if (filtro) q = filtro(q as never) as unknown as typeof q;
+    const r = await q;
+    if (r.error) throw new Error(`${nombre}: ${r.error.message}`);
+    out.push(...((r.data ?? []) as T[]));
+    if ((r.data?.length ?? 0) < 1000) break;
+  }
+  return out;
+}
+
+export interface CruceGuardado { hechoEn: string; hechoPor: string; datos: LecturaWisboo; avisados: string[] }
+
+export async function ultimaLectura(db: SupabaseClient): Promise<CruceGuardado | null> {
+  const r = await db.from("wisboo_cruce").select("*").eq("id", 1).maybeSingle();
+  if (r.error) throw new ErrorWisboo(/wisboo_cruce|PGRST205|42P01/.test(`${r.error.code} ${r.error.message}`) ? "Falta correr supabase/wisboo-cruce.sql en la base." : r.error.message);
+  return (r.data as CruceGuardado | null) ?? null;
+}
+
+export async function actualizarLectura(db: SupabaseClient, quien: string): Promise<CruceGuardado> {
+  const antes = await ultimaLectura(db);
+  const datos = await leerWisboo();
+  /* Una lectura vacía no pisa una buena: es Wisboo que contestó mal. */
+  if (!datos.usuarios.length && antes?.datos?.usuarios?.length) throw new ErrorWisboo("Wisboo contestó sin ninguna cuenta: se dejó la lectura anterior.");
+  const fila: CruceGuardado = { hechoEn: new Date().toISOString(), hechoPor: quien, datos, avisados: antes?.avisados ?? [] };
+  const r = await db.from("wisboo_cruce").upsert({ id: 1, ...fila }, { onConflict: "id" });
+  if (r.error) throw new Error(`wisboo_cruce: ${r.error.message}`);
+  return fila;
+}
+
+export async function cruzar(db: SupabaseClient, lectura: LecturaWisboo, ahoraMs = Date.now()): Promise<ResultadoCruce> {
+  const [alumnos, seguimientos, ventas, cuotas, productos, contactos, leads, accesos, decisiones] = await Promise.all([
+    tabla<Pick<Alumno, "id" | "nombre" | "email" | "leadId" | "inicio" | "plan" | "estado"> & { ventaId: string | null }>(db, "alumnos", 'id,nombre,email,"leadId",inicio,plan,estado,"ventaId"'),
+    tabla<Pick<SeguimientoAlumno, "alumnoId" | "followUp" | "telefono" | "otrosMails">>(db, "seguimiento_alumnos", '"alumnoId","followUp",telefono,"otrosMails"', "alumnoId"),
+    tabla<Pick<Venta, "id" | "estado" | "productoId" | "contactoId">>(db, "ventas", 'id,estado,"productoId","contactoId"'),
+    tabla<Pick<Cuota, "ventaId" | "monto" | "esReserva" | "estado">>(db, "cuotas", 'id,"ventaId",monto,"esReserva",estado'),
+    tabla<Pick<Producto, "id" | "precioLista">>(db, "productos", "*"),
+    tabla<Pick<Contacto, "id" | "nombre" | "email" | "telefono" | "extra">>(db, "contactos", "id,nombre,email,telefono,extra"),
+    tabla<Pick<Lead, "id" | "nombre" | "email" | "telefono"> & { contactoId: string | null }>(db, "leads", 'id,nombre,email,telefono,"contactoId"'),
+    tabla<{ alumnoId: string; externo: Record<string, unknown> | null }>(db, "accesos_alumno", 'id,"alumnoId",externo', "id", ((q: { eq: (c: string, v: string) => unknown }) => q.eq("plataforma", "wisboo")) as never),
+    tabla<{ usuarioId: string }>(db, "wisboo_decisiones", '"usuarioId"', "usuarioId"),
+  ]);
+  const seg = new Map(seguimientos.map((s) => [s.alumnoId, s] as const));
+  const situacion = indiceDeSituaciones({ seguimientos, ventas, cuotas, productos });
+  const contacto = new Map(contactos.map((c) => [c.id, c] as const));
+  const personas: PersonaDelCruce[] = [
+    ...leads.map((l) => {
+      const c = l.contactoId ? contacto.get(l.contactoId) : undefined;
+      return { id: l.id, nombre: l.nombre, email: limpiarEmail(l.email), telefono: l.telefono || c?.telefono || "", otrosMails: [...(c ? [c.email ?? "", ...otrosEmails(c)] : [])].filter(Boolean) };
+    }),
+    ...contactos.filter((c) => !leads.some((l) => l.id === c.id)).map((c) => ({ id: c.id, nombre: c.nombre, email: limpiarEmail(c.email), telefono: c.telefono ?? "", otrosMails: otrosEmails(c) })),
+  ];
+  const usuarioDe = new Map<string, string>();
+  for (const a of accesos) { const u = a.externo?.usuarioId; if (typeof u === "string" && u) usuarioDe.set(u, a.alumnoId); }
+  const lista: AlumnoDelCruce[] = alumnos.map((a) => {
+    const s = seg.get(a.id);
+    return { id: a.id, nombre: a.nombre, email: a.email, leadId: a.leadId ?? null, inicio: a.inicio ?? "", plan: a.plan, situacion: situacion(a), followUp: s?.followUp ?? "", telefono: s?.telefono ?? "", otrosMails: Array.isArray(s?.otrosMails) ? s!.otrosMails : [] };
+  });
+  const comun = { lectura, alumnos: lista, personas, usuarioDe, compraron: new Set(ventas.flatMap((v) => (v.contactoId ? [v.contactoId] : []))), noSonAlumnos: new Set(decisiones.map((x) => x.usuarioId)), ahoraMs };
+  const primero = cruzarConWisboo(comun);
+  /* A quien le falta el teléfono se lo busca en los formularios de los webinars (50 mil filas: sólo esos mails). */
+  const mails = primero.filas.filter((f) => !f.telefono && f.email).map((f) => claveEmail(f.email));
+  const telefonoDeFormulario = new Map<string, string>();
+  for (let i = 0; i < mails.length; i += 100) {
+    const r = await db.from("registros_webinar").select("email,telefono").in("email", mails.slice(i, i + 100)).not("telefono", "is", null).limit(1000);
+    for (const x of (r.data ?? []) as { email: string; telefono: string }[]) if (x.telefono?.trim()) telefonoDeFormulario.set(claveEmail(x.email), x.telefono.trim());
+  }
+  return telefonoDeFormulario.size ? cruzarConWisboo({ ...comun, telefonoDeFormulario }) : primero;
+}
+
+const PAIS = new Intl.DisplayNames(["es"], { type: "region" });
+export function nombreDePais(iso: string): string {
+  try { return /^[A-Z]{2}$/i.test(iso) ? PAIS.of(iso.toUpperCase()) ?? iso : iso; } catch { return iso; }
+}
+
+/** Suma a la app a los elegidos que siguen sin ficha. Devuelve los que quedaron y los que no, con el porqué. */
+export async function sumarDesdeWisboo(db: SupabaseClient, usuarioIds: readonly string[], quien: string): Promise<{ sumados: { id: string; nombre: string }[]; noSumados: { nombre: string; motivo: string }[] }> {
+  const guardada = await ultimaLectura(db);
+  if (!guardada) throw new ErrorWisboo("Todavía no se leyó Wisboo: tocá «Actualizar».");
+  const r = await cruzar(db, guardada.datos);
+  const pedidos = new Set(usuarioIds);
+  const salida = { sumados: [] as { id: string; nombre: string }[], noSumados: [] as { nombre: string; motivo: string }[] };
+  const etapas = await db.from("etapas_servicio").select("id,orden").order("orden").limit(1);
+  const etapaServicioId = ((etapas.data ?? [])[0] as { id?: string } | undefined)?.id ?? null;
+  const cuando = new Date().toISOString();
+  for (const f of r.filas.filter((x) => pedidos.has(x.usuarioId))) {
+    if (f.grupo !== "no-esta" && f.grupo !== "parecido") { salida.noSumados.push({ nombre: f.nombre, motivo: "ya tiene ficha en la app" }); continue; }
+    if (!f.email) { salida.noSumados.push({ nombre: f.nombre, motivo: "no tiene mail en Wisboo" }); continue; }
+    const filas = altaDesdeWisboo(f, guardada.datos.accesos, { quien, cuando, etapaServicioId, paisNombre: nombreDePais(f.pais), ahoraMs: Date.now() });
+    const a = await db.from("alumnos").upsert(filas.alumno, { onConflict: "id", ignoreDuplicates: true });
+    if (a.error) { salida.noSumados.push({ nombre: f.nombre, motivo: a.error.message }); continue; }
+    const s = await db.from("seguimiento_alumnos").upsert(filas.seguimiento, { onConflict: "alumnoId", ignoreDuplicates: true });
+    if (filas.accesos.length) await db.from("accesos_alumno").upsert(filas.accesos, { onConflict: "id", ignoreDuplicates: true });
+    await db.from("actividad").upsert({
+      id: `act_wis_${idAlumnoDeWisboo(f.usuarioId)}`, entidad: "alumno", entidadId: filas.alumno.id, titulo: f.nombre, accion: "creo",
+      detalle: `${f.nombre} estaba en Wisboo (${f.productos.join(", ")}) y no en la app: se sumó como egresado, con el Follow Up «Revisar acceso Wisboo».`, actor: quien, fecha: cuando,
+    }, { onConflict: "id", ignoreDuplicates: true });
+    if (s.error) salida.noSumados.push({ nombre: f.nombre, motivo: `quedó la ficha pero no su seguimiento: ${s.error.message}` });
+    salida.sumados.push({ id: filas.alumno.id, nombre: f.nombre });
+  }
+  return salida;
+}
+
+/** «Es la misma persona»: el mail de Wisboo queda entre los otros mails de ese alumno y el cruce lo reconoce solo. */
+export async function unirConAlumno(db: SupabaseClient, usuarioId: string, alumnoId: string, quien: string): Promise<{ nombre: string }> {
+  const guardada = await ultimaLectura(db);
+  const u = guardada?.datos.usuarios.find((x) => x.id === usuarioId);
+  if (!u?.email) throw new ErrorWisboo("No encuentro esa cuenta en la última lectura de Wisboo.");
+  const al = await db.from("alumnos").select("id,nombre,email").eq("id", alumnoId).maybeSingle();
+  if (!al.data) throw new ErrorWisboo("No encuentro a ese alumno.");
+  const a = al.data as { nombre: string; email: string };
+  const s = await db.from("seguimiento_alumnos").select('"otrosMails"').eq("alumnoId", alumnoId).maybeSingle();
+  const otros = Array.isArray((s.data as { otrosMails?: unknown } | null)?.otrosMails) ? ((s.data as { otrosMails: string[] }).otrosMails) : [];
+  const lista = [...new Set([...otros.map(claveEmail), claveEmail(u.email)])].filter((m) => m && m !== claveEmail(a.email));
+  const r = s.data
+    ? await db.from("seguimiento_alumnos").update({ otrosMails: lista, actualizadoEn: new Date().toISOString(), actualizadoPor: quien }).eq("alumnoId", alumnoId)
+    : await db.from("seguimiento_alumnos").insert({ id: `seg_${alumnoId}`, alumnoId, otrosMails: lista, actualizadoEn: new Date().toISOString(), actualizadoPor: quien });
+  if (r.error) throw new Error(r.error.message);
+  return { nombre: a.nombre };
+}
+
+export async function marcarNoEsAlumno(db: SupabaseClient, usuarioId: string, quien: string, volver = false): Promise<void> {
+  const r = volver
+    ? await db.from("wisboo_decisiones").delete().eq("usuarioId", usuarioId)
+    : await db.from("wisboo_decisiones").upsert({ usuarioId, decision: "no-es-alumno", quien, en: new Date().toISOString() }, { onConflict: "usuarioId" });
+  if (r.error) throw new Error(r.error.message);
+}
+
+/** Una vez por día: vuelve a leer Wisboo y, si aparece alguien con acceso y sin ficha (o alguien dado de baja que sigue entrando), le avisa a
+ *  Servicio. Sólo por los nuevos: la lista entera está siempre en Alumnos → Wisboo. */
+export async function pasadaDeWisboo(db: SupabaseClient): Promise<{ cuentas: number; noEstan: number; nuevos: number }> {
+  const fila = await actualizarLectura(db, "Apicanta");
+  const r = await cruzar(db, fila.datos);
+  const pendientes: FilaWisboo[] = r.filas.filter((f) => f.grupo === "no-esta" || f.grupo === "parecido" || f.grupo === "afuera");
+  const ya = new Set(fila.avisados);
+  const nuevos = pendientes.filter((f) => !ya.has(f.usuarioId));
+  if (nuevos.length) {
+    const para = await db.rpc("mails_de_servicio");
+    const mails = ((para.data ?? []) as unknown[]).map((x) => (typeof x === "string" ? x : String((x as { mails_de_servicio?: string }).mails_de_servicio ?? ""))).filter(Boolean);
+    const sinFicha = nuevos.filter((f) => f.grupo !== "afuera"), afuera = nuevos.filter((f) => f.grupo === "afuera");
+    const nombres = (xs: FilaWisboo[]) => xs.slice(0, 4).map((f) => f.nombre).join(", ") + (xs.length > 4 ? ` y ${xs.length - 4} más` : "");
+    const cuerpo = [
+      sinFicha.length ? `${sinFicha.length} con acceso y sin ficha: ${nombres(sinFicha)}.` : "",
+      afuera.length ? `${afuera.length} de baja o egresados que siguen con acceso: ${nombres(afuera)}.` : "",
+    ].filter(Boolean).join(" ");
+    const dia = fila.hechoEn.slice(0, 10);
+    if (mails.length) {
+      await db.from("avisos").upsert(mails.map((m) => ({
+        id: `av_wisboo_${dia}_${createHash("sha1").update(m).digest("hex").slice(0, 10)}`, para: m, tipo: "wisboo", titulo: nuevos.length === 1 ? "Wisboo y la app no coinciden: 1 persona" : `Wisboo y la app no coinciden: ${nuevos.length} personas`,
+        cuerpo: cuerpo.slice(0, 390), de: "Apicanta",
+      })), { onConflict: "id", ignoreDuplicates: true });
+    }
+  }
+  await db.from("wisboo_cruce").update({ avisados: pendientes.map((f) => f.usuarioId) }).eq("id", 1);
+  return { cuentas: r.cuentas, noEstan: r.porGrupo["no-esta"] + r.porGrupo.parecido, nuevos: nuevos.length };
+}

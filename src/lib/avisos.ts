@@ -56,6 +56,8 @@ export function hace(iso: string, ahora: number = Date.now()): string {
 export function hojaDelAviso(tipo: string): "contrato" | "accesos" | "testimonio" | "bonos" | "seguimiento" | undefined {
   /* Una venta nueva (supabase/avisos-de-ventas.sql): donde Lili marca la bienvenida. */
   if (tipo === "venta-nueva") return "seguimiento";
+  /* Pagó lo que le faltaba a su reserva (supabase/reserva-completada-avisa-30-11.sql): ahí se marca la bienvenida al programa. */
+  if (tipo === "reserva-completada") return "seguimiento";
   if (tipo === "contrato" || tipo === "roadmap") return "contrato";
   /* Pagó estando afuera, o ya se le reanudaron los accesos (lib/reanudar-accesos.ts): donde está «Reanudar accesos» y el mensaje. */
   if (tipo === "outboarding" || tipo === "resell-outboarding" || tipo === "reanudar") return "accesos";
@@ -69,6 +71,7 @@ export const dondeEs = (a: Pick<Aviso, "persona"> & Partial<Pick<Aviso, "tipo">>
     : a.tipo === TIPO_AVISO_ORIGEN ? "Conciliar el origen · se resuelve en tu panel"
     : a.tipo === "testimonio-pendiente" ? "Testimonio sin completar · se resuelve en tu panel"
     : a.tipo === "resell-pendiente" ? "Llamada de resell sin cerrar · se resuelve en tu panel"
+    : a.tipo === "wisboo" ? "Alumnos · Wisboo"
     : a.tipo === "reporte-semanal" ? "Formularios de alumnos" : a.tipo === "fathom" ? "Grabaciones de Fathom" : a.tipo === "calendly" ? "Formulario de agenda (Calendly)" : "En el chat de una ficha";
 
 /** Un aviso nuevo en la lista: arriba, sin repetir (llega por Realtime y también al volver a leer). */

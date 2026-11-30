@@ -128,7 +128,7 @@ export function FichaPersona({ id, vista, ventaResaltada, onCerrar, onVista }: {
                 {vistas.length === 0
                   ? null
                   : vistaReal === "llamadas"
-                    ? <VistaLlamadas p={p} filas={filas} contratos={contratos} />
+                    ? <VistaLlamadas p={p} filas={filas} contratos={contratos} abierta={id} />
                     : vistaReal === "ventas"
                       ? <VistaVentas e={e} p={p} ventaResaltada={ventaResaltada} conChat={conChat} />
                       : <VistaServicio e={e} p={p} conChat={conChat} />}

@@ -769,6 +769,10 @@ button.cuadro-com__persona:hover { color: var(--brand); text-decoration: underli
 .agenda-item__cola { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: var(--space-2) var(--space-3); flex: 0 1 auto; min-width: 0; }
 /* Los dos estados de la llamada, que se cambian con un clic. */
 .agenda-item__estados { display: flex; align-items: center; gap: var(--space-2); flex: none; }
+/* La que se reprogramó: se ve más tenue y dice a cuál pasó (lib/estados.ts). */
+.agenda-item--paso .agenda-item__quien, .agenda-item--paso .agenda-item__hora, .agenda-item--paso .hk-badge { opacity: .6; }
+.estado-paso { white-space: nowrap; text-align: left; }
+@media (max-width: 720px) { .agenda-item__estados { flex-wrap: wrap; flex: 0 1 auto; min-width: 0; } .estado-paso { white-space: normal; } }
 .agenda-estados { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-4); }
 .agenda-estados .t-label { margin-bottom: 6px; }
 /* Todo en una fila: la búsqueda, el período y los filtros, que arrancan
@@ -3620,6 +3624,16 @@ span.kpis__etiqueta:hover { color: var(--ink); text-decoration: none; }
 .toolbar__fin { display: inline-flex; align-items: center; gap: var(--space-2); margin-left: auto; }
 .toolbar__fin .copiar-link__texto { display: none; }
 .toolbar__fin .copiar-link { padding-inline: 10px; }
+/* Lo que se busca y no está en la tabla: los parecidos, las llamadas que tapan los filtros y las personas sin llamadas. */
+.crm-t__hallados { display: flex; flex-direction: column; gap: var(--space-2); margin: 0 0 var(--space-3); padding: var(--space-3); border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--surface-200); }
+.crm-t__hallados p { margin: 0; }
+.crm-t__hallados--solo { margin-bottom: 0; padding: var(--space-4); }
+.crm-t__personas { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: var(--space-2); }
+.crm-t__hallado { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px var(--space-3); width: 100%; padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-100); color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.crm-t__hallado > .t-subtle { grid-column: 1; }
+.crm-t__hallado:hover { border-color: var(--brand-fill); }
+.crm-t__hallado:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.crm-t__hallado-abrir { grid-column: 2; grid-row: 1 / span 2; font-size: 13px; font-weight: 600; color: var(--brand); white-space: nowrap; }
 .crm-t__filtros { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; min-height: 30px; margin-bottom: var(--space-2); }
 .crm-t__orden { display: inline-flex; align-items: center; gap: 8px; }
 .crm-t__orden > span { display: inline-flex; align-items: center; gap: 2px; }
@@ -4016,6 +4030,9 @@ span.kpis__etiqueta:hover { color: var(--ink); text-decoration: none; }
 .ficha-ll__datos--perfil { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
 .ficha-ll__datos--perfil dd { white-space: normal; overflow: visible; overflow-wrap: anywhere; line-height: 20px; }
 .ficha-ll__llamada { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface-100); }
+/* La que se abrió desde la Agenda, entre todas las de la persona. */
+.ficha-ll__llamada--abierta { border-color: var(--brand-fill); box-shadow: 0 0 0 1px var(--brand-fill); }
+.ficha-ll__llamada--paso .ficha-ll__cabeza > .stack-1 { opacity: .65; }
 .ficha-ll__cabeza { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
 /* Los dos estados de la llamada, a la derecha de su cabecera. */
 .ficha-ll__estados { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--space-2); min-width: 0; }

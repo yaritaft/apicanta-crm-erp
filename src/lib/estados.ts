@@ -1,5 +1,8 @@
-import type { Ajustes, CampoOpcionesCrm, ColorCrm, EstadoApp, EstadoSesion, OpcionCrm, OportunidadCrm, ResultadoLlamada, Sesion, TablaCrm } from "./types";
-import { entraEnTabla, esCompra, estadoAutomatico, filasCrm, opcionesDe, sinTildes, tablasDe, type FilaCrm } from "./crm";
+import type { Ajustes, CampoOpcionesCrm, ColorCrm, EstadoApp, EstadoSesion, OpcionCrm, OportunidadCrm, Resell, ResultadoLlamada, Sesion, TablaCrm } from "./types";
+import { entraEnTabla, esCompra, estadoAutomatico, filasCrm, opcionesDe, reprogramada, sinTildes, tablasDe, type FilaCrm } from "./crm";
+import { estadosDeResell, resellNoSePresento, resellResuelto } from "./resell-estado";
+import { esLlamadaDeResell } from "./resells";
+import { tonoDeResell } from "./resell-tono";
 
 /* ==================================================================
    Los estados de una llamada de venta: una sola fuente.
@@ -22,6 +25,16 @@ import { entraEnTabla, esCompra, estadoAutomatico, filasCrm, opcionesDe, sinTild
 
    Sin nada cargado, dice «Por venir» si todavía no fue y «Sin cargar» si
    ya pasó: no son estados, son el aviso de que falta.
+
+   Y «sin nada cargado» se mira en TODOS los lugares donde se carga (Santi,
+   30/11: «hay llamadas que el closer carga bien, pero en la Agenda aparecen
+   sin cargar o en el estado anterior»). Eran dos casos:
+   - Una llamada de resell o de testimonio se carga en la solapa Resell (o en
+     Mi panel), no acá: la Agenda decía «Sin cargar» con el testimonio grabado.
+     Su estado es el de su fila de Resell.
+   - La agenda que se reprogramó quedaba con su último estado («Canceló»),
+     como si la persona no hubiera vuelto: dice «Reprogramó» y cuál la
+     reemplaza, con cómo terminó esa.
    ================================================================== */
 
 export const SIN_CARGAR = "Sin cargar";
@@ -191,7 +204,17 @@ export interface EstadoVisible {
   sinCargar: boolean;
   /* Es una llamada de venta: lleva los dos estados del Airtable. */
   deVenta: boolean;
+  /* Es de resell o de testimonio: la fila de Resell donde se carga cómo terminó (de ahí sale `texto`, si ya se cargó). */
+  resell?: Resell;
+  /* Se reprogramó: la agenda que hoy vale en su lugar (la última, si se movió más de una vez). */
+  pasoA?: Sesion;
 }
+
+/* Una llamada de resell cuya fila de Resell esta cuenta no ve (el setter, o un closer con la de otro): no se sabe si se cargó, así que no
+   se dice que falta. */
+export const EN_RESELL = "Se carga en Resell";
+
+const COLOR_DE_RESELL: Record<ReturnType<typeof tonoDeResell>, ColorCrm> = { ok: "verde2", malo: "rojo1", aviso: "amarillo2", neutra: "gris1" };
 
 /* El color de los avisos (no son opciones: no tienen el suyo). */
 export const COLOR_AVISO: Record<string, ColorCrm> = {
@@ -225,12 +248,16 @@ export function estadoDe(
 
 /* ---------- De cualquier llamada de la app ---------- */
 
-type EstadoParaLlamadas = Pick<EstadoApp, "sesiones" | "contactos" | "ajustes" | "webinars"> & Partial<Pick<EstadoApp, "ventas" | "productos" | "leads">>;
+type EstadoParaLlamadas = Pick<EstadoApp, "sesiones" | "contactos" | "ajustes" | "webinars"> & Partial<Pick<EstadoApp, "ventas" | "productos" | "leads" | "resells">>;
 
 /* Las filas del CRM se arman una vez por versión del estado (el store lo
    reemplaza entero en cada cambio): cada pastilla lo consulta sin volver
    a recorrer las llamadas. */
-const POR_APP = new WeakMap<object, { filas: Map<string, FilaCrm>; opciones: OpcionCrm[]; tablas: TablaCrm[] }>();
+const POR_APP = new WeakMap<object, {
+  filas: Map<string, FilaCrm>; opciones: OpcionCrm[]; tablas: TablaCrm[];
+  /* La fila de Resell de cada llamada, y la agenda que reemplazó a cada una que se movió. */
+  deResell: Map<string, Resell>; siguiente: Map<string, Sesion>;
+}>();
 
 function contexto(e: EstadoParaLlamadas) {
   let c = POR_APP.get(e);
@@ -239,6 +266,8 @@ function contexto(e: EstadoParaLlamadas) {
       filas: new Map(filasCrm(e).map((f) => [f.id, f])),
       opciones: opcionesDe(e.ajustes, "estadoLlamada"),
       tablas: tablasDe(e.ajustes),
+      deResell: new Map((e.resells ?? []).flatMap((r) => (r.sesionId ? [[r.sesionId, r] as const] : []))),
+      siguiente: new Map(e.sesiones.flatMap((s) => (s.reprogramadaDe ? [[s.reprogramadaDe, s] as const] : []))),
     };
     POR_APP.set(e, c);
   }
@@ -251,16 +280,63 @@ export function esDeVenta(e: EstadoParaLlamadas, s: Pick<Sesion, "tipo">): boole
   return contexto(e).tablas.some((t) => entraEnTabla(s, t));
 }
 
+/** La agenda que hoy vale en lugar de una que se movió: la última de la cadena (se puede mover más de una vez). */
+function ultimaDe(id: string, siguiente: Map<string, Sesion>): Sesion | undefined {
+  const vistas = new Set<string>([id]);
+  let s = siguiente.get(id);
+  while (s && !vistas.has(s.id)) {
+    vistas.add(s.id);
+    const otra = siguiente.get(s.id);
+    if (!otra || vistas.has(otra.id)) return s;
+    s = otra;
+  }
+  return s;
+}
+
+/** Cómo terminó una llamada de resell o de testimonio, con lo que se cargó en su fila de Resell. */
+function desenlaceDeResell(r: Pick<Resell, "estado" | "testimonio">, deLaLlamada: Desenlace): Desenlace {
+  if (resellNoSePresento(r.estado)) return NO_SE_PRESENTO;
+  if (r.testimonio === "Se reagenda") return REPROGRAMO;
+  if (deLaLlamada === CON_CIERRE || estadosDeResell(r.estado).some((x) => tonoDeResell(x) === "ok")) return CON_CIERRE;
+  /* «Seguimiento», «2da Agenda»: ya se dijo algo, pero todavía no cerró. Resuelto o no, hoy está sin cierre. */
+  return resellResuelto(r.estado) || estadosDeResell(r.estado).length > 0 || r.testimonio ? SIN_CIERRE : deLaLlamada;
+}
+
 /** El estado de una llamada, igual en toda la app. */
 export function estadoVisible(e: EstadoParaLlamadas, s: Sesion, ahora = Date.now()): EstadoVisible {
   const c = contexto(e);
   const fila = c.filas.get(s.id);
   const auto = fila ? (fila.estadoAuto ? fila.estadoLlamada : "") : estadoAutomatico(s, c.opciones, false);
-  return estadoDe(s, {
+  const ver = estadoDe(s, {
     opciones: c.opciones, auto, ahora,
     deVenta: Boolean(fila) || c.tablas.some((t) => entraEnTabla(s, t)),
     venta: Boolean(fila?.venta),
   });
+
+  /* De resell o de testimonio: manda lo que se cargó en Resell (varios estados y, si grabó, el testimonio). */
+  const r = c.deResell.get(s.id);
+  if (r) {
+    const dice = [...(r.testimonio ? [r.testimonio] : []), ...estadosDeResell(r.estado)];
+    if (!dice.length) return { ...ver, resell: r };
+    const tonos = dice.map(tonoDeResell);
+    const tono = tonos.includes("ok") ? "ok" : tonos.includes("malo") ? "malo" : "aviso";
+    return {
+      ...ver, resell: r, texto: dice.join(" · "), opcion: undefined, color: COLOR_DE_RESELL[tono], auto: false, vacio: false,
+      sinCargar: false, desenlace: desenlaceDeResell(r, ver.desenlace),
+    };
+  }
+
+  /* La que se movió: no está sin cargar ni cancelada, es otra la que vale. Si alguien le cargó un estado a mano, se sigue viendo ése
+     (y también a cuál pasó). */
+  if (reprogramada(s, c.siguiente)) {
+    const pasoA = ultimaDe(s.id, c.siguiente);
+    return s.estadoLlamada
+      ? { ...ver, pasoA }
+      : { ...ver, pasoA, texto: REPROGRAMO, opcion: undefined, color: COLOR_AVISO[REPROGRAMO], auto: true, vacio: true, sinCargar: false };
+  }
+
+  if (ver.sinCargar && esLlamadaDeResell(s)) return { ...ver, texto: EN_RESELL, color: "gris1", sinCargar: false };
+  return ver;
 }
 
 /* ==================================================================

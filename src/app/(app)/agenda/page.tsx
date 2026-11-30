@@ -8,9 +8,12 @@ import { ModalForm, Confirmar } from "@/components/ui/Modal";
 import { Drawer, Dato } from "@/components/ui/Drawer";
 import { DateRangePicker, diaDeNegocio, rangoDePreset } from "@/components/ui/DateRangePicker";
 import { fueraDelPeriodo } from "@/lib/agenda-fuera-del-periodo";
+import { inicioDeLaHistoria } from "@/lib/inicio-historia";
+import { buscarPersonas } from "@/lib/texto-parecido";
 import { CopiarLink, Filtro, FiltroMulti, opcionesDe, SIN, type OpcionFiltro } from "@/components/ui/Filtros";
 import { Origen } from "@/components/leads/Origen";
 import { EstadoDeLlamada, EstadoEditable } from "@/components/estados/EstadoLlamada";
+import { EstadoDeResell, PasoA } from "@/components/estados/EstadoDeResell";
 import { PasarLlamadas } from "@/components/closers/PasarLlamadas";
 import { sePuedePasar, usePuedePasarLlamadas } from "@/components/closers/usePasarLlamadas";
 import { ETIQUETA_CANAL } from "@/lib/calendly";
@@ -20,7 +23,7 @@ import { bajarCSV, clasesDe, crmDeDescarga, tablaDeDescarga, type FilaDescarga }
 import { diaUtm, fuenteDeUtm } from "@/lib/utm-estandar";
 import { aURL, elegidosValidos, pasaFiltro } from "@/lib/filtro-multiple";
 import { estadoAutomatico, opcionesDe as opcionesDelCrm } from "@/lib/crm";
-import { esDeVenta, estadoVisible, HECHA, POR_VENIR, SIN_CARGAR } from "@/lib/estados";
+import { EN_RESELL, esDeVenta, estadoVisible, HECHA, POR_VENIR, REPROGRAMO, SIN_CARGAR } from "@/lib/estados";
 import { evaluarAgenda, textoEvaluacion } from "@/lib/calificacion";
 import { pasadaDe } from "@/lib/pasada-closer";
 import { CamposExtra, DatosExtra } from "@/components/ui/CamposExtra";
@@ -164,8 +167,10 @@ export default function Agenda() {
   const limites = useMemo(() => {
     const dias = e.sesiones.map(diaDe).filter(Boolean).sort();
     const ultimo = dias[dias.length - 1];
-    return { min: dias[0] ?? null, max: ultimo && ultimo > hoy ? ultimo : hoy };
-  }, [e.sesiones, hoy]);
+    /* «Máximo» arranca donde arranca la historia (ventas y leads de 2025), no en la primera llamada cargada. */
+    return { min: inicioDeLaHistoria(e) ?? dias[0] ?? null, max: ultimo && ultimo > hoy ? ultimo : hoy };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [e.sesiones, e.ventas, e.leads, e.contactos, hoy]);
   const [rango, setRango] = useRangoURL("proximo", { futuro: true, limites });
 
   /* Las dos que eran pestañas se cortan también por la HORA, como antes:
@@ -226,7 +231,7 @@ export default function Agenda() {
   /* Cada desplegable ofrece lo que existe en las llamadas. Los estados, en
      el orden del Airtable y, al final, lo que todavía no tiene estado. */
   const opciones = useMemo<Record<Faceta, OpcionFiltro[]>>(() => {
-    const orden = [...opcionesDelCrm(e.ajustes, "estadoLlamada").map((o) => o.nombre), HECHA, SIN_CARGAR, POR_VENIR];
+    const orden = [...opcionesDelCrm(e.ajustes, "estadoLlamada").map((o) => o.nombre), HECHA, REPROGRAMO, SIN_CARGAR, EN_RESELL, POR_VENIR];
     const textoDeFuente = new Map(e.sesiones.flatMap((s) => { const x = fuenteDeUtm(s.utm); return x ? [[x.valor, x.texto] as const] : []; }));
     const lugar = (t: string) => { const i = orden.indexOf(t); return i < 0 ? orden.length : i; };
     return {
@@ -255,9 +260,12 @@ export default function Agenda() {
   /* Las llamadas que quedan, y cuántas hay de cada opción. Cada desplegable
      cuenta sobre lo que dejan pasar los DEMÁS filtros, el período y la
      búsqueda: el número dice cuántas vas a ver si lo elegís. */
-  const { visibles, cuentas, fuera } = useMemo(() => {
+  const { visibles, cuentas, fuera, parecidos } = useMemo(() => {
     const t = normal(busca.trim());
-    const base = t ? enPeriodo.filter((s) => normal(`${s.invitado} ${s.email ?? ""}`).includes(t)) : enPeriodo;
+    /* Por nombre, mail o palabras sueltas; si nadie se llama así tal cual, los más parecidos (lib/texto-parecido.ts). */
+    const hallada = buscarPersonas(e.sesiones, busca, (s) => [s.invitado, s.email]);
+    const coincide = new Set(hallada.filas.map((s) => s.id));
+    const base = t ? enPeriodo.filter((s) => coincide.has(s.id)) : enPeriodo;
     const pasa = (s: Sesion, salvo?: Faceta) => FACETAS.every((k) => k === salvo || pasaFiltro(f[k], valor(k, s)));
     const cuentas = Object.fromEntries(FACETAS.map((k) => {
       const m = new Map<string, number>();
@@ -269,9 +277,9 @@ export default function Agenda() {
        Sin nada que recorte no hay qué avisar: lo de afuera es, simplemente, otro período. */
     const hayCorte = t !== "" || FACETAS.some((k) => f[k].length > 0);
     const fuera = hayCorte
-      ? fueraDelPeriodo(e.sesiones, enPeriodo, (s) => Boolean(diaDe(s)), (s) => (!t || normal(`${s.invitado} ${s.email ?? ""}`).includes(t)) && pasa(s))
+      ? fueraDelPeriodo(e.sesiones, enPeriodo, (s) => Boolean(diaDe(s)), (s) => (!t || coincide.has(s.id)) && pasa(s))
       : 0;
-    return { visibles, cuentas, fuera };
+    return { visibles, cuentas, fuera, parecidos: hallada.parecidos };
   }, [e.sesiones, enPeriodo, busca, f, alReves, valor]);
 
   const porDia = useMemo(() => {
@@ -465,6 +473,12 @@ export default function Agenda() {
           {AGENDAR_A_MANO && <Button sm variante="primary" icono={<Plus size={15} />} onClick={() => setForm(VACIA(e.ajustes.tiposSesion[0] ?? "Sesión"))}>Agendar</Button>}
         </div>
 
+        {parecidos && (
+          <div className="aviso-tipo" role="status">
+            <Search size={15} aria-hidden />
+            <span>Nadie se llama «{busca.trim()}» tal cual: {visibles.length + fuera === 1 ? "es el más parecido" : "son los más parecidos"}.</span>
+          </div>
+        )}
         {fuera > 0 && (
           <div className="aviso-tipo" role="status">
             <CalendarDays size={15} aria-hidden />
@@ -499,8 +513,8 @@ export default function Agenda() {
                     <div className="t-sm t-subtle">{fechaLarga(d.toISOString()).split(" ").slice(1).join(" ")}</div>
                   </div>
                   <div className="stack-2">
-                    {items.map((s) => (
-                      <div key={s.id} className="agenda-item" onClick={() => abrirLlamada(s) ?? setVer(s.id)} role="button" tabIndex={0}
+                    {items.map((s) => { const ver = estadoDeSesion(s); return (
+                      <div key={s.id} className={`agenda-item${ver.pasoA ? " agenda-item--paso" : ""}`} onClick={() => abrirLlamada(s) ?? setVer(s.id)} role="button" tabIndex={0}
                         onKeyDown={(ev) => { if (ev.key === "Enter") abrirLlamada(s) ?? setVer(s.id); }}>
                         <span className="agenda-item__hora">{hora(s.inicia)}</span>
                         <span className="agenda-item__quien">
@@ -524,14 +538,25 @@ export default function Agenda() {
                           {/* Los dos estados de la llamada de venta: se cambian acá con
                               un clic y cambian en el CRM, la ficha y el cierre del día. */}
                           <span onClick={(ev) => ev.stopPropagation()} onKeyDown={(ev) => ev.stopPropagation()} className="agenda-item__estados">
-                            {estadoDeSesion(s).deVenta ? (
+                            {ver.resell ? (
+                              /* De resell o de testimonio: lo que se cargó en Resell, el mismo dato en los dos lados. */
+                              <EstadoDeResell sesion={s} ver={ver} />
+                            ) : ver.pasoA ? (
+                              /* Se reprogramó: no falta cargar nada acá; la que vale es la otra. */
+                              <>
+                                <PasoA ver={ver} />
+                                <EstadoDeLlamada ver={ver} />
+                              </>
+                            ) : ver.texto === EN_RESELL ? (
+                              <EstadoDeLlamada ver={ver} />
+                            ) : ver.deVenta ? (
                               <>
                                 <EstadoEditable sesion={s} campo="estadoPreCall" vacio="Pre-Call" />
                                 <EstadoEditable sesion={s} campo="estadoLlamada" />
                               </>
                             ) : (
                               <>
-                                <EstadoDeLlamada ver={estadoDeSesion(s)} />
+                                <EstadoDeLlamada ver={ver} />
                                 {s.estado === "agendada" && (
                                   <>
                                     <IconButton etiqueta="Marcar como hecha" onClick={() => cambiarEstado(s, "hecha")}><Check size={15} /></IconButton>
@@ -544,7 +569,7 @@ export default function Agenda() {
                           </span>
                         </span>
                       </div>
-                    ))}
+                    ); })}
                   </div>
                 </div>
               );
@@ -655,7 +680,14 @@ export default function Agenda() {
           }
         >
           <div className="stack-5">
-            {estadoDeSesion(sesionVista).deVenta ? (
+            {estadoDeSesion(sesionVista).resell ? (
+              <div className="row-wrap"><EstadoDeResell sesion={sesionVista} ver={estadoDeSesion(sesionVista)} grande /></div>
+            ) : estadoDeSesion(sesionVista).pasoA ? (
+              <div className="row-wrap">
+                <EstadoDeLlamada ver={estadoDeSesion(sesionVista)} grande />
+                <PasoA ver={estadoDeSesion(sesionVista)} />
+              </div>
+            ) : estadoDeSesion(sesionVista).deVenta ? (
               /* Los mismos dos estados del CRM y la ficha. */
               <div className="agenda-estados">
                 <div>
@@ -675,7 +707,7 @@ export default function Agenda() {
               </div>
             )}
 
-            {!estadoDeSesion(sesionVista).deVenta && sesionVista.estado === "agendada" && (
+            {!estadoDeSesion(sesionVista).deVenta && !estadoDeSesion(sesionVista).resell && sesionVista.estado === "agendada" && (
               <div>
                 <div className="t-label" style={{ marginBottom: 10 }}>¿Cómo salió?</div>
                 <div className="row-wrap">

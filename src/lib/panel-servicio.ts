@@ -8,6 +8,7 @@ import { estaAfuera, pedidoDeReanudar, queCuota } from "./reanudar-accesos";
 import { esOutboarding } from "./outboarding";
 import { money } from "./format";
 import { diaDeNegocio } from "./dia-negocio";
+import { diaQueCompletoLaReserva } from "./reservas";
 import { crearMotor, uno, varios, type ColumnaCs, type OrdenCs } from "./tabla-cs";
 
 /* ==================================================================
@@ -228,7 +229,8 @@ export function panelDeServicio(e: EstadoApp, hoy: string, ahora: Date = new Dat
   const desactualizados = activosTodos.length - activos.length;
 
   /* Los dos primeros contactos que faltan (más abajo): el que ya está en «Alumnos nuevos» no se repite en «Arrancan o retoman». */
-  const deIngreso = new Map(activos.map((c) => [c.id, contactosDeIngreso(c, hoy)] as const));
+  const completo = new Map(activos.map((c) => [c.id, diaQueCompletoLaReserva(c.venta)] as const));
+  const deIngreso = new Map(activos.map((c) => [c.id, contactosDeIngreso({ ...c, completoReserva: completo.get(c.id) }, hoy)] as const));
 
   /* ---------- Arrancan o retoman (demora de inicio, pausas e inicio más adelante, lib/pausas.ts) ----------
      El día en que termina la demora o la pausa hay que hablarle para que arranque: aparece unos días antes y queda hasta
@@ -272,7 +274,7 @@ export function panelDeServicio(e: EstadoApp, hoy: string, ahora: Date = new Dat
       const d = deIngreso.get(c.id)!.desdeElIngreso;
       return {
         clave: c.id, alumnoId: c.id, nombre: c.nombre, dias: d, cuando: cuandoEs(d), ...contactoDe(c),
-        detalle: `Entró el ${formatoDia(c.inicio, hoy)}${c.enReserva ? " · reserva" : ""}${c.plan ? ` · ${c.plan}` : ""} · falta la bienvenida`,
+        detalle: `${completo.get(c.id) ? `Completó la reserva el ${formatoDia(completo.get(c.id)!, hoy)}` : `Entró el ${formatoDia(c.inicio, hoy)}`}${c.enReserva ? " · reserva" : ""}${c.plan ? ` · ${c.plan}` : ""} · falta la bienvenida`,
         /* El día que entra todavía está a tiempo; desde el día siguiente, tarde. */
         tono: d >= 1 ? "rojo" : "ambar",
       };

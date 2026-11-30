@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { nubeServidor } from "@/lib/servidor";
-import { sincronizar } from "@/lib/contratos-servidor";
+import { reintentarContratosQueNoSalieron, sincronizar } from "@/lib/contratos-servidor";
 import { conectarAvisoSolo, type Contrato } from "@/lib/contratos";
 import { clavePandadoc, crearSuscripcion } from "@/lib/pandadoc-servidor";
 import { randomBytes } from "node:crypto";
@@ -66,6 +66,8 @@ export async function GET(req: Request) {
       console.error("[cron contratos]", c.id, e instanceof Error ? e.message : String(e));
     }
   }
+  /* Los que no salieron porque PandaDoc todavía los estaba armando (o no contestó): se vuelven a mandar solos (30/11). */
+  const reintentos = await reintentarContratosQueNoSalieron(db).catch((e) => ({ error: e instanceof Error ? e.message : String(e) }));
   /* Las ventas canceladas o reembolsadas: su contrato sin firmar se anula y los accesos de la app se sacan (Liliana, 27/11). Apenas se da
      de baja lo hace /api/contratos/baja desde la pantalla; esto es por si ese pedido no salió. */
   const ventasDeBaja = await pasarBajasDeVentas(db).catch((e) => ({ error: e instanceof Error ? e.message : String(e) }));
@@ -79,7 +81,7 @@ export async function GET(req: Request) {
   const cortes = await pasarCortes(db).catch((e) => ({ error: e instanceof Error ? e.message : String(e) }));
   /* Quien pasó a Downsell por falta de pago con accesos que no dio la app: el día que termina, Customer Success saca el contenido a mano. */
   const finesDeBaja = await avisarFinesDeBaja(db).catch((e) => ({ error: e instanceof Error ? e.message : String(e) }));
-  return NextResponse.json({ ok: true, aviso, bot, grupos, cuentas, revisados: lista.length, cambiaron, fallaron, ventasDeBaja, outboarding, bajas, reanudar, cortes, finesDeBaja, ...(sueltos.error ? { sueltos: sueltos.error.message } : {}) });
+  return NextResponse.json({ ok: true, aviso, bot, grupos, cuentas, revisados: lista.length, cambiaron, fallaron, reintentos, ventasDeBaja, outboarding, bajas, reanudar, cortes, finesDeBaja, ...(sueltos.error ? { sueltos: sueltos.error.message } : {}) });
 }
 
 /* El aviso de PandaDoc de producción se conecta solo la primera vez (Juan Cruz, 20/10: «dejalo listo»): la clave

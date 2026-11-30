@@ -2,8 +2,9 @@ import type { Ajustes, CampoOpcionesCrm, CampoPersonalizado, ColorCrm, Contacto,
 import { filasCrm, opcionesDe, partir, sinTildes, type FilaCrm } from "./crm";
 import { diaDeNegocio } from "./dia-negocio";
 import { eventoDeUtm, fuenteDeUtm, leerUtm, NOMBRE_FUNNEL } from "./utm-estandar";
-import { CANCELADA, CON_CIERRE, esImportada, estadoDe, NO_SE_PRESENTO, POR_VENIR, SIN_CARGAR, SIN_CIERRE } from "./estados";
+import { CANCELADA, CON_CIERRE, esImportada, estadoVisible, NO_SE_PRESENTO, POR_VENIR, SIN_CARGAR, SIN_CIERRE } from "./estados";
 import { conCorrecciones, corregidoDe, edadDeDia, nacimientoDeRespuestas, respuestaPerfil, textoDeDia, type CampoPerfil, type Corregido } from "./perfil";
+import { buscarPersonas, type Busqueda } from "./texto-parecido";
 import type { CambiosLlamada } from "./store";
 import { COBROS_EN_CERO, cobrosPorVenta, quienEs, sumarCobros, type CobrosDeVenta } from "./control-cobros";
 import { devolucionesDeVenta } from "./devoluciones";
@@ -154,7 +155,7 @@ export function anguloDe(ad: string): string {
 
 export function filasTabla(
   e: Pick<EstadoApp, "sesiones" | "contactos" | "ajustes" | "webinars" | "ventas" | "productos" | "leads">
-    & Partial<Pick<EstadoApp, "pagos" | "cuotas" | "procesadores" | "equipo" | "devoluciones">>,
+    & Partial<Pick<EstadoApp, "pagos" | "cuotas" | "procesadores" | "equipo" | "devoluciones" | "resells">>,
   ahora = Date.now(),
 ): FilaTabla[] {
   const hoy = diaDeNegocio(new Date(ahora).toISOString());
@@ -196,7 +197,6 @@ export function filasTabla(
   const contactos = new Map(e.contactos.map((c) => [c.id, c]));
   const leads = new Map(e.leads.map((l) => [l.id, l]));
   const webinarsOrdenados = webinarsPorFecha(e.webinars ?? []);
-  const estados = opcionesDe(e.ajustes, "estadoLlamada");
   return filasCrm(e).map((f) => {
     const s = f.sesion;
     const c = contactos.get(s.contactoId ?? "") ?? contactos.get(s.leadId ?? "");
@@ -205,8 +205,8 @@ export function filasTabla(
     const qa = conCorrecciones(s.respuestas, corregido);
     const nacimiento = nacimientoDeRespuestas(qa);
     const { ad, campania } = adDe(s, c);
-    /* El mismo estado que se ve en la grilla, la Agenda y la ficha. */
-    const ver = estadoDe(s, { opciones: estados, auto: f.estadoAuto ? f.estadoLlamada : "", venta: Boolean(f.venta), ahora });
+    /* El mismo estado que se ve en la grilla, la Agenda y la ficha (también el que se cargó en Resell). */
+    const ver = estadoVisible(e, s, ahora);
     return {
       id: f.id, fila: f, sesion: s, personaId: f.personaId,
       nombre: f.nombre, llamada: s.inicia, dia: diaDeNegocio(s.inicia), closer: f.closer,
@@ -882,10 +882,17 @@ export function coincideBusqueda(f: FilaTabla, q: string): boolean {
 }
 
 /** Las llamadas que se ven: las del período y las que coinciden con lo que se busca. Buscar a alguien es mirar TODO el historial: con algo
- *  escrito en el buscador el período no recorta (Mariano, 26/10: el período recordado del día anterior no le dejaba encontrar a Jacob). */
+ *  escrito en el buscador el período no recorta (Mariano, 26/10: el período recordado del día anterior no le dejaba encontrar a Jacob).
+ *  Si nadie coincide tal cual, los más parecidos (Mariano, 30/11: «solomon» y en la base es Salomon): `buscarLlamadas` dice cuál fue. */
 export function llamadasQueSeVen(todas: readonly FilaTabla[], rango: { desde: string; hasta: string }, q: string): FilaTabla[] {
-  const buscando = q.trim().length > 0;
-  return todas.filter((f) => (buscando || (f.dia >= rango.desde && f.dia <= rango.hasta)) && coincideBusqueda(f, q));
+  return buscarLlamadas(todas, rango, q).filas;
+}
+
+export function buscarLlamadas(todas: readonly FilaTabla[], rango: { desde: string; hasta: string }, q: string): Busqueda<FilaTabla> {
+  if (!q.trim()) return { filas: todas.filter((f) => f.dia >= rango.desde && f.dia <= rango.hasta), parecidos: false };
+  const exactas = todas.filter((f) => coincideBusqueda(f, q));
+  if (exactas.length) return { filas: exactas, parecidos: false };
+  return buscarPersonas(todas, q, (f) => [f.nombre, f.email, f.telefono, f.closer, f.notas], (f) => [f.nombre, f.email]);
 }
 
 /** Los valores de una columna para su filtro, con cuántas filas tiene cada
