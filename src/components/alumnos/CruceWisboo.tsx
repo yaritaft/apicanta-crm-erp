@@ -148,7 +148,7 @@ export function CruceWisboo() {
       <span className="stack-1" style={{ minWidth: 0 }}>
         <span className="truncate">{f.nombre}</span>
         {f.alumno && (f.grupo === "parecido" || (f.grupo !== "ok" && f.grupo !== "revisar" && f.alumno.nombre !== f.nombre)) && <span className="t-sm t-subtle truncate">Ficha: {f.alumno.nombre}{f.alumno.email && f.alumno.email !== f.email ? ` · ${f.alumno.email}` : ""}</span>}
-        {f.comoDelEquipo && (f.grupo === "no-esta" || f.grupo === "parecido") && <span className="t-sm" style={{ color: "var(--warning)" }}>¿Es del equipo? Se llama como {f.comoDelEquipo}</span>}
+        {f.comoDelEquipo && (f.grupo === "no-esta" || f.grupo === "parecido") && <span className="t-sm truncate" style={{ color: "var(--warning)" }} title={`Se llama como ${f.comoDelEquipo}, que es del equipo`}>¿Es del equipo?</span>}
         {!f.alumno && f.personaId && <span className="t-sm t-subtle">{f.compro ? "Compró, sin ficha de alumno" : "Está como lead, sin ficha de alumno"}</span>}
       </span>
     ) },
@@ -170,7 +170,7 @@ export function CruceWisboo() {
     }] : []),
   ];
   const conBotones = edita && (vista === "no-esta" || vista === "parecido" || vista === "afuera" || vista === "no-es-alumno");
-  const columnas: Columna<F>[] = [...(corta ? todas.filter((x) => x.clave !== "progreso" && x.clave !== "ultimaClase" && x.clave !== "desde") : todas),
+  const columnas: Columna<F>[] = [...(corta ? todas.filter((x) => x.clave !== "progreso" && x.clave !== "ultimaClase" && x.clave !== "desde") : vista === "no-esta" ? todas.filter((x) => x.clave !== "ultimaClase") : todas),
     /* A la vista, no al pasar el mouse: es lo que hay que hacer en esa lista. */
     ...(conBotones ? [{ clave: "hacer", titulo: "", celda: (f: F) => <span onClick={(ev) => ev.stopPropagation()} onKeyDown={(ev) => ev.stopPropagation()} style={{ display: "inline-flex" }}>{botonesDe(f)}</span> }] : [])];
   const cuenta = (v: Vista) => (v === "sin-wisboo" ? c.sinWisboo.length : v === "todos" ? c.conAcceso - c.porGrupo["no-es-alumno"] : c.porGrupo[v as GrupoWisboo]);
