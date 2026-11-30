@@ -67,7 +67,7 @@ const TAREA: Record<SeccionServicio["id"], { icono: React.ReactNode; tono: strin
   nuevos: { icono: <UserPlus size={16} />, tono: "var(--info)", pide: "día 1: falta la bienvenida" },
   semanal: { icono: <CalendarCheck size={16} />, tono: "var(--brand)", pide: "día 7: falta el contacto semanal" },
   contactar: { icono: <PhoneCall size={16} />, tono: "var(--danger)", pide: "cada 20 días: ya le toca" },
-  vuelven: { icono: <PlayCircle size={16} />, tono: "var(--success)", pide: "termina su pausa o su demora" },
+  vuelven: { icono: <PlayCircle size={16} />, tono: "var(--success)", pide: "arranca o termina su pausa" },
   esperanVenta: { icono: <Hourglass size={16} />, tono: "var(--warning)", pide: "el closer no cargó la venta" },
   renovar: { icono: <CalendarClock size={16} />, tono: "var(--warning)", pide: "renovar o dar de baja" },
   resells: { icono: <Repeat2 size={16} />, tono: "var(--brand)", pide: "el closer no dijo en qué quedó" },

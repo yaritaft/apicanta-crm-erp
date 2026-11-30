@@ -297,6 +297,9 @@ function HojaDeUnServicio({ e, p, f, venta, producto, conChat, reserva }: {
     ? `Contando desde el ${formatoDia(cfg.contarDesde, hoy)}, cuando arrancó la app: el último contacto (${formatoDia(f.ultimoContacto, hoy)}) es de antes.`
     : undefined;
 
+  /* Todavía no arrancó (el contrato empieza más adelante, o la demora): por qué el próximo contacto es tan lejos (Lili, 30/11). */
+  const hastaQueArranque = f.porArrancar && f.proximo === f.inicioReal ? "El día que arranca: hasta entonces no le toca." : undefined;
+
   /* ---------- La cabecera del servicio ---------- */
   const faltan = CUENTAN.filter((c) => estaVacio(f, c)).length;
   const etapa = ETAPAS_DEL_ALUMNO.find((x) => x.id === etapaDelFollowUp(f.followUp));
@@ -556,7 +559,7 @@ function HojaDeUnServicio({ e, p, f, venta, producto, conChat, reserva }: {
             {dato("contactoInicial", false)}
             {dato("contactoSemana", false)}
             {dato("ultimoContacto", false)}
-            <FilaServicio icono={ICONO.proximo} rotulo="Próximo contacto" detalle={sinSeguimiento ?? desdeLaApp}>
+            <FilaServicio icono={ICONO.proximo} rotulo="Próximo contacto" detalle={sinSeguimiento ?? hastaQueArranque ?? desdeLaApp}>
               {sinSeguimiento ? <span className="hs-guion">No le toca</span>
                 : <span className="t-num">{formatoDia(f.proximo, hoy)}<span className="t-subtle"> · {textoDeAtraso(f.atraso).toLowerCase()}</span></span>}
             </FilaServicio>

@@ -17,7 +17,7 @@ import { puedeEditar } from "@/lib/permisos";
 import { useTablaURL } from "@/lib/useParamsURL";
 import {
   aContactarHoy, aplicarCadencia, aplicarContacto, aplicarCorreccion, aplicarDejoDeContestar, aplicarNoContesto,
-  configSeguimiento, filasDeSeguimiento, formatoDia, hoyDelNegocio, textoDeAtraso,
+  configSeguimiento, filasDeSeguimiento, formatoDia, hoyDelNegocio, proximoContactoDe, textoDeAtraso, textoDelProximo,
   type FilaSeguimiento, type SituacionSeguimiento,
 } from "@/lib/seguimiento";
 import type { Alumno, ConfigSeguimiento, ID, SeguimientoAlumno } from "@/lib/types";
@@ -41,6 +41,10 @@ export function useGestos() {
   const toast = useToast();
   const hoy = hoyDelNegocio();
 
+  /* Lo que se avisa es lo mismo que después muestra la ficha: con la fecha de inicio, la demora y las pausas (Lili, 30/11: el aviso y el
+     historial de Matias Musso decían «20 dic» y su programa empieza el 15/03/27). */
+  const toca = (s: SeguimientoAlumno, f: FilaDeGesto) => textoDelProximo(proximoContactoDe(s, f.alumno, hoy), hoy);
+
   /* Una acción que cambia el seguimiento y ofrece deshacerla. */
   function hacer(f: FilaDeGesto, cambio: (s: SeguimientoAlumno, quien: string) => SeguimientoAlumno,
     detalle: (s: SeguimientoAlumno) => string, aviso: (s: SeguimientoAlumno) => string) {
@@ -56,13 +60,13 @@ export function useGestos() {
   return {
     contacte: (f: FilaDeGesto) => hacer(
       f, (s, q) => aplicarContacto(s, hoy, q, undefined, diaDeNegocio(f.alumno.inicio)),
-      (s) => `Se lo contactó. Próximo contacto: ${formatoDia(s.proximoContacto)} (cada ${s.cadenciaDias} días).`,
-      (s) => `Listo: contactaste a ${f.alumno.nombre}. Le toca de nuevo el ${formatoDia(s.proximoContacto)}.`,
+      (s) => `Se lo contactó. Próximo contacto: ${toca(s, f)} (cada ${s.cadenciaDias} días).`,
+      (s) => `Listo: contactaste a ${f.alumno.nombre}. Le toca de nuevo el ${toca(s, f)}.`,
     ),
     noContesto: (f: FilaDeGesto, cfg: ConfigSeguimiento) => hacer(
       f, (s, q) => aplicarNoContesto(s, hoy, cfg, q),
-      (s) => `No contestó (intento ${s.intentosSinRespuesta}). Se vuelve a probar el ${formatoDia(s.proximoContacto)}.`,
-      (s) => `${f.alumno.nombre} no contestó. Se vuelve a probar el ${formatoDia(s.proximoContacto)}.`,
+      (s) => `No contestó (intento ${s.intentosSinRespuesta}). Se vuelve a probar el ${toca(s, f)}.`,
+      (s) => `${f.alumno.nombre} no contestó. Se vuelve a probar el ${toca(s, f)}.`,
     ),
     dejoDeContestar: (f: FilaDeGesto, dejo: boolean) => hacer(
       f, (s, q) => aplicarDejoDeContestar(s, dejo, q),
@@ -71,8 +75,8 @@ export function useGestos() {
     ),
     cadencia: (f: FilaDeGesto, dias: number, cfg: ConfigSeguimiento) => hacer(
       f, (s, q) => aplicarCadencia(s, dias, f.alumno, q, undefined, cfg.contarDesde),
-      (s) => `Cadencia: cada ${dias} días. Próximo contacto: ${formatoDia(s.proximoContacto)}.`,
-      (s) => `${f.alumno.nombre}: cada ${dias} días. Le toca el ${formatoDia(s.proximoContacto)}.`,
+      (s) => `Cadencia: cada ${dias} días. Próximo contacto: ${toca(s, f)}.`,
+      (s) => `${f.alumno.nombre}: cada ${dias} días. Le toca el ${toca(s, f)}.`,
     ),
     correccion: (f: FilaDeGesto, que: "cv" | "linkedin", corregido: boolean) => hacer(
       f, (s, q) => aplicarCorreccion(s, que, corregido, hoy, q),
@@ -102,7 +106,7 @@ const SITUACION: Record<SituacionSeguimiento, { texto: string; ayuda: string }> 
 
 /* Cómo se calcula el próximo contacto: lo muestra el ícono de la columna. */
 const INFO_PROXIMO = {
-  ayuda: "El día en que le toca el próximo contacto. Después de cada «Lo contacté», es hoy más la cadencia del alumno (7, 15 o 20 días). Si «no contestó», se vuelve a probar a los pocos días. Si nunca se lo contactó, se cuenta desde que entró al programa.",
+  ayuda: "El día en que le toca el próximo contacto. Después de cada «Lo contacté», es hoy más la cadencia del alumno (7, 15 o 20 días). Si «no contestó», se vuelve a probar a los pocos días. Si nunca se lo contactó, se cuenta desde que entró al programa. Si todavía no arrancó o está en pausa, le toca el día en que arranca o retoma.",
   formula: "Último contacto (o día de ingreso) + cadencia en días",
   ejemplo: "Lo contactaste el 1 de octubre y su cadencia es de 15 días: le toca el 16 de octubre.",
 };

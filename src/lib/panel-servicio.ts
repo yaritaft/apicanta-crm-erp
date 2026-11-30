@@ -41,7 +41,7 @@ export { DIAS_PARA_CERRAR_RESELL, resellResuelto } from "./clientes-cs";
 export const DIAS_PARA_FIRMAR = 3;
 /** Hasta cuántos días después de que termina el contrato se lo sigue considerando «en servicio» (para renovarlo o darlo de baja). */
 export const DIAS_DE_GRACIA = 45;
-/* «Arrancan o retoman» los muestra unos días antes de que termine la demora o la pausa, para avisarle. */
+/* «Arrancan o retoman» los muestra unos días antes de que termine la demora o la pausa (o llegue su fecha de inicio), para avisarle. */
 export const DIAS_ANTES_DE_RETOMAR = 3;
 
 const sinTildes = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
@@ -227,17 +227,28 @@ export function panelDeServicio(e: EstadoApp, hoy: string, ahora: Date = new Dat
   const activos = activosTodos.filter((c) => !vencidoHaceMucho(c));
   const desactualizados = activosTodos.length - activos.length;
 
-  /* ---------- Arrancan o retoman (demora de inicio y pausas, lib/pausas.ts) ----------
+  /* Los dos primeros contactos que faltan (más abajo): el que ya está en «Alumnos nuevos» no se repite en «Arrancan o retoman». */
+  const deIngreso = new Map(activos.map((c) => [c.id, contactosDeIngreso(c, hoy)] as const));
+
+  /* ---------- Arrancan o retoman (demora de inicio, pausas e inicio más adelante, lib/pausas.ts) ----------
      El día en que termina la demora o la pausa hay que hablarle para que arranque: aparece unos días antes y queda hasta
-     que alguien lo contacta (o pasa una semana). Mientras está en pausa no le toca el contacto de seguimiento. */
-  const vuelve = new Map<ID, { tipo: "demora" | "pausa"; hasta: string; dias: number }>();
+     que alguien lo contacta (o pasa una semana). Mientras está en pausa no le toca el contacto de seguimiento.
+     También el que arranca después de haber comprado porque lo dice su contrato (Lili, 30/11: Matias Musso compró el 30/11 y
+     empieza el 15/03/27): no tiene una demora cargada, la fecha es su inicio. */
+  const vuelve = new Map<ID, { tipo: "demora" | "pausa" | "inicio"; hasta: string; dias?: number }>();
+  const enEstosDias = (c: (typeof activos)[number], dia: string) => {
+    const d = diasEntre(dia, hoy);
+    return d >= -DIAS_ANTES_DE_RETOMAR && d <= 7 && !(c.ultimoContacto && c.ultimoContacto >= dia);
+  };
   for (const c of activos) {
     for (const p of c.seg.pausas ?? []) {
-      const d = diasEntre(p.hasta, hoy);
-      if (d < -DIAS_ANTES_DE_RETOMAR || d > 7) continue;
-      if (c.ultimoContacto && c.ultimoContacto >= p.hasta) continue;
-      vuelve.set(c.id, { tipo: p.tipo, hasta: p.hasta, dias: diasDe(p) });
+      if (enEstosDias(c, p.hasta)) vuelve.set(c.id, { tipo: p.tipo, hasta: p.hasta, dias: diasDe(p) });
     }
+    if (vuelve.has(c.id) || c.enReserva || !c.inicio || c.inicioReal !== c.inicio || !enEstosDias(c, c.inicio)) continue;
+    const compra = c.venta ? diaDeNegocio(c.venta.fecha) : "";
+    /* El que entra y arranca enseguida es un alumno nuevo: su lista es la de la bienvenida. */
+    const masAdelante = c.inicio > hoy || (compra !== "" && diasEntre(compra, c.inicio) > DIAS_ANTES_DE_RETOMAR && !deIngreso.get(c.id)!.inicial);
+    if (masAdelante) vuelve.set(c.id, { tipo: "inicio", hasta: c.inicio });
   }
   const vuelven = activos.filter((c) => vuelve.has(c.id)).map((c): ItemServicio => {
     const v = vuelve.get(c.id)!;
@@ -245,7 +256,9 @@ export function panelDeServicio(e: EstadoApp, hoy: string, ahora: Date = new Dat
     const cuando = d === 0 ? "hoy" : d < 0 ? `el ${formatoDia(v.hasta, hoy)}` : `desde el ${formatoDia(v.hasta, hoy)}`;
     return {
       clave: c.id, alumnoId: c.id, nombre: c.nombre, dias: d, cuando: cuandoEs(d), ...contactoDe(c),
-      detalle: v.tipo === "demora" ? `Arranca ${cuando} (demora de inicio de ${v.dias} días)` : `Retoma ${cuando} después de ${v.dias} días de pausa`,
+      detalle: v.tipo === "demora" ? `Arranca ${cuando} (demora de inicio de ${v.dias} días)`
+        : v.tipo === "inicio" ? `Arranca ${cuando} (su fecha de inicio)`
+        : `Retoma ${cuando} después de ${v.dias} días de pausa`,
       tono: d >= 3 ? "rojo" : d >= 0 ? "ambar" : "neutro",
     };
   });
@@ -254,7 +267,6 @@ export function panelDeServicio(e: EstadoApp, hoy: string, ahora: Date = new Dat
      Lili, 13/11: «los dos primeros son los más importantes y necesitamos tenerlos bien identificados para no dejar pasar ningún
      ingreso ni el primer seguimiento». La bienvenida es de TODOS, también de las reservas (el 12/11 entraron cuatro reservas y la
      lista decía «1»: las reservas estaban excluidas). El semanal y el de cada 20 días sí esperan a que pague lo que falta. */
-  const deIngreso = new Map(activos.map((c) => [c.id, contactosDeIngreso(c, hoy)] as const));
   const nuevos = activos.filter((c) => deIngreso.get(c.id)!.inicial)
     .map((c): ItemServicio => {
       const d = deIngreso.get(c.id)!.desdeElIngreso;
@@ -401,7 +413,7 @@ export function panelDeServicio(e: EstadoApp, hoy: string, ahora: Date = new Dat
   }
 
   /* ---------- Reportes semanales ---------- */
-  const reportes = activos.filter((c) => c.reporte.estado === "Inactivo" && !c.pausa && !c.enReserva).map((c): ItemServicio => ({
+  const reportes = activos.filter((c) => c.reporte.estado === "Inactivo" && !c.pausa && !c.porArrancar && !c.enReserva).map((c): ItemServicio => ({
     clave: c.id, alumnoId: c.id, nombre: c.nombre, dias: c.reporte.semanasSin, ...contactoDe(c),
     cuando: c.reporte.semanasSin ? `${c.reporte.semanasSin} sem` : "inactivo",
     detalle: c.reporte.semanasSin ? `${c.reporte.semanasSin} ${c.reporte.semanasSin === 1 ? "semana" : "semanas"} sin mandar el reporte` : "Marcado como inactivo en su reporte",
@@ -445,7 +457,7 @@ export function panelDeServicio(e: EstadoApp, hoy: string, ahora: Date = new Dat
     seccion({ id: "nuevos", titulo: "Alumnos nuevos", corto: "Nuevos", vacio: "No entró nadie nuevo sin su bienvenida.", regla: `Día 1: el día que entra se le da la bienvenida y se hace el primer contacto (también las reservas). Queda acá hasta que se lo contacta, hasta ${DIAS_NUEVO} días después de entrar.`, verTodos: { texto: "Ver Clientes del programa", href: "/alumnos?seccion=clientes" } }, nuevos, masViejoPrimero),
     seccion({ id: "semanal", titulo: "Contacto semanal", corto: "Semanal", vacio: "Nadie cumplió la primera semana sin su contacto.", regla: `Día ${DIA_CONTACTO_SEMANAL}: a los ${DIA_CONTACTO_SEMANAL} días de haber arrancado se le hace el seguimiento de la primera semana. Las reservas esperan a pagar lo que falta.`, verTodos: { texto: "Ver Clientes del programa", href: "/alumnos?seccion=clientes" } }, semanal, masViejoPrimero),
     seccion({ id: "contactar", titulo: "Seguimiento 20D", corto: "20D", regla: "Después del día 1 y del día 7, se los contacta cada 20 días desde el último contacto: su próximo seguimiento ya venció o toca hoy.", vacio: "Nadie para el seguimiento de hoy. La lista se llena a medida que vencen los 20 días de cada alumno.", verTodos: { texto: "Ver la lista completa", href: "/alumnos?seccion=hoy" } }, contactar, masViejoPrimero),
-    seccion({ id: "vuelven", titulo: "Arrancan o retoman", corto: "Retoman", regla: "Termina su demora de inicio o su pausa: hablale para que arranque.", vacio: "Nadie termina una pausa ni una demora de inicio en estos días.", verTodos: { texto: "Ver Clientes del programa", href: "/alumnos?seccion=clientes" } }, vuelven, masViejoPrimero),
+    seccion({ id: "vuelven", titulo: "Arrancan o retoman", corto: "Retoman", regla: "Termina su demora de inicio o su pausa, o llega la fecha de inicio de su contrato: hablale para que arranque.", vacio: "Nadie arranca ni retoma en estos días.", verTodos: { texto: "Ver Clientes del programa", href: "/alumnos?seccion=clientes" } }, vuelven, masViejoPrimero),
     seccion({ id: "esperanVenta", titulo: "Esperan la venta del closer", corto: "Sin venta", regla: "Los diste de alta antes de que el closer cargara la venta: se unen solos cuando la carga. A los 3 días queda en rojo: avisale al closer.", vacio: "Todos los alumnos tienen su venta cargada.", verTodos: { texto: "Ver Clientes del programa", href: "/alumnos?seccion=clientes" } }, esperanVenta, masViejoPrimero),
     seccion({ id: "renovar", titulo: "Se les termina el contrato", corto: "Renovar", vacio: "Ningún contrato por vencer en los próximos 30 días.", regla: `Les quedan ${DIAS_PARA_RENOVAR} días o menos (o ya terminó y siguen activos): renovar o dar de baja.`, porPrograma: partesPorPrograma(renovar), verTodos: { texto: "Ver Clientes del programa", href: "/alumnos?seccion=clientes" } }, renovar, masCercanoPrimero),
     seccion({ id: "resells", titulo: "Resells y testimonios sin cierre", corto: "Resells", vacio: "Todos los resells y testimonios ya tienen su resultado.", regla: `La llamada ya pasó y quien la tomó no cargó cómo salió (si grabó el testimonio y el link, si compró). Le aparece en su panel hasta que lo cargue; a los ${DIAS_PARA_CERRAR_RESELL} días queda en rojo.`, verTodos: { texto: "Ver la agenda de resells", href: "/alumnos?seccion=resells" } }, sinCierre, masViejoPrimero),

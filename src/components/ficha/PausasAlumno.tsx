@@ -7,7 +7,7 @@ import { ModalForm } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import { acciones, nuevoId, useEstado } from "@/lib/store";
 import { conEgresoEscrito, egresoDeEsteCiclo, egresoDelPrograma, egresoEscritoAMano, type FilaCliente } from "@/lib/clientes-cs";
-import { conPausa, demoraDe, diasDe, diasDePausa, MAX_DEMORA_DIAS, MAX_PAUSA_DIAS, pasaDelTope, pausasDelCiclo, problemaDePausa, textoDePausa } from "@/lib/pausas";
+import { conPausa, demoraDe, diasDe, diasDePausa, MAX_DEMORA_DIAS, MAX_PAUSA_DIAS, pasaDelTope, pausasDelCiclo, problemaDePausa, textoDeArranque, textoDePausa } from "@/lib/pausas";
 import { diasEntre, formatoDia, sumarDias } from "@/lib/seguimiento";
 import type { PausaServicio, SeguimientoAlumno } from "@/lib/types";
 import { BloqueServicio, FilaServicio } from "./FilaServicio";
@@ -36,6 +36,9 @@ export function PausasAlumno({ f, hoy, puede }: { f: FilaCliente; hoy: string; p
     ? <span className="hs-chip hs-chip--ambar">Reserva: todavía no arrancó</span>
     : f.pausa
     ? <span className="hs-chip hs-chip--ambar">{textoDePausa(f.pausa, hoy, fmt)}</span>
+    /* Su contrato empieza más adelante, sin demora cargada: no «le quedan 197 días», todavía no empezó (Lili, 30/11: Matias Musso). */
+    : f.porArrancar
+    ? <span className="hs-chip hs-chip--ambar">{textoDeArranque(f.inicioReal, hoy, fmt)}</span>
     : quedan === null ? undefined
       : quedan < 0 ? <span className="hs-chip">Terminó el {fmt(f.egreso as string)}</span>
         : <span className="hs-chip hs-chip--ok">Le {quedan === 1 ? "queda" : "quedan"} {dias(quedan)} de programa</span>;
@@ -52,7 +55,11 @@ export function PausasAlumno({ f, hoy, puede }: { f: FilaCliente; hoy: string; p
           )}
         </span>
       </FilaServicio>
-      {pausas.length === 0 && <p className="hs-nada">Arrancó cuando ingresó y no pausó. Si arranca más tarde o pausa, cargalo acá y el fin se corre solo.</p>}
+      {(pausas.length === 0 || (f.porArrancar && !demora)) && (
+        <p className="hs-nada">{f.porArrancar
+          ? `Arranca el ${fmt(f.inicioReal)}, su fecha de inicio (la del contrato): no hace falta cargar una demora. Si se corre, cargala acá y el fin se mueve solo.`
+          : "Arrancó cuando ingresó y no pausó. Si arranca más tarde o pausa, cargalo acá y el fin se corre solo."}</p>
+      )}
       {pausas.map((p) => (
         <FilaServicio key={p.id} icono={p.tipo === "demora" ? <Hourglass size={15} /> : <PauseCircle size={15} />}
           rotulo={p.tipo === "demora" ? `Demora de inicio: arranca el ${fmt(p.hasta)}` : `Pausa del ${fmt(p.desde)} al ${fmt(p.hasta)}`}

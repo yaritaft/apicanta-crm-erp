@@ -115,9 +115,12 @@ export function conPausa(lista: readonly PausaServicio[] | undefined, p: PausaSe
   return borrar ? sin : pausasNormales([...sin, p]);
 }
 
+const enCuanto = (dia: string, hoy: string) => { const n = diasEntre(hoy, dia); return n === 1 ? "mañana" : `en ${n} días`; };
+
+/* «Arranca el 15 mar 2027 (en 105 días)»: por la demora o porque su contrato empieza más adelante. */
+export const textoDeArranque = (dia: string, hoy: string, fmt: (dia: string) => string): string => `Arranca el ${fmt(dia)} (${enCuanto(dia, hoy)})`;
+
 /* Cómo decirlo en la ficha: «En pausa hasta el 30/01 · faltan 8 días». */
 export function textoDePausa(p: PausaServicio, hoy: string, fmt: (dia: string) => string): string {
-  const faltan = diasEntre(hoy, p.hasta);
-  const cuando = faltan === 1 ? "mañana" : `en ${faltan} días`;
-  return p.tipo === "demora" ? `Arranca el ${fmt(p.hasta)} (${cuando})` : `En pausa: retoma el ${fmt(p.hasta)} (${cuando})`;
+  return p.tipo === "demora" ? textoDeArranque(p.hasta, hoy, fmt) : `En pausa: retoma el ${fmt(p.hasta)} (${enCuanto(p.hasta, hoy)})`;
 }

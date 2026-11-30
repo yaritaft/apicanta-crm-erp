@@ -5,7 +5,7 @@ import { diaAInstante, diaDeNegocio } from "./dia-negocio";
 import { rachasAHoy } from "./reportes";
 import { edadDeDia, nacimientoDeRespuestas, RANGO_EDAD, respuestaPerfil } from "./perfil";
 import {
-  aplicarCorreccion, CLAVES_DE_LISTAS, configSeguimiento, diasEntre, indiceDeContactos, listasPropias, proximoConPausas, proximoDe, seguimientoVacio,
+  aplicarCorreccion, CLAVES_DE_LISTAS, configSeguimiento, diasEntre, indiceDeContactos, listasPropias, proximoContactoDe, seguimientoVacio,
   situacionDe, type SituacionSeguimiento,
 } from "./seguimiento";
 import { crearMotor, numeroComoValor, siNo, SI, NO, uno, varios, type ColumnaCs, type OrdenCs } from "./tabla-cs";
@@ -444,6 +444,8 @@ export interface FilaCliente {
   contratoSugerido: boolean;
   /* El día en que arranca de verdad: el ingreso o, con demora de inicio, el día en que termina la demora (lib/pausas.ts). */
   inicioReal: string;
+  /* Todavía no empezó a cursar (demora de inicio, o un contrato que arranca más adelante). Una reserva va aparte: `enReserva`. */
+  porArrancar: boolean;
   /* La demora o la pausa en curso, si hay. */
   pausa: PausaServicio | null;
   programas: string[];
@@ -577,9 +579,9 @@ export function filasClientes(e: EstadoApp, hoy: string): FilaCliente[] {
     const esDownsell = /downsell/i.test(producto || a.plan || "");
     const contratoSug = !seg.contratoFirmado && inicio !== "" && inicio < CONTRATO_RESERVA_DOWNSELL_DESDE && (enReserva || esDownsell)
       ? NO_SE_HACIA_CONTRATO : "";
-    /* En pausa (o antes de arrancar) no toca el contacto de seguimiento: el próximo es el día en que retoma (también si la pausa viene
-       justo después de una demora: seguimiento.ts → proximoConPausas). */
-    const proximo = proximoConPausas(proximoDe(seg, a, cfg.contarDesde), seg.pausas ?? [], hoy);
+    /* Antes de arrancar o en pausa no toca el contacto de seguimiento: el próximo es el día en que arranca o retoma (la regla, en
+       seguimiento.ts → proximoContactoDe). */
+    const proximo = proximoContactoDe(seg, a, hoy, cfg.contarDesde).dia;
     const atraso = diasEntre(proximo, hoy);
     const testimonio = testimonioDe.get(a.id);
     const ventaDeBaja = Boolean(venta && esVentaDeBaja(venta.estado));
@@ -592,7 +594,7 @@ export function filasClientes(e: EstadoApp, hoy: string): FilaCliente[] {
       pais: paisCon((a.pais ?? "").trim() || (contacto?.pais ?? "").trim(), (contacto?.telefono ?? "").trim() || seg.telefono),
       edad: edadNac ?? seg.edad ?? edadSug, edadSugerida: edadNac === null && seg.edad === null && edadSug !== null, nacimiento: seg.nacimiento,
       otrosMails: seg.otrosMails, stack: seg.stack, dni: seg.dni, domicilio: seg.domicilio,
-      inicio, egreso, egresoSugerido: egresoPropio === null && egreso !== null, inicioReal: arranca, pausa,
+      inicio, egreso, egresoSugerido: egresoPropio === null && egreso !== null, inicioReal: arranca, porArrancar: !enReserva && arranca > hoy, pausa,
       programas, programasSugeridos: programasSug.length > 0,
       plan: planActualizado ? planSug : seg.planDePago || planSug, planSugerido: (!seg.planDePago || planActualizado) && planSug !== "",
       duracion, duracionSugerida: duracionSug !== null,
@@ -674,7 +676,7 @@ export const COLUMNAS_CLIENTES: ColumnaCs<FilaCliente, ClaveCliente>[] = [
   { clave: "semanasSin", titulo: "Semanas sin reportar", grupo: "Seguimiento", valores: (f) => numeroComoValor(f.reporte.semanasSin),
     orden: (f) => f.reporte.semanasSin ?? "", numerica: true, ancho: 120 },
   { clave: "proximo", titulo: "Próximo contacto", corto: "Próximo", grupo: "Seguimiento", valores: (f) => uno(f.situacion === "fuera" ? "" : f.proximo), fecha: true, ancho: 130,
-    ayuda: "Último contacto (o el ingreso) más la cadencia del alumno." },
+    ayuda: "Último contacto (o el ingreso) más la cadencia del alumno. Si todavía no arrancó o está en pausa, el día en que arranca o retoma." },
   { clave: "cadencia", titulo: "Cadencia", grupo: "Seguimiento", valores: (f) => [`Cada ${f.cadencia} días`], orden: (f) => f.cadencia, numerica: true, ancho: 110 },
   { clave: "estadoAlumno", titulo: "Estado del alumno", grupo: "Seguimiento", valores: (f) => [f.estadoAlumno], ancho: 120 },
   { clave: "etapa", titulo: "Etapa del servicio", grupo: "Seguimiento", valores: (f) => uno(f.etapa), ancho: 150 },
@@ -722,7 +724,7 @@ export const EDITOR_CLIENTE: Partial<Record<ClaveCliente, EditorCliente>> = {
 /* Por qué una columna no se corrige a mano: lo dice al pasar el mouse. */
 export const POR_QUE_NO_CLIENTE: Partial<Record<ClaveCliente, string>> = {
   semanasSin: "Se calcula con los reportes semanales (o con lo que se marcó a mano en la ficha).",
-  proximo: "Se calcula: último contacto más la cadencia. Se corrige con «Lo contacté» y «No contestó».",
+  proximo: "Se calcula: último contacto más la cadencia (o el día en que arranca o retoma). Se corrige con «Lo contacté» y «No contestó».",
   cadencia: "Se elige en «A contactar hoy» o en la ficha del cliente.",
   etapa: "Se cambia en el pipeline de servicio.",
   testimonio: "Se carga en la pestaña Testimonios.",

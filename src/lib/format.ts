@@ -104,6 +104,15 @@ export function relativo(iso?: string | null): string {
   return dias === 1 ? "mañana" : `en ${dias} días`;
 }
 
+/** «12 nov, 15:45» (con el año si no es el de hoy: «12 nov 2025, 15:45»). Va al lado de «hace 18 días» en el chat del equipo (Lili, 30/11):
+ *  el relativo solo obliga a sacar la cuenta, y el día exacto estaba nada más que al pasar el mouse. */
+export function diaYHora(iso?: string | null, ahora: Date = new Date()): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  return `${d.getDate()} ${MESES[d.getMonth()]}${d.getFullYear() === ahora.getFullYear() ? "" : ` ${d.getFullYear()}`}, ${hora(iso)}`;
+}
+
 /* ISO date (yyyy-mm-dd) para inputs type="date" */
 export function isoDia(iso?: string | null): string {
   if (!iso) return "";

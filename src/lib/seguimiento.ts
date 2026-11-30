@@ -2,6 +2,7 @@ import { claveEmail } from "./contactos";
 import { diaDeNegocio } from "./dia-negocio";
 import { indiceDeReservas, precioDeLista } from "./reservas";
 import { esVentaDeBaja } from "./contratos-de-baja";
+import { inicioReal } from "./pausas";
 import { situacionDelAlumno } from "./situacion-alumno";
 import type { Alumno, ConfigSeguimiento, Contacto, EstadoApp, ID, ListasCs, SeguimientoAlumno } from "./types";
 
@@ -147,6 +148,32 @@ export function proximoConPausas(proximo: string, pausas: readonly { desde: stri
     if (p === antes) break;
   }
   return p;
+}
+
+/** Por qué el próximo contacto no es «último + cadencia»: todavía no arranca, o está en una pausa. */
+export type MotivoDelProximo = "arranca" | "retoma";
+
+export interface ProximoContacto {
+  dia: string;
+  motivo: MotivoDelProximo | null;
+}
+
+/** LA regla del próximo contacto (Lili, 30/11): lo que tocaba por la cadencia, pero nunca antes de que arranque el programa ni adentro
+ *  de una pausa. Matias Musso firmó el 30/11 un contrato que empieza el 15/03/27, Lili lo contactó ese día y la ficha decía «20 dic»:
+ *  se miraban la demora y las pausas, no la fecha de inicio. Cuando la demora se carga aparte el inicio es el día de la compra y la
+ *  demora empuja; cuando la fecha viene en el contrato, al firmar pasa a ser el inicio del alumno y no hay ninguna demora cargada.
+ *  El día que arranca le toca, y sigue tocándole hasta que se lo contacta. La usan Clientes, la ficha, los paneles, «A contactar hoy»
+ *  y lo que dicen los avisos: el valor guardado no se toca, así que si la fecha de inicio cambia, esto cambia solo. */
+export function proximoContactoDe(
+  s: Pick<SeguimientoAlumno, "ultimoContacto" | "proximoContacto" | "cadenciaDias" | "pausas">,
+  alumno: Pick<Alumno, "inicio">, hoy: string, contarDesde?: string,
+): ProximoContacto {
+  const pausas = s.pausas ?? [];
+  const inicio = diaDeNegocio(alumno.inicio) || "";
+  const arranca = inicio ? inicioReal(inicio, pausas) : "";
+  const tocaba = proximoDe(s, alumno, contarDesde);
+  const dia = proximoConPausas(arranca > tocaba ? arranca : tocaba, pausas, hoy);
+  return { dia, motivo: dia === tocaba ? null : dia === arranca ? "arranca" : "retoma" };
 }
 
 /* ---------- Los dos primeros contactos del alumno nuevo (Lili, 13/11) ----------
@@ -326,8 +353,8 @@ export function filasDeSeguimiento(e: EstadoApp, hoy: string): FilaSeguimiento[]
     const s = seg.get(a.id) ?? null;
     const base = s ?? seguimientoVacio(a.id, cfg);
     const contacto = contactoDe(a);
-    /* En pausa (o antes de arrancar) no toca el contacto: lo mismo que en Clientes y en el panel de Servicio. */
-    const proximo = proximoConPausas(proximoDe(base, a, cfg.contarDesde), base.pausas ?? [], hoy);
+    /* En pausa o antes de arrancar no toca el contacto: lo mismo que en Clientes y en el panel de Servicio. */
+    const proximo = proximoContactoDe(base, a, hoy, cfg.contarDesde).dia;
     const atraso = diasEntre(proximo, hoy);
     return {
       id: a.id, alumno: a, seguimiento: s, contacto,
@@ -393,6 +420,11 @@ export function textoDeAtraso(atraso: number): string {
 }
 
 const MESES_CORTOS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+
+/** El próximo contacto como se dice en un aviso: «15 mar 2027, cuando arranca». */
+export function textoDelProximo(p: ProximoContacto, hoy: string = hoyDelNegocio()): string {
+  return `${formatoDia(p.dia, hoy)}${p.motivo === "arranca" ? ", cuando arranca" : p.motivo === "retoma" ? ", cuando retoma" : ""}`;
+}
 
 /** «2026-10-07» como «7 oct» (con el año si no es el de hoy). Un día vacío, «—». */
 export function formatoDia(dia: string | null | undefined, hoy: string = hoyDelNegocio()): string {

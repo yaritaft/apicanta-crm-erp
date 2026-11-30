@@ -45,8 +45,8 @@
 .chatx-msj:hover, .chatx-msj--menu { background: color-mix(in srgb, var(--ink) 4%, transparent); }
 .chatx-msj__foto { padding-top: 1px; }
 .chatx-msj__cuerpo { min-width: 0; position: relative; }
-.chatx-msj__cabeza { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
-.chatx-msj__autor { font-size: 14px; font-weight: 650; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chatx-msj__cabeza { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; min-width: 0; }
+.chatx-msj__autor { min-width: 0; font-size: 14px; font-weight: 650; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .chatx-msj__hora { flex: none; font-size: 12px; color: var(--ink-subtle); font-variant-numeric: tabular-nums; }
 /* En un mensaje seguido la hora va a la izquierda, en el lugar de la foto, y se ve al pasar el mouse (como Slack). */
 .chatx-msj__hora--al-lado { position: absolute; left: -42px; top: 3px; width: 36px; text-align: center; font-size: 10.5px; opacity: 0; }

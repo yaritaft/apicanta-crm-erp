@@ -8,7 +8,7 @@ import {
 import { Avatar, Empty } from "@/components/ui/ui";
 import { useToast } from "@/components/ui/Toast";
 import { acciones, escrituraPendiente, useEstado, useSync } from "@/lib/store";
-import { fechaHora, relativo } from "@/lib/format";
+import { diaYHora, fechaHora, relativo } from "@/lib/format";
 import { useUsuarioActual } from "@/lib/usuario";
 import {
   ADJUNTOS_POR_MENSAJE, descartarAdjunto, duracionLegible, normalizarPicos, problemaDeAdjunto, subirAdjunto, tamanioLegible, tipoDeArchivo, urlDeAdjunto,
@@ -899,7 +899,8 @@ function Mensaje({ c, esMio, respuestas, enHilo, seguido, onAbrirHilo, original,
         {!seguido ? (
           <div className="chatx-msj__cabeza">
             <span className="chatx-msj__autor">{c.autor}</span>
-            <span className="chatx-msj__hora" title={fechaHora(c.creadoEn)}>{relativo(c.creadoEn)}</span>
+            {/* El día y la hora a la vista, no sólo «hace 18 días» (Lili, 30/11). Si no entra al lado del nombre, baja un renglón entero. */}
+            <time className="chatx-msj__hora" dateTime={c.creadoEn} title={fechaHora(c.creadoEn)}>{relativo(c.creadoEn)} · {diaYHora(c.creadoEn)}</time>
           </div>
         ) : <span className="chatx-msj__hora chatx-msj__hora--al-lado" title={fechaHora(c.creadoEn)}>{fechaHora(c.creadoEn).slice(-5)}</span>}
         {original !== undefined && <Cita original={original} />}
@@ -914,7 +915,7 @@ function Mensaje({ c, esMio, respuestas, enHilo, seguido, onAbrirHilo, original,
             <button type="button" onClick={onAbrirHilo} title="Ver el hilo">
               <span className="chatx-hilo-pie__caras">{quienes.map((r) => <Avatar key={r.autor} nombre={r.autor} size={22} foto={foto(r.autorEmail, r.autor)} />)}</span>
               <span className="chatx-hilo-pie__n">{respuestas.length} {respuestas.length === 1 ? "respuesta" : "respuestas"}</span>
-              {ultima && <span className="chatx-hilo-pie__cuando">Última respuesta {relativo(ultima.creadoEn)}</span>}
+              {ultima && <span className="chatx-hilo-pie__cuando" title={diaYHora(ultima.creadoEn)}>Última respuesta {relativo(ultima.creadoEn)}</span>}
             </button>
           </div>
         )}
