@@ -17,7 +17,8 @@ import { actualizarLectura, cruzar, ErrorWisboo, marcarNoEsAlumno, sacarAccesoDe
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 120;
+/* La lectura completa de Wisboo son unos 200 pedidos, y Wisboo hace esperar. */
+export const maxDuration = 300;
 
 const SIN_CACHE = { headers: { "Cache-Control": "no-store" } };
 const falla = (e: unknown) => {

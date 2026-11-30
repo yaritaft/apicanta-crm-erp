@@ -141,7 +141,8 @@ test("programaDeCursos: el más completo manda; «Bonos» solo no dice de cuál"
 });
 
 test("leerWisboo recorre todas las páginas aunque Wisboo devuelva menos de las pedidas, y avisa si faltó algo", async () => {
-  const { leerWisboo } = await import("@/lib/wisboo-cruce-servidor");
+  const { leerWisboo, RITMO } = await import("@/lib/wisboo-cruce-servidor");
+  RITMO.minimoMs = 0;
   const antes = { f: globalThis.fetch, k: process.env.WISBOO_API_KEY, s: process.env.WISBOO_STORE_ID };
   process.env.WISBOO_API_KEY = "x"; process.env.WISBOO_STORE_ID = "t";
   try {
@@ -174,6 +175,7 @@ const CURSO = (n: number) => ({ id: ["PRO-019fd69d87b070648850ba3e5e53e", "PRO-0
 async function conWisboo(o: { accesos: Record<string, unknown>[]; filtra: boolean; desordena: boolean }, hacer: () => Promise<void>) {
   const antes = { f: globalThis.fetch, k: process.env.WISBOO_API_KEY, s: process.env.WISBOO_STORE_ID };
   process.env.WISBOO_API_KEY = "x"; process.env.WISBOO_STORE_ID = "t";
+  (await import("@/lib/wisboo-cruce-servidor")).RITMO.minimoMs = 0;
   const usuarios = Array.from({ length: 40 }, (_, i) => ({ id: `U${i}`, name: "N", last_name: String(i), email: `u${i}@x.com` }));
   globalThis.fetch = (async (url: unknown) => {
     const x = new URL(String(url));
@@ -229,6 +231,18 @@ test("un acceso sin la persona (una cuenta borrada) no es de nadie: no se cruza,
   });
 });
 
+test("cuando Wisboo dice «esperá» (429) se espera lo que pide y se sigue: no se pierde la lectura", async () => {
+  const { leerWisboo } = await import("@/lib/wisboo-cruce-servidor");
+  await conWisboo({ accesos: accesosDe(30), filtra: true, desordena: false }, async () => {
+    const real = globalThis.fetch;
+    let n = 0;
+    globalThis.fetch = (async (u: unknown, o: unknown) => (++n === 2 || n === 4 ? new Response("{}", { status: 429, headers: { "retry-after": "0.05" } }) : (real as (a: unknown, b: unknown) => Promise<Response>)(u, o))) as typeof fetch;
+    const l = await leerWisboo();
+    assert.equal(l.accesos.length, 30);
+    assert.equal(l.incompleta, undefined);
+  });
+});
+
 test("la ruta pide ver Alumnos para leer y editar para escribir; lo único que escribe en Wisboo es sacar el acceso de quien está afuera; y el aviso lleva a la solapa", () => {
   const ruta = readFileSync("src/app/api/wisboo/cruce/route.ts", "utf8");
   assert.match(ruta, /GET[\s\S]*exigirArea\(peticion, \["alumnos"\], 1, \{ cerrado: true \}\)/);
@@ -237,6 +251,9 @@ test("la ruta pide ver Alumnos para leer y editar para escribir; lo único que e
   assert.doesNotMatch(servidor, /method:\s*"(POST|PUT|PATCH|DELETE)"/, "no le escribe nada a Wisboo por su cuenta");
   assert.match(servidor, /f\.grupo !== "afuera" && f\.grupo !== "revisar"\)\) throw/, "sólo a quien está de baja o egresado");
   assert.equal(servidor.split("quitarAccesos(").length - 1, 1, "y por el mismo camino que la ficha");
+  /* Lo sacado se descuenta al cruzar: reescribir la lectura guardada pisaba una lectura nueva que estuviera en curso (30/11). */
+  assert.match(servidor, /a\.estado === "quitado"/);
+  assert.equal(servidor.split('from("wisboo_cruce").update(').length - 1, 1, "sólo la pasada escribe la fila (los avisados)");
   const sql = readFileSync("supabase/wisboo-cruce.sql", "utf8");
   assert.match(sql, /enable row level security/);
   assert.match(sql, /revoke all on public\.wisboo_cruce, public\.wisboo_decisiones from public, anon, authenticated/);

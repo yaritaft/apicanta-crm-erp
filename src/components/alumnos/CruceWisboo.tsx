@@ -116,8 +116,8 @@ export function CruceWisboo() {
 
   if (error && !c) return <Card><Empty icono={<Users size={22} />} titulo="No se pudo traer el cruce con Wisboo" texto={error} accion={<Button variante="secondary" onClick={() => void leer()}>Probar de nuevo</Button>} /></Card>;
   if (!c) return <div className="skeleton" style={{ height: 240, borderRadius: 12 }} />;
-  const botonActualizar = edita && <Button sm variante="ghost" icono={<RefreshCw size={14} />} cargando={ocupado === "actualizar"} onClick={() => void actualizar()}>Actualizar</Button>;
-  if (!c.hechoEn) return <Card><Empty icono={<Users size={22} />} titulo="Todavía no se leyó Wisboo" texto="Se lee solo una vez por día. Si querés verlo ahora, tocá «Actualizar» (tarda unos segundos)." accion={botonActualizar || undefined} /></Card>;
+  const botonActualizar = edita && <Button sm variante="ghost" icono={<RefreshCw size={14} />} cargando={ocupado === "actualizar"} title="Vuelve a leer Wisboo entero: tarda un par de minutos" onClick={() => void actualizar()}>Actualizar</Button>;
+  if (!c.hechoEn) return <Card><Empty icono={<Users size={22} />} titulo="Todavía no se leyó Wisboo" texto="Se lee solo una vez por día. Si querés verlo ahora, tocá «Actualizar» (tarda un par de minutos)." accion={botonActualizar || undefined} /></Card>;
 
   type F = FilaWisboo & { id: string };
   const botonesDe = (f: F) => (

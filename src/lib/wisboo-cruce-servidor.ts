@@ -21,7 +21,22 @@ import type { Alumno, Contacto, Cuota, Lead, Producto, SeguimientoAlumno, Venta 
    ================================================================== */
 
 const ESPERA_MS = 20_000;
-const EN_PARALELO = 4;
+const EN_PARALELO = 2;
+/* Wisboo corta con 429 si se le piden muchas páginas seguidas (30/11: la lectura completa son unos 200 pedidos). Cuando lo dice, esperan todos
+   los pedidos, no sólo el que chocó. */
+const ESPERAS_429_MS = [2_000, 4_000, 8_000, 15_000, 25_000, 30_000];
+/* Cuánto se espera entre un pedido y el que sigue (las pruebas lo ponen en 0). */
+export const RITMO = { minimoMs: 120 };
+let pausaHasta = 0, ultimoPedido = 0;
+const dormir = (ms: number) => new Promise((x) => setTimeout(x, ms));
+async function turno(): Promise<void> {
+  for (;;) {
+    const falta = Math.max(pausaHasta, ultimoPedido + RITMO.minimoMs) - Date.now();
+    if (falta <= 0) break;
+    await dormir(falta);
+  }
+  ultimoPedido = Date.now();
+}
 const base = () => `https://api.wisboo.com/v1/stores/${encodeURIComponent(process.env.WISBOO_STORE_ID ?? "")}`;
 const hay = () => Boolean(process.env.WISBOO_API_KEY && process.env.WISBOO_STORE_ID);
 
@@ -29,18 +44,26 @@ export class ErrorWisboo extends Error {}
 
 type Pagina = { data?: unknown[]; metadata?: { total_record_count?: number } };
 async function pagina(ruta: string, n: number, filtro = ""): Promise<Pagina> {
-  for (let intento = 0; ; intento++) {
+  for (let intento = 0, cortes = 0; ; ) {
+    await turno();
     let r: Response;
     try {
       r = await fetch(`${base()}/${ruta}?page=${n}&size=100${filtro}`, {
         headers: { Authorization: `Bearer ${process.env.WISBOO_API_KEY}` }, cache: "no-store", signal: AbortSignal.timeout(ESPERA_MS),
       });
     } catch {
-      if (intento < 2) continue;
+      if (intento++ < 2) continue;
       throw new ErrorWisboo("Wisboo no contestó a tiempo. Probá de nuevo en un rato.");
     }
     if (r.status === 401 || r.status === 403) throw new ErrorWisboo("Wisboo no acepta la clave.");
-    if ((r.status === 429 || r.status >= 500) && intento < 3) { await new Promise((x) => setTimeout(x, 1200 * (intento + 1))); continue; }
+    if (r.status === 429) {
+      if (cortes >= ESPERAS_429_MS.length) throw new ErrorWisboo("Wisboo está pidiendo esperar: probá de nuevo en unos minutos.");
+      const pide = Number(r.headers.get("retry-after")) * 1000;
+      pausaHasta = Math.max(pausaHasta, Date.now() + (Number.isFinite(pide) && pide > 0 ? Math.min(pide, 60_000) : ESPERAS_429_MS[cortes]));
+      cortes++;
+      continue;
+    }
+    if (r.status >= 500 && intento++ < 3) { await dormir(1200 * intento); continue; }
     if (!r.ok) throw new ErrorWisboo(`Wisboo contestó ${r.status}.`);
     return (await r.json().catch(() => ({}))) as Pagina;
   }
@@ -195,7 +218,7 @@ export async function actualizarLectura(db: SupabaseClient, quien: string): Prom
   return fila;
 }
 
-export async function cruzar(db: SupabaseClient, lectura: LecturaWisboo, ahoraMs = Date.now()): Promise<ResultadoCruce> {
+export async function cruzar(db: SupabaseClient, leida: LecturaWisboo, ahoraMs = Date.now()): Promise<ResultadoCruce> {
   const [alumnos, seguimientos, ventas, cuotas, productos, contactos, leads, accesos, decisiones, equipo, entran, zoom] = await Promise.all([
     tabla<Pick<Alumno, "id" | "nombre" | "email" | "leadId" | "inicio" | "plan" | "estado"> & { ventaId: string | null }>(db, "alumnos", 'id,nombre,email,"leadId",inicio,plan,estado,"ventaId"'),
     tabla<Pick<SeguimientoAlumno, "alumnoId" | "followUp" | "telefono" | "otrosMails">>(db, "seguimiento_alumnos", '"alumnoId","followUp",telefono,"otrosMails"', "alumnoId"),
@@ -204,7 +227,7 @@ export async function cruzar(db: SupabaseClient, lectura: LecturaWisboo, ahoraMs
     tabla<Pick<Producto, "id" | "precioLista">>(db, "productos", "*"),
     tabla<Pick<Contacto, "id" | "nombre" | "email" | "telefono" | "extra">>(db, "contactos", "id,nombre,email,telefono,extra"),
     tabla<Pick<Lead, "id" | "nombre" | "email" | "telefono"> & { contactoId: string | null }>(db, "leads", 'id,nombre,email,telefono,"contactoId"'),
-    tabla<{ alumnoId: string; externo: Record<string, unknown> | null }>(db, "accesos_alumno", 'id,"alumnoId",externo', "id", ((q: { eq: (c: string, v: string) => unknown }) => q.eq("plataforma", "wisboo")) as never),
+    tabla<{ alumnoId: string; externo: Record<string, unknown> | null; estado: string }>(db, "accesos_alumno", 'id,"alumnoId",externo,estado', "id", ((q: { eq: (c: string, v: string) => unknown }) => q.eq("plataforma", "wisboo")) as never),
     tabla<{ usuarioId: string }>(db, "wisboo_decisiones", '"usuarioId"', "usuarioId"),
     tabla<{ email: string | null }>(db, "equipo", "id,email"),
     tabla<{ email: string | null }>(db, "usuarios_permitidos", "email", "email"),
@@ -218,6 +241,9 @@ export async function cruzar(db: SupabaseClient, lectura: LecturaWisboo, ahoraMs
     const ya = clases.get(k);
     clases.set(k, { ultima: ya && ya.ultima > dia ? ya.ultima : dia, n: (ya?.n ?? 0) + 1 });
   }
+  /* Lo que la app ya sacó no está, aunque la lectura sea de antes (cada acceso que se vuelve a dar tiene otro id). */
+  const quitados = new Set(accesos.flatMap((a) => (a.estado === "quitado" && typeof a.externo?.accesoId === "string" ? [a.externo.accesoId] : [])));
+  const lectura = quitados.size ? { ...leida, accesos: leida.accesos.filter((x) => !quitados.has(x.id)) } : leida;
   const seg = new Map(seguimientos.map((s) => [s.alumnoId, s] as const));
   const situacion = indiceDeSituaciones({ seguimientos, ventas, cuotas, productos });
   const contacto = new Map(contactos.map((c) => [c.id, c] as const));
@@ -316,12 +342,6 @@ export async function sacarAccesoDeAfuera(db: SupabaseClient, usuarioId: string,
   const r = await db.from("accesos_alumno").upsert(filas, { onConflict: "id" });
   if (r.error) throw new Error(r.error.message);
   const q = await quitarAccesos(db, { alumnoId: f.alumno.id, ids: filas.map((x) => x.id), quien });
-  /* Lo que se sacó ya no está en la lectura guardada: no hay que esperar a la próxima para verlo. */
-  const sacados = new Set(q.accesos.filter((x) => x.estado === "quitado").map((x) => x.externo.accesoId));
-  if (sacados.size) {
-    const datos = { ...guardada.datos, accesos: guardada.datos.accesos.filter((x) => !sacados.has(x.id)) };
-    await db.from("wisboo_cruce").update({ datos }).eq("id", 1);
-  }
   return { nombre: f.alumno.nombre, quitados: q.quitados, fallaron: q.fallaron, error: q.accesos.find((x) => x.error)?.error ?? null };
 }
 
