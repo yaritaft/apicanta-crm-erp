@@ -110,7 +110,7 @@ test("en Mi panel es su propio estado: ni «agendado» ni «falta el link», aun
   assert.equal(estadoDelTestimonio(t, "2026-11-19"), "no-se-concreto", "con fecha vieja y sin link sería «Falta el link»");
   assert.equal(estadoDelTestimonio({ ...t, fechaGrabacion: "2026-12-01" }, "2026-11-19"), "no-se-concreto", "y con fecha futura, «Agendado»");
   assert.equal(estadoDelTestimonio({ ...t, followUp: "No quiere grabar" }, "2026-11-19"), "no-quiere", "lo de siempre no cambia");
-  const filas = filasDeTestimonios([{ id: "t", alumnoId: "a", ...t, conQuien: "", resell: "", creadoEn: "2026-10-29T00:00:00Z" } as never], [{ id: "a", nombre: "Ana" }], "2026-11-19");
+  const filas = filasDeTestimonios([{ id: "t", alumnoId: "a", ...t, conQuien: "", resell: "", creadoEn: "2026-10-29T00:00:00Z" } as never], [{ id: "a", nombre: "Ana" }], "2026-11-19", new Set());
   const r = resumenDeTestimonios(filas);
   assert.equal(r.porEstado["no-se-concreto"], 1);
   assert.equal(r.total, 1);

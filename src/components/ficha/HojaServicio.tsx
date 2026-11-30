@@ -48,7 +48,7 @@ import { useAcceso } from "@/lib/acceso";
 import { nivelEn, puedeEditar } from "@/lib/permisos";
 import { alumnoDeVenta, etapaDelAlumno, etapasDeServicio } from "@/lib/alumnos";
 import {
-  EDITOR_CLIENTE, estadosDeResell, filasClientes, filasResells, MOTOR_CLIENTES, POR_QUE_NO_CLIENTE, valorEditableCliente, type ClaveCliente,
+  EDITOR_CLIENTE, estadosDeResell, filasClientes, filasResells, followUpDelTestimonio, MOTOR_CLIENTES, POR_QUE_NO_CLIENTE, testimonioDeBaja, valorEditableCliente, type ClaveCliente,
   type FilaCliente,
 } from "@/lib/clientes-cs";
 import { configSeguimiento, diasEntre, formatoDia, hoyDelNegocio, sumarDias, terminoElServicio, textoDeAtraso } from "@/lib/seguimiento";
@@ -644,8 +644,8 @@ function HojaDeUnServicio({ e, p, f, venta, producto, conChat, reserva }: {
                 <Button sm variante="ghost" className="hs-eliminar" icono={<Trash2 size={13} />} onClick={() => setBorrarTestimonio(t)} aria-label="Eliminar este testimonio" title="Eliminar este testimonio">Eliminar</Button>
               </span>
             ) : undefined}>
-              <Fila icono={<Flag size={15} />} rotulo="Follow-up del testimonio">{t.followUp || <span className="hs-guion">—</span>}</Fila>
-              <Fila icono={<CalendarDays size={15} />} rotulo="Fecha de grabación">{t.fechaGrabacion ? <span className="t-num">{formatoDia(String(t.fechaGrabacion), hoy)}</span> : "Todavía no"}</Fila>
+              <Fila icono={<Flag size={15} />} rotulo="Follow-up del testimonio">{followUpDelTestimonio(t, f.situacionAlumno === "baja") || <span className="hs-guion">—</span>}</Fila>
+              <Fila icono={<CalendarDays size={15} />} rotulo="Fecha de grabación">{t.fechaGrabacion ? <span className="t-num">{formatoDia(String(t.fechaGrabacion), hoy)}</span> : testimonioDeBaja(t, f.situacionAlumno === "baja") ? "No se grabó" : "Todavía no"}</Fila>
               <Fila icono={<UserRound size={15} />} rotulo="Con quién grabó">{t.conQuien || <span className="hs-guion">—</span>}</Fila>
               <Fila icono={<Video size={15} />} rotulo="Estado del video">{t.estadoVideo || <span className="hs-guion">—</span>}</Fila>
               <Fila icono={<Link2 size={15} />} rotulo="Link del video" falta={Boolean(t.fechaGrabacion) && !t.link.trim()}>

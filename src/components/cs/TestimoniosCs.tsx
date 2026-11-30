@@ -11,8 +11,9 @@ import { acciones, nuevoId, useEstado } from "@/lib/store";
 import { useAcceso } from "@/lib/acceso";
 import { puedeEditar } from "@/lib/permisos";
 import { formatoDia, hoyDelNegocio } from "@/lib/seguimiento";
+import { indiceDeSituaciones } from "@/lib/situacion-alumno";
 import {
-  coincideTestimonio, filasClientes, filasTestimonios, JUEGOS_TESTIMONIOS, listasCs, MOTOR_TESTIMONIOS, ORDEN_TESTIMONIOS, testimonioNormal,
+  coincideTestimonio, filasClientes, filasTestimonios, FOLLOW_UP_DE_BAJA, JUEGOS_TESTIMONIOS, listasCs, MOTOR_TESTIMONIOS, ORDEN_TESTIMONIOS, testimonioDeBaja, testimonioNormal,
   type ClaveTestimonio, type FilaTestimonio,
 } from "@/lib/clientes-cs";
 import { ResumenCs } from "./ResumenCs";
@@ -62,7 +63,7 @@ export function TestimoniosCs() {
     }
   };
   const ordenValores = useMemo(() => ({
-    followUp: listas.followUpsTestimonio, conQuien: listas.quienGraba, resell: listas.resellsTestimonio, estadoVideo: listas.estadosVideo,
+    followUp: [...listas.followUpsTestimonio, FOLLOW_UP_DE_BAJA], conQuien: listas.quienGraba, resell: listas.resellsTestimonio, estadoVideo: listas.estadosVideo,
   }), [listas]);
 
   const guardarCelda = (f: FilaTestimonio, clave: ClaveTestimonio, valor: string) => {
@@ -74,7 +75,9 @@ export function TestimoniosCs() {
     const nuevo = { ...antes, [campo]: campo === "fechaGrabacion" ? (v || null) : campo === "situacionPrevia" || campo === "situacionActual" || campo === "notas" ? valor : v } as Testimonio;
     acciones.guardarTestimonio(nuevo);
     const titulo = MOTOR_TESTIMONIOS.columna[clave].titulo;
-    toast(`${titulo} de ${f.nombre || "el testimonio"}: ${v || "vacío"}.`, "ok", { texto: "Deshacer", onClick: () => acciones.guardarTestimonio(antes) });
+    /* Dado de baja y sigue sin agendar: se guarda lo elegido, pero se muestra como dado de baja. Que no parezca que no se guardó. */
+    const sigueDeBaja = clave === "followUp" && testimonioDeBaja(nuevo, f.cliente?.situacionAlumno === "baja");
+    toast(sigueDeBaja ? `${f.nombre} está dado de baja: se sigue viendo como «${FOLLOW_UP_DE_BAJA}». Si va a grabar, poné «Llamada agendada».` : `${titulo} de ${f.nombre || "el testimonio"}: ${v || "vacío"}.`, "ok", { texto: "Deshacer", onClick: () => acciones.guardarTestimonio(antes) });
   };
 
   const contenido = (clave: ClaveTestimonio, f: FilaTestimonio): React.ReactNode => {
@@ -83,7 +86,8 @@ export function TestimoniosCs() {
       case "edad": return f.edad === null ? NADA : <span className="t-num">{f.edad}</span>;
       case "inicio": return f.inicio ? <span className="t-num">{formatoDia(f.inicio, hoy)}</span> : NADA;
       case "fechaGrabacion": return t.fechaGrabacion ? <span className="t-num">{formatoDia(t.fechaGrabacion, hoy)}</span> : NADA;
-      case "followUp": return <Pastilla texto={t.followUp} />;
+      case "followUp": return <Pastilla texto={f.followUp} tono={f.deBaja ? "neutra" : undefined}
+        title={f.deBaja ? `Está dado de baja y no llegó a grabar: no queda nada por agendar.${t.followUp ? ` Estaba en «${t.followUp}».` : ""}` : undefined} />;
       case "estadoVideo": return <Pastilla texto={t.estadoVideo} />;
       case "resell": return <Pastilla texto={t.resell} tono={tonoDeResell(t.resell)} />;
       case "conQuien": return t.conQuien ? <Pastilla texto={t.conQuien} tono="neutra" /> : NADA;
@@ -157,6 +161,7 @@ export function TestimoniosCs() {
           if (col.numerica && col.orden) { const n = Number(col.orden(f)); return Number.isFinite(n) && col.orden(f) !== "" ? n : null; }
           const campo = CAMPO[col.clave];
           if (campo === "fechaGrabacion") return f.testimonio.fechaGrabacion;
+          if (campo === "followUp") return f.followUp;
           if (campo) { const x = f.testimonio[campo]; return typeof x === "string" ? x : ""; }
           return MOTOR_TESTIMONIOS.textoDeColumna(f, col);
         } }}
@@ -193,6 +198,11 @@ export function FormTestimonioCs({ testimonio, alumnoId, onCerrar }: { testimoni
   const set = <K extends keyof typeof b>(k: K, v: string) => setB((x) => ({ ...x, [k]: v }));
   const alumnos = useMemo(() => [...e.alumnos].sort((a, c) => a.nombre.localeCompare(c.nombre, "es")), [e.alumnos]);
   const linkValido = !b.link.trim() || /^https?:\/\/\S+$/i.test(b.link.trim());
+  /* Dado de baja y sin agendar: lo que se elija acá se guarda, pero figura como dado de baja hasta que se agende o se grabe. */
+  const deBaja = useMemo(() => {
+    const a = e.alumnos.find((x) => x.id === alumno);
+    return Boolean(a && indiceDeSituaciones(e)(a) === "baja");
+  }, [e, alumno]) && testimonioDeBaja({ followUp: b.followUp, fechaGrabacion: b.fecha || null, estadoVideo: b.estadoVideo, link: b.link }, true);
   const conActual = (lista: readonly string[], actual: string) => (actual && !lista.includes(actual) ? [actual, ...lista] : [...lista]);
 
   return (
@@ -215,7 +225,7 @@ export function FormTestimonioCs({ testimonio, alumnoId, onCerrar }: { testimoni
           <Select value={alumno} aria-label="Alumno" placeholder="Elegí un alumno" disabled={Boolean(testimonio)}
             opciones={alumnos.map((a) => ({ valor: a.id, texto: `${a.nombre}${a.email ? ` · ${a.email}` : ""}` }))} onChange={(ev) => setAlumno(ev.target.value)} />
         </Field>
-        <Field label="Follow-up" ayuda="Si ya se agendó la llamada de grabación.">
+        <Field label="Follow-up" ayuda={deBaja ? `Está dado de baja: mientras no se agende ni se grabe, figura como «${FOLLOW_UP_DE_BAJA}».` : "Si ya se agendó la llamada de grabación."}>
           <Select value={b.followUp} aria-label="Follow-up" placeholder="Sin definir" opciones={conActual(listas.followUpsTestimonio, b.followUp)} onChange={(ev) => set("followUp", ev.target.value)} />
         </Field>
         <Field label="Fecha de grabación" ayuda={b.fecha ? undefined : "Sin fecha: si no se presentó, se canceló o se reagenda."}>

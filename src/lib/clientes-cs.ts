@@ -70,12 +70,39 @@ export const LISTAS_POR_DEFECTO: ListasCs = {
 /* Un testimonio que ya no se va a grabar: dijo que no, o la llamada de grabación no se concretó (Lili, 19/11). No queda nada para agendar,
    ni para pedirle el link: sale de «Testimonios por agendar» y de «Falta el link». */
 export const FOLLOW_UP_NO_SE_CONCRETO = "No se graba, porque no se concretó";
-export function testimonioNoSeGraba(followUp: string | null | undefined, estadoVideo?: string | null): { motivo: "no-quiere" | "no-se-concreto" } | null {
+/* «No quiere grabar» en el estado del video es como vino del Airtable; en la app se dice «No quiso grabar». */
+const VIDEO_NO_QUIERE = ["no quiso grabar", "no quiere grabar"];
+export function testimonioNoSeGraba(followUp: string | null | undefined, estadoVideo?: string | null): { motivo: "no-quiere" | "no-se-concreto" | "de-baja" } | null {
   const f = sinTildes(textoLimpio(followUp)).trim();
   if (f === sinTildes(FOLLOW_UP_NO_SE_CONCRETO)) return { motivo: "no-se-concreto" };
-  if (f === "no quiere grabar" || sinTildes(textoLimpio(estadoVideo)).trim() === "no quiso grabar") return { motivo: "no-quiere" };
+  if (f === sinTildes(FOLLOW_UP_DE_BAJA)) return { motivo: "de-baja" };
+  if (f === "no quiere grabar" || VIDEO_NO_QUIERE.includes(sinTildes(textoLimpio(estadoVideo)).trim())) return { motivo: "no-quiere" };
   return null;
 }
+
+/* ---------- El testimonio de quien se dio de baja sin grabar (Lili, 30/11) ----------
+   «Todos los testimonios outboarding sin agendar que ya queden como "no se grabó, está dado de baja" (hay muchos alumnos viejos que no
+   grabaron y están de baja), así no quedan pendientes». No se escribe nada en la base: sale de la situación del alumno
+   (lib/situacion-alumno.ts), como los activos. Así vale para los de antes y para los que pasen a Outboarding mañana, y si alguien vuelve
+   al programa (renueva, se le reanudan los accesos) su testimonio vuelve solo a lo que decía («Pendiente de agendar»). */
+export const FOLLOW_UP_DE_BAJA = "No se grabó, está dado de baja";
+
+type DatosDeTestimonio = Pick<Testimonio, "followUp"> & Partial<Pick<Testimonio, "link" | "fechaGrabacion" | "estadoVideo">>;
+
+/** ¿La llamada de grabación está agendada? («Agendado» es como vino del Airtable.) */
+export const testimonioAgendado = (followUp: string | null | undefined): boolean => ["llamada agendada", "agendado"].includes(sinTildes(textoLimpio(followUp)).trim());
+
+/** Sin agendar: ni se grabó (sin link, sin fecha y sin estado de video), ni se agendó, ni se sabe que no se va a grabar. */
+export function testimonioSinAgendar(t: DatosDeTestimonio): boolean {
+  return !textoLimpio(t.link) && !textoLimpio(t.fechaGrabacion) && !textoLimpio(t.estadoVideo)
+    && !testimonioNoSeGraba(t.followUp, t.estadoVideo) && !testimonioAgendado(t.followUp);
+}
+
+/** Quedó sin agendar y el alumno se dio de baja: no queda nada pendiente. */
+export const testimonioDeBaja = (t: DatosDeTestimonio, alumnoDeBaja: boolean): boolean => alumnoDeBaja && testimonioSinAgendar(t);
+
+/** El Follow-up del testimonio como se muestra en todos lados. */
+export const followUpDelTestimonio = (t: DatosDeTestimonio, alumnoDeBaja: boolean): string => (testimonioDeBaja(t, alumnoDeBaja) ? FOLLOW_UP_DE_BAJA : textoLimpio(t.followUp));
 
 /* Qué guarda el testimonio cuando el closer cierra la llamada (y la base, al cargar el estado del resell: supabase/testimonio-completo.sql). */
 export const RESELL_DE_TESTIMONIO = { activo: "Alumno activo", seguimiento: "Seguimiento", noRenueva: "No renueva / Outbording", reservo: "Reservó", renueva: "Renueva" } as const;
@@ -614,7 +641,7 @@ export function filasClientes(e: EstadoApp, hoy: string): FilaCliente[] {
          así el atajo «Activos» trae lo mismo que cuenta. Elegir un estado en la celda sigue escribiendo el campo del alumno. */
       estadoAlumno: SITUACION_ALUMNO[situacionAlumno].texto, situacionAlumno,
       etapa: (a.etapaServicioId ? etapas.get(a.etapaServicioId) : undefined) ?? primeraEtapa,
-      testimonio: testimonio ? testimonio.estadoVideo || testimonio.followUp || SIN_TESTIMONIO : SIN_TESTIMONIO,
+      testimonio: testimonio ? testimonio.estadoVideo || followUpDelTestimonio(testimonio, situacionAlumno === "baja") || SIN_TESTIMONIO : SIN_TESTIMONIO,
     };
   });
 }
@@ -904,6 +931,10 @@ export interface FilaTestimonio {
   /* El id del testimonio. */
   id: ID;
   testimonio: Testimonio;
+  /* El Follow-up como se muestra: lo cargado o, si quedó sin agendar y el alumno está de baja, «No se grabó, está dado de baja». */
+  followUp: string;
+  /* Quedó sin agendar y el alumno está de baja (testimonioDeBaja). */
+  deBaja: boolean;
   alumno?: Alumno;
   cliente?: FilaCliente;
   nombre: string;
@@ -920,8 +951,9 @@ export function filasTestimonios(e: Pick<EstadoApp, "testimonios">, clientes: re
   return [...(e.testimonios ?? [])].map((t0) => {
     const t = testimonioNormal(t0);
     const c = porAlumno.get(t.alumnoId);
+    const alumnoDeBaja = c?.situacionAlumno === "baja";
     return {
-      id: t.id, testimonio: t, alumno: c?.alumno, cliente: c,
+      id: t.id, testimonio: t, followUp: followUpDelTestimonio(t, alumnoDeBaja), deBaja: testimonioDeBaja(t, alumnoDeBaja), alumno: c?.alumno, cliente: c,
       nombre: c?.nombre ?? "", edad: c?.edad ?? null, inicio: c?.inicio ?? "", telefono: c?.telefono ?? "",
       stack: c?.stack ?? "", pais: c?.pais ?? "",
       tecnologias: t.tecnologias || (c?.contacto?.tecnologias ?? "").trim(),
@@ -941,8 +973,8 @@ export const COLUMNAS_TESTIMONIOS: ColumnaCs<FilaTestimonio, ClaveTestimonio>[] 
     ayuda: "Sale de la ficha del cliente." },
   { clave: "inicio", titulo: "Fecha de inicio", grupo: "Alumno", valores: (f) => uno(f.inicio), fecha: true, ancho: 120, ayuda: "Sale de la ficha del cliente." },
   { clave: "telefono", titulo: "Teléfono", grupo: "Alumno", valores: (f) => uno(f.telefono), ancho: 150, ayuda: "Sale de la ficha del cliente." },
-  { clave: "followUp", titulo: "Follow-up", grupo: "Testimonio", valores: (f) => uno(f.testimonio.followUp), ancho: 170,
-    ayuda: "Si ya se agendó la llamada de grabación, si no se agendó, si está pendiente de agendar o si no quiere grabar." },
+  { clave: "followUp", titulo: "Follow-up", grupo: "Testimonio", valores: (f) => uno(f.followUp), ancho: 170,
+    ayuda: "Si ya se agendó la llamada de grabación, si no se agendó, si está pendiente de agendar o si no quiere grabar. Si quedó sin agendar y el alumno está dado de baja, lo dice solo." },
   { clave: "fechaGrabacion", titulo: "Fecha de grabación", corto: "Grabación", grupo: "Testimonio", valores: (f) => uno(f.testimonio.fechaGrabacion), fecha: true, ancho: 130 },
   { clave: "conQuien", titulo: "Con quién grabó", corto: "Con quién", grupo: "Testimonio", valores: (f) => uno(f.testimonio.conQuien), ancho: 130 },
   { clave: "resell", titulo: "Resell", grupo: "Testimonio", valores: (f) => uno(f.testimonio.resell), ancho: 120,

@@ -11,6 +11,7 @@ import { useToast } from "@/components/ui/Toast";
 import { useEstado } from "@/lib/store";
 import { recordarTestimonio } from "@/lib/recordar-testimonio";
 import { formatoDia } from "@/lib/seguimiento";
+import { indiceDeSituaciones } from "@/lib/situacion-alumno";
 import {
   cuantosIncompletos, ESTADOS_TESTIMONIO, filasDeTestimonios, listaDeTestimonios, resumenDeTestimonios, type EstadoTestimonio, type FiltroTestimonios,
 } from "@/lib/testimonios-panel";
@@ -32,7 +33,12 @@ export function TestimoniosDelPanel({ hoy, puedeRecordar = false }: { hoy: strin
   const [q, setQ] = useState("");
   const [cuantos, setCuantos] = useState(POR_TANDA);
 
-  const filas = useMemo(() => filasDeTestimonios(e.testimonios, e.alumnos, hoy), [e.testimonios, e.alumnos, hoy]);
+  const { alumnos, seguimientos, cuotas, ventas, productos } = e;
+  const deBaja = useMemo(() => {
+    const situacion = indiceDeSituaciones({ seguimientos, cuotas, ventas, productos });
+    return new Set(alumnos.filter((a) => situacion(a) === "baja").map((a) => a.id));
+  }, [alumnos, seguimientos, cuotas, ventas, productos]);
+  const filas = useMemo(() => filasDeTestimonios(e.testimonios, alumnos, hoy, deBaja), [e.testimonios, alumnos, hoy, deBaja]);
   const resumen = useMemo(() => resumenDeTestimonios(filas), [filas]);
   const lista = useMemo(() => listaDeTestimonios(filas, filtro, q), [filas, filtro, q]);
   const visibles = lista.slice(0, cuantos);
@@ -59,7 +65,7 @@ export function TestimoniosDelPanel({ hoy, puedeRecordar = false }: { hoy: strin
             Testimonios{" "}
             <InfoMetrica
               titulo="Todos los testimonios"
-              ayuda="Cada testimonio de la base, se haya grabado o no: con el link del video, a los que les falta el link o algo más («Incompletos»: son tu tarea pendiente), los agendados, los que faltan agendar y los que no quisieron. Tocá un estado para filtrar y un nombre para abrir su ficha. Lo que pide acción está también en «Para hoy»."
+              ayuda="Cada testimonio de la base, se haya grabado o no: con el link del video, a los que les falta el link o algo más («Incompletos»: son tu tarea pendiente), los agendados, los que faltan agendar, los que no quisieron y los que se dieron de baja sin grabar. Tocá un estado para filtrar y un nombre para abrir su ficha. Lo que pide acción está también en «Para hoy»."
             />
           </h2>
         </div>
@@ -169,5 +175,6 @@ function cuandoDe(estado: EstadoTestimonio, fecha: string | null, hoy: string): 
   if (estado === "por-agendar") return "sin agendar";
   if (estado === "no-quiere") return "no quiso grabar";
   if (estado === "no-se-concreto") return "no se concretó";
+  if (estado === "de-baja") return "no se grabó";
   return fecha ? `grabó el ${formatoDia(fecha, hoy)}` : "grabado";
 }

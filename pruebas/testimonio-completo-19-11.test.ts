@@ -62,7 +62,7 @@ test("Mi panel → Testimonios: cada fila trae lo que tiene cargado y se filtra 
     tes({ id: "t_mau", alumnoId: "a1", fechaGrabacion: "2026-09-23", followUp: "Agendado", link: "", resell: "" }),
     tes({ id: "t_ana", alumnoId: "a2" }),
     tes({ id: "t_beto", alumnoId: "a3", situacionActual: "" }),
-  ], alumnos, HOY);
+  ], alumnos, HOY, new Set());
   const mau = filas.find((f) => f.id === "t_mau")!;
   assert.deepEqual([mau.nombre, mau.conQuien, mau.fecha, mau.followUp, mau.resell, mau.previa, mau.actual, mau.falta],
     ["Mauricio Santos", "Mariano", "2026-09-23", "Agendado", "", true, true, ["el link de la grabación", "el resultado del resell"]]);
