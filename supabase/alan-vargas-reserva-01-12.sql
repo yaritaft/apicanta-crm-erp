@@ -4,7 +4,7 @@
 -- faltaba se cargó como otra venta. Para eliminar la primera la app pedía anular ese contrato, que está firmado y no se puede anular.
 -- Mismo patrón que Héctor Méndez y Cristian Lopez (supabase/reservas-unidas-hector-cristian-19-11.sql).
 --   · Queda la venta de la reserva, con su cuota de 937,50, su cobro y el contrato del Downsell Plus+ firmado.
---   · El contrato de Hackear AI queda «Sin efecto» (con su PDF y su historial).
+--   · El contrato de Hackear AI se dejó «Sin efecto» desde la app, el mismo día.
 --   · NINGÚN cobro cambia en nada (la guarda lo exige). Los accesos no se tocan.
 -- Respaldo: respaldo.alan_vargas_0112. Se puede correr más de una vez.
 
@@ -66,11 +66,9 @@ begin
       jsonb_build_object('en', now(), 'por', 'Arreglo del 01/12: se unió con la venta de 937,50', 'valia', 62.5, 'unidaCon', f))
   where id = r;
 
-  update public.contratos set estado = 'anulado', "anuladoEn" = now(), enlace = null, "actualizadoEn" = now() where id = contrato_malo and estado = 'firmado';
-  insert into public.contrato_eventos (id, "contratoId", evento, detalle, cuando, quien, origen)
-  values ('cev_alan_sin_efecto_0112', contrato_malo, 'anulado',
-    jsonb_build_object('sinEfecto', true, 'motivo', 'Era una reserva del Downsell Plus+ y salió el contrato de Hackear AI'), now(), 'Apicanta', 'app')
-  on conflict (id) do nothing;
+  if not exists (select 1 from public.contratos where id = contrato_malo and estado = 'anulado') then
+    raise exception 'Primero hay que dejar sin efecto el contrato de Hackear AI (desde la app: hecho el 01/12 con «Dejar sin efecto»).';
+  end if;
 
   insert into public.actividad (id, entidad, "entidadId", titulo, accion, detalle, actor, fecha)
   values ('act_alan_reserva_0112', 'transaccion', r, 'Alan Vargas', 'actualizo',

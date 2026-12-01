@@ -11,7 +11,7 @@ import { accionesDe, contratosAMostrar, estaPendiente, mensajeDeAccesosPorWhatsa
 import { enlaceWhatsapp } from "@/lib/contacto-telefono";
 import { programasDe } from "@/lib/programas";
 import type { Persona } from "@/lib/persona";
-import { contratosPrendidos, leerContratosDe, pedirContrato } from "./cliente";
+import { CAMBIO_UN_CONTRATO, contratosPrendidos, leerContratosDe, pedirContrato } from "./cliente";
 
 /* ==================================================================
    El contrato a la vista en la ficha, en TODAS las solapas (Mariano, 26/10: «creo que le puse enviar contrato, pero me dice que no
@@ -48,7 +48,11 @@ export function useContratosDe(p: Persona | null | undefined, refrescar?: string
   useEffect(() => {
     const alVolver = () => { if (!document.hidden) void leer(); };
     document.addEventListener("visibilitychange", alVolver);
-    return () => document.removeEventListener("visibilitychange", alVolver);
+    window.addEventListener(CAMBIO_UN_CONTRATO, alVolver);
+    return () => {
+      document.removeEventListener("visibilitychange", alVolver);
+      window.removeEventListener(CAMBIO_UN_CONTRATO, alVolver);
+    };
   }, [leer]);
 
   return { contratos, recargar: leer };

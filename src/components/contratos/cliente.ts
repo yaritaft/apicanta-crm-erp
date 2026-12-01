@@ -56,6 +56,8 @@ export async function leerContratosPendientes(): Promise<ContratoPendiente[]> {
   return r.error ? [] : ((r.data ?? []) as ContratoPendiente[]);
 }
 
+export const CAMBIO_UN_CONTRATO = "apicanta:contrato";
+
 export async function pedirContrato(cuerpo: Record<string, unknown>): Promise<Contrato> {
   return (await pedirContratoYRoadmap(cuerpo)).contrato;
 }
@@ -77,6 +79,8 @@ export async function pedirContratoYRoadmap(cuerpo: Record<string, unknown>): Pr
   const j = (await r.json().catch(() => ({}))) as { contrato?: Contrato; roadmap?: RoadmapPedido; bienvenida?: BienvenidaPedida; estadoMail?: string | null; mailEnviado?: MailEnviado | null; error?: string };
   if (!r.ok && !j.contrato) throw new Error(j.error ?? `Error ${r.status}`);
   if (j.contrato?.estado === "error") throw new Error(j.contrato.error ?? "El contrato no salió.");
+  /* La tarjeta y la columna de la ficha se vuelven a leer: la acción pudo salir de otro lado («Eliminar venta»). */
+  window.dispatchEvent(new Event(CAMBIO_UN_CONTRATO));
   return { contrato: j.contrato!, roadmap: j.roadmap, bienvenida: j.bienvenida, estadoMail: j.estadoMail, mailEnviado: j.mailEnviado };
 }
 

@@ -22,7 +22,7 @@ import { puedeDarDeBaja } from "@/lib/permisos";
 import { plantillaDelContrato, programaDeProducto, programasDe, type Programa } from "@/lib/programas";
 import { DejarSinEfecto } from "./DejarSinEfecto";
 import type { Venta } from "@/lib/types";
-import { abrirPdf, contratosPrendidos, datosDeVenta, datosParaOtroContrato, leerContratos, pedirContrato, subirContratoFirmado } from "./cliente";
+import { abrirPdf, CAMBIO_UN_CONTRATO, contratosPrendidos, datosDeVenta, datosParaOtroContrato, leerContratos, pedirContrato, subirContratoFirmado } from "./cliente";
 import { DatosDelContrato } from "./DatosDelContrato";
 import { AccionesServicio, BloqueServicio, FilaServicio } from "@/components/ficha/FilaServicio";
 
@@ -96,7 +96,12 @@ export function ContratoCard({ venta, alumnoId, sesionId, manual, forma = "tarje
     setEventos(r.eventos);
   }, [ventaId, alumnoId]);
   /* Se lee siempre: el estado del contrato se ve aunque los contratos todavía estén apagados (sin botones). */
-  useEffect(() => { void leer(); }, [leer]);
+  useEffect(() => {
+    void leer();
+    const alCambiar = () => void leer();
+    window.addEventListener(CAMBIO_UN_CONTRATO, alCambiar);
+    return () => window.removeEventListener(CAMBIO_UN_CONTRATO, alCambiar);
+  }, [leer]);
 
   /* Al ver un contrato firmado, la ficha del alumno se trae de nuevo: el servidor le cargó el inicio, el programa, las
      sesiones y los accesos (una vez por contrato). */
