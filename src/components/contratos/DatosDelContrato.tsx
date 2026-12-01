@@ -3,6 +3,7 @@
 import React from "react";
 import { Chip, Field, Input, Select } from "@/components/ui/ui";
 import type { DatosContrato } from "@/lib/contratos";
+import { contratosParaLaVenta, SUFIJO_RESERVA } from "@/lib/contrato-de-la-venta";
 import { plantillaDelContrato, type Programa } from "@/lib/programas";
 import { modeloDeBienvenida, PERFILES } from "@/lib/bienvenida-alumno";
 
@@ -24,7 +25,7 @@ const SESIONES = [
   { valor: "3", texto: "3 sesiones 1 a 1 (primeros 3 meses)" },
 ];
 
-export function DatosDelContrato({ datos, onCambio, programas, programaId, onPrograma, onReserva, bloquearPrograma }: {
+export function DatosDelContrato({ datos, onCambio, programas, programaId, onPrograma, onReserva, bloquearPrograma, programaDeLaVenta, soloReserva = false }: {
   datos: DatosContrato;
   onCambio: (cambios: Partial<DatosContrato>) => void;
   programas: Programa[];
@@ -36,6 +37,10 @@ export function DatosDelContrato({ datos, onCambio, programas, programaId, onPro
   onReserva?: (reserva: boolean) => void;
   /* Al corregir un contrato ya mandado, el programa (la plantilla) no cambia. */
   bloquearPrograma?: boolean;
+  /* El programa que se vendió: el contrato es de ése y no se ofrece otro (Alan Vargas, 14/11). */
+  programaDeLaVenta?: Programa | null;
+  /* La venta es sólo la reserva: no se ofrece el contrato completo. */
+  soloReserva?: boolean;
 }) {
   const programa = programas.find((p) => p.id === programaId);
   /* El contrato de la reserva sale de la plantilla de reserva del programa y sólo lleva el monto (Manu, 21/10). */
@@ -45,12 +50,9 @@ export function DatosDelContrato({ datos, onCambio, programas, programaId, onPro
   const conPlantilla = programas.filter((p) => p.activo && plantillaDelContrato(p, reserva).id);
   /* Con «sólo la reserva» a la par: el programa completo y, al lado, su reserva. */
   const conReserva = Boolean(onReserva) && !bloquearPrograma;
-  const SUFIJO = "::reserva";
+  const SUFIJO = SUFIJO_RESERVA;
   const opcionesPrograma = conReserva
-    ? [
-      ...programas.filter((p) => p.activo && plantillaDelContrato(p, false).id).map((p) => ({ valor: p.id, texto: p.nombre })),
-      ...programas.filter((p) => p.activo && plantillaDelContrato(p, true).id).map((p) => ({ valor: `${p.id}${SUFIJO}`, texto: `${p.nombre} — sólo la reserva` })),
-    ]
+    ? contratosParaLaVenta(programas, programaDeLaVenta, soloReserva)
     : conPlantilla.map((p) => ({ valor: p.id, texto: p.nombre }));
   const elegirPrograma = (valor: string) => {
     if (!conReserva) { onPrograma(valor); return; }
@@ -74,8 +76,8 @@ export function DatosDelContrato({ datos, onCambio, programas, programaId, onPro
       {/* Una reserva en un programa sin contrato de reserva no puede salir: el del programa daría los accesos al firmar (Ramiro Bogado, 13/11). */}
       {reserva && programa && !plantilla.id && (
         <p className="t-sm span-2" style={{ color: "var(--warning)" }}>
-          {programa.nombre} no tiene contrato de reserva: no se puede mandar así. Elegí la reserva de otro programa en «Programa» o pedile a Manu que
-          le ponga uno en Ajustes → Integraciones → Programas. El contrato del programa NO sirve para una reserva: da todos los accesos al firmar.
+          {programa.nombre} todavía no tiene contrato de reserva, así que no sale ninguno: no lo reemplaces por el de otro programa. Pedile a Manu que lo
+          cargue en Ajustes → Integraciones → Programas y mandalo después desde la ficha.
         </p>
       )}
       {/* Lili, 22/10: con el perfil le llega al alumno el roadmap que le corresponde (lib/bienvenida-alumno.ts). */}

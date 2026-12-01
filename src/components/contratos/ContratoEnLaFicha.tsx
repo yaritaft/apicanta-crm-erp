@@ -7,7 +7,7 @@ import { Badge, Button } from "@/components/ui/ui";
 import { useToast } from "@/components/ui/Toast";
 import { useAcceso } from "@/lib/acceso";
 import { useEstado } from "@/lib/store";
-import { accionesDe, contratosAMostrar, estaPendiente, mensajeDeAccesosPorWhatsapp, quePasoConElContrato, ROTULO_ESTADO, type Contrato } from "@/lib/contratos";
+import { accionesDe, contratosAMostrar, estaPendiente, mensajeDeAccesosPorWhatsapp, quePasoConElContrato, rotuloDeContrato, type Contrato } from "@/lib/contratos";
 import { enlaceWhatsapp } from "@/lib/contacto-telefono";
 import { programasDe } from "@/lib/programas";
 import type { Persona } from "@/lib/persona";
@@ -113,7 +113,7 @@ export function SeccionContrato({ p, contratos, recargar, onVerVentas }: {
         </div>
       )}
       {lista.map((c) => {
-        const r = ROTULO_ESTADO[c.estado];
+        const r = rotuloDeContrato(c);
         const falla = c.estado === "error";
         return (
           <div key={c.id} className={`ctr-ficha__fila${falla ? " ctr-ficha__fila--error" : ""}`}>

@@ -115,6 +115,11 @@ export const ROTULO_ESTADO: Record<EstadoContrato, { texto: string; tono: "neutr
   error: { texto: "No salió", tono: "danger" },
 };
 
+/** Firmado y después dejado sin efecto en la app (en PandaDoc no se puede anular uno firmado). */
+export const quedoSinEfecto = (c: Pick<Contrato, "estado" | "firmadoEn">): boolean => c.estado === "anulado" && Boolean(c.firmadoEn);
+export const rotuloDeContrato = (c: Pick<Contrato, "estado" | "firmadoEn">): { texto: string; tono: "neutral" | "info" | "warning" | "success" | "danger" } =>
+  quedoSinEfecto(c) ? { texto: "Sin efecto", tono: "neutral" } : ROTULO_ESTADO[c.estado];
+
 /* Los eventos del historial, en palabras. */
 export const ROTULO_EVENTO: Record<string, string> = {
   creado: "Se armó el contrato",
@@ -144,6 +149,7 @@ export function rotuloEvento(ev: Pick<EventoContrato, "evento" | "detalle">): st
   if (ev.evento === "bienvenida") {
     return d.enviado === false ? "No salió el mail de bienvenida" : d.reenvio ? "Se le reenvió el mail de bienvenida" : "Se le mandó el mail de bienvenida";
   }
+  if (ev.evento === "anulado" && d.sinEfecto) return "Quedó sin efecto";
   return ROTULO_EVENTO[ev.evento] ?? ev.evento;
 }
 
@@ -544,20 +550,20 @@ export function mensajeDelContrato(config: ConfigContratos | undefined, d: Parti
 
 /* ---------- Qué se puede hacer con cada contrato ---------- */
 
-export type AccionContrato = "copiar-enlace" | "reenviar" | "corregir" | "anular" | "mandar" | "mandar-otro" | "ver-pdf" | "sincronizar";
+export type AccionContrato = "copiar-enlace" | "reenviar" | "corregir" | "anular" | "mandar" | "mandar-otro" | "ver-pdf" | "sincronizar" | "sin-efecto";
 
 /** Los botones según el estado. No se ofrece lo que PandaDoc va a negar: un firmado no se anula, no se reenvía ni se
     corrige. Si tiene un error, se vuelve a intentar con el mismo documento o se manda otro (como en Blue OS). */
-export function accionesDe(c: Pick<Contrato, "estado" | "documentoId">): AccionContrato[] {
+export function accionesDe(c: Pick<Contrato, "estado" | "documentoId"> & Partial<Pick<Contrato, "firmadoEn">>): AccionContrato[] {
   const conDoc = Boolean(c.documentoId);
   switch (c.estado) {
     case "creando": return conDoc ? ["sincronizar"] : [];
     case "borrador": return conDoc ? ["mandar", "corregir", "anular"] : ["mandar-otro"];
     case "enviado":
     case "visto": return ["copiar-enlace", "reenviar", "corregir", "anular", "sincronizar"];
-    case "firmado": return ["ver-pdf", "mandar-otro"];
-    case "rechazado":
-    case "anulado": return ["mandar-otro"];
+    case "firmado": return ["ver-pdf", "mandar-otro", "sin-efecto"];
+    case "rechazado": return ["mandar-otro"];
+    case "anulado": return c.firmadoEn ? ["ver-pdf", "mandar-otro"] : ["mandar-otro"];
     /* Si llegó a PandaDoc, «Volver a intentar» manda ese mismo (no gasta otro documento del plan). */
     case "error": return conDoc ? ["mandar", "mandar-otro"] : ["mandar-otro"];
   }
@@ -701,7 +707,7 @@ export function quePasoConElContrato(c: Contrato): string {
     case "visto": return `Lo abrió ${relativo(c.vistoEn)}. Falta que firme.`;
     case "firmado": return `Firmó el ${fechaHora(c.firmadoEn)}.`;
     case "rechazado": return "Lo rechazó. Hay que corregirlo y mandarlo de nuevo.";
-    case "anulado": return "Se anuló.";
+    case "anulado": return quedoSinEfecto(c) ? `Lo había firmado el ${fechaHora(c.firmadoEn)} y quedó sin efecto.` : "Se anuló.";
   }
 }
 

@@ -13,11 +13,14 @@ import { acciones, useEstado } from "@/lib/store";
 import { useAcceso } from "@/lib/acceso";
 import { fechaHora, relativo } from "@/lib/format";
 import {
-  accesosPendientes, accionesDe, estaPendiente, fechaContrato, modalidadDeReserva, problemaDeDatos, ROTULO_ESTADO, rotuloEvento,
+  accesosPendientes, accionesDe, estaPendiente, fechaContrato, modalidadDeReserva, problemaDeDatos, quedoSinEfecto, rotuloDeContrato, rotuloEvento,
   type Contrato, type DatosContrato, type EventoContrato,
 } from "@/lib/contratos";
 import { diaDeNegocio } from "@/lib/dia-negocio";
-import { plantillaDelContrato, programasDe, type Programa } from "@/lib/programas";
+import { frenoDelContrato, ventaDeSoloReserva } from "@/lib/contrato-de-la-venta";
+import { puedeDarDeBaja } from "@/lib/permisos";
+import { plantillaDelContrato, programaDeProducto, programasDe, type Programa } from "@/lib/programas";
+import { DejarSinEfecto } from "./DejarSinEfecto";
 import type { Venta } from "@/lib/types";
 import { abrirPdf, contratosPrendidos, datosDeVenta, datosParaOtroContrato, leerContratos, pedirContrato, subirContratoFirmado } from "./cliente";
 import { DatosDelContrato } from "./DatosDelContrato";
@@ -68,7 +71,7 @@ export function ContratoCard({ venta, alumnoId, sesionId, manual, forma = "tarje
 }) {
   const e = useEstado();
   const toast = useToast();
-  const { esDueno } = useAcceso();
+  const { esDueno, acceso } = useAcceso();
   const config = e.ajustes.contratos;
   const prendidos = contratosPrendidos(config, esDueno);
   const programas = useMemo(() => programasDe(e.ajustes), [e.ajustes]);
@@ -80,6 +83,7 @@ export function ContratoCard({ venta, alumnoId, sesionId, manual, forma = "tarje
   const [trabajando, setTrabajando] = useState<string | null>(null);
   const [edicion, setEdicion] = useState<Edicion | null>(null);
   const [anular, setAnular] = useState<Contrato | null>(null);
+  const [sinEfecto, setSinEfecto] = useState<Contrato | null>(null);
   const [motivoAnular, setMotivoAnular] = useState("");
   const [subida, setSubida] = useState<Subida | null>(null);
   const [historial, setHistorial] = useState<string | null>(null);
@@ -120,8 +124,18 @@ export function ContratoCard({ venta, alumnoId, sesionId, manual, forma = "tarje
 
   const modoPrueba = (config?.estado ?? "apagado") === "prueba";
 
+  /* La venta que es sólo la reserva lleva el contrato de la reserva (lib/contrato-de-la-venta.ts; el servidor exige lo mismo). */
+  const programaVendido = venta ? programaDeProducto(programas, venta.productoId) : null;
+  const precioLista = venta ? e.productos.find((p) => p.id === venta.productoId)?.precioLista : undefined;
+  const cuotasDeLaVenta = venta ? e.cuotas.filter((c) => c.ventaId === venta.id) : [];
+  const soloReserva = ventaDeSoloReserva(cuotasDeLaVenta, precioLista);
+
   function abrirNuevo(base?: Contrato) {
     if (!venta) { toast("El contrato se manda desde la venta.", "err"); return; }
+    if (base?.estado === "firmado" && base.datos.reserva && soloReserva) {
+      toast("Todavía es sólo la reserva. Tocá «Completar la reserva» en la venta y ahí mismo sale el contrato del programa.", "err");
+      return;
+    }
     const d = datosDeVenta(e, venta);
     /* Con la reserva firmada, lo que sigue es el contrato del programa: los datos de la persona se reusan, la
        modalidad sale del plan de la venta (si la venta todavía es sólo la reserva, se escribe a mano). */
@@ -131,14 +145,15 @@ export function ContratoCard({ venta, alumnoId, sesionId, manual, forma = "tarje
       const { reserva: _r, ...delPrograma } = { ...d.datos, ...persona };
       setEdicion({
         tipo: "crear", datos: { ...delPrograma, modalidad: d.datos.reserva ? "" : d.datos.modalidad },
-        programaId: base.programa, prueba: modoPrueba,
+        programaId: programaVendido?.id ?? base.programa, prueba: modoPrueba,
       });
       return;
     }
     setEdicion({
       tipo: "crear",
       datos: base?.datos ? datosParaOtroContrato(d.datos, base.datos as Partial<DatosContrato>) : d.datos,
-      programaId: base?.programa ?? d.programa?.id ?? "",
+      /* El programa es el de la venta, no el del contrato anterior (que pudo salir mal). */
+      programaId: base && programaVendido && programas.find((p) => p.id === base.programa)?.productos.length ? programaVendido.id : base?.programa ?? d.programa?.id ?? "",
       prueba: modoPrueba,
       reemplaza: base?.estado === "firmado",
     });
@@ -197,8 +212,12 @@ export function ContratoCard({ venta, alumnoId, sesionId, manual, forma = "tarje
     if (problema) { toast(problema, "err"); return; }
     /* Sin contrato de reserva en ese programa no hay nada que mandar: el servidor tampoco lo arma, pero acá se dice antes. */
     if (edicion.tipo === "crear" && edicion.datos.reserva && !plantillaDelContrato(programas.find((p) => p.id === edicion.programaId), true).id) {
-      toast("Ese programa no tiene contrato de reserva: elegí otro «— sólo la reserva» o pedile a Manu que lo cargue en Ajustes.", "err"); return;
+      toast("Ese programa todavía no tiene contrato de reserva: pedile a Manu que lo cargue en Ajustes. No mandes el de otro programa.", "err"); return;
     }
+    const elegido = programas.find((p) => p.id === edicion.programaId);
+    const freno = edicion.tipo === "crear" && venta && elegido
+      ? frenoDelContrato({ programas, programa: elegido, productoId: venta.productoId, reserva: Boolean(edicion.datos.reserva), cuotas: cuotasDeLaVenta, precioLista }) : null;
+    if (freno) { toast(freno.texto, "err"); return; }
     setTrabajando("edicion");
     try {
       if (edicion.tipo === "corregir" && edicion.contrato) {
@@ -234,6 +253,7 @@ export function ContratoCard({ venta, alumnoId, sesionId, manual, forma = "tarje
           <DatosDelContrato
             datos={edicion.datos} programas={programas} programaId={edicion.programaId}
             bloquearPrograma={edicion.tipo === "corregir"}
+            programaDeLaVenta={programaVendido} soloReserva={soloReserva}
             onPrograma={(id) => setEdicion({ ...edicion, programaId: id })}
             onReserva={edicion.tipo === "crear" && venta ? (reserva) => {
               const { reserva: _antes, ...resto } = edicion.datos;
@@ -270,6 +290,9 @@ export function ContratoCard({ venta, alumnoId, sesionId, manual, forma = "tarje
             <Input value={motivoAnular} onChange={(ev) => setMotivoAnular(ev.target.value)} placeholder="Ej.: el monto estaba mal" maxLength={200} autoFocus />
           </Field>
         </ModalForm>
+      )}
+      {sinEfecto && (
+        <DejarSinEfecto contrato={sinEfecto} nombre={nombreDelContrato(sinEfecto, programas)} onCerrar={() => setSinEfecto(null)} onListo={() => void leer()} />
       )}
       {subida && (
         <ModalForm
@@ -352,7 +375,7 @@ export function ContratoCard({ venta, alumnoId, sesionId, manual, forma = "tarje
             {manual && <BloqueServicio titulo="Marcado a mano">{manual}</BloqueServicio>}
           </>
         ) : lista.map((c) => {
-          const r = ROTULO_ESTADO[c.estado];
+          const r = rotuloDeContrato(c);
           /* «Volver a intentar» sólo en el último: los intentos viejos que no salieron quedan como historia (24/10: Ricardo tenía cuatro). */
           const acciones = (prendidos ? accionesDe(c) : accionesDe(c).filter((a) => a === "ver-pdf"))
             .filter((a) => !(a === "mandar" && c.estado === "error" && c !== lista[0]));
@@ -379,6 +402,7 @@ export function ContratoCard({ venta, alumnoId, sesionId, manual, forma = "tarje
             ),
             puedeSubir && c.estado !== "firmado" && c === lista[0] && <Button key="subir" sm variante="ghost" icono={<Upload size={14} />} onClick={abrirSubida}>Subir firmado</Button>,
             acciones.includes("anular") && <Button key="anular" sm variante="ghost" icono={<Ban size={14} />} cargando={ocupado("anular")} onClick={() => setAnular(c)}>Anular</Button>,
+            acciones.includes("sin-efecto") && puedeDarDeBaja(acceso) && <Button key="sin-efecto" sm variante="ghost" icono={<Ban size={14} />} onClick={() => setSinEfecto(c)}>Dejar sin efecto</Button>,
             acciones.includes("sincronizar") && <Button key="sinc" sm variante="ghost" icono={<RefreshCw size={14} />} cargando={ocupado("sincronizar")} onClick={() => void hacer(c, "sincronizar")}>Actualizar</Button>,
           ].filter(Boolean);
           return (
@@ -393,7 +417,7 @@ export function ContratoCard({ venta, alumnoId, sesionId, manual, forma = "tarje
                 <FilaServicio icono={<Send size={15} />} rotulo="Enviado">{c.enviadoEn ? fechaHora(c.enviadoEn) : todavia}</FilaServicio>
                 <FilaServicio icono={<Eye size={15} />} rotulo="Lo abrió">{c.vistoEn ? fechaHora(c.vistoEn) : todavia}</FilaServicio>
                 <FilaServicio icono={<PenLine size={15} />} rotulo="Firmado">{c.firmadoEn ? fechaHora(c.firmadoEn) : todavia}</FilaServicio>
-                {c.estado === "anulado" && c.anuladoEn && <FilaServicio icono={<Ban size={15} />} rotulo="Anulado">{fechaHora(c.anuladoEn)}</FilaServicio>}
+                {c.estado === "anulado" && c.anuladoEn && <FilaServicio icono={<Ban size={15} />} rotulo={quedoSinEfecto(c) ? "Sin efecto desde" : "Anulado"}>{fechaHora(c.anuladoEn)}</FilaServicio>}
                 {inicio && <FilaServicio icono={<CalendarPlus size={15} />} rotulo="Inicio del servicio">{inicio}</FilaServicio>}
                 <FilaServicio icono={<KeyRound size={15} />} rotulo="Accesos" detalle={faltan.pendiente ? faltan.motivo ?? undefined : undefined}>
                   {c.datos.reserva ? <span className="hs-guion">La reserva no da accesos</span>
@@ -463,7 +487,7 @@ export function ContratoCard({ venta, alumnoId, sesionId, manual, forma = "tarje
       ) : lista.length === 0 ? (
         manual ?? <p className="t-sm t-subtle">{venta ? "Todavía no se le mandó contrato desde la app." : "Sin contrato en la app."}</p>
       ) : lista.map((c) => {
-        const r = ROTULO_ESTADO[c.estado];
+        const r = rotuloDeContrato(c);
         /* Apagados, sólo se puede ver el PDF firmado. */
         const acciones = (prendidos ? accionesDe(c) : accionesDe(c).filter((a) => a === "ver-pdf"))
           .filter((a) => !(a === "mandar" && c.estado === "error" && c !== lista[0]));
@@ -486,7 +510,7 @@ export function ContratoCard({ venta, alumnoId, sesionId, manual, forma = "tarje
                 c.enviadoEn && `enviado ${relativo(c.enviadoEn)}`,
                 c.vistoEn && c.estado !== "firmado" && `lo abrió ${relativo(c.vistoEn)}`,
                 c.firmadoEn && `firmado el ${fechaHora(c.firmadoEn)}`,
-                c.anuladoEn && c.estado === "anulado" && `anulado ${relativo(c.anuladoEn)}`,
+                c.anuladoEn && c.estado === "anulado" && `${quedoSinEfecto(c) ? "sin efecto desde" : "anulado"} ${relativo(c.anuladoEn)}`,
               ].filter(Boolean).join(" · ")}
             </span>
             {c.error && c.estado === "error" && <span className="t-sm" style={{ color: "var(--danger)" }}>{c.error}</span>}
@@ -534,6 +558,9 @@ export function ContratoCard({ venta, alumnoId, sesionId, manual, forma = "tarje
                 )}
                 {acciones.includes("anular") && (
                   <Button sm variante="ghost" icono={<Ban size={14} />} cargando={ocupado("anular")} onClick={() => setAnular(c)}>Anular</Button>
+                )}
+                {acciones.includes("sin-efecto") && puedeDarDeBaja(acceso) && (
+                  <Button sm variante="ghost" icono={<Ban size={14} />} onClick={() => setSinEfecto(c)}>Dejar sin efecto</Button>
                 )}
                 {acciones.includes("sincronizar") && (
                   <Button sm variante="ghost" icono={<RefreshCw size={14} />} cargando={ocupado("sincronizar")} onClick={() => void hacer(c, "sincronizar")}>Actualizar</Button>

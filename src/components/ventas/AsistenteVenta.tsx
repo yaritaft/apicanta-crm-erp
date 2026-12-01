@@ -1664,21 +1664,23 @@ function PasoContrato({ b, setB, e, esDueno, modo, encendido, completando, venta
   /* Lo que se manda es el contrato de la reserva si así quedó elegido en «Programa» (aunque la venta sea con plan de cuotas). */
   const esReserva = Boolean(ct.datos?.reserva) || b.soloReserva;
   const plantilla = plantillaDelContrato(programa, esReserva, ct.datos?.sesiones);
-  const opciones: { valor: DecisionContrato; nombre: string; sub: string }[] = [
+  /* Una reserva sin contrato de reserva no se puede mandar: no se ofrece, así nadie la resuelve con el contrato de otro programa. */
+  const sinContratoDeReserva = esReserva && Boolean(programa) && !plantilla.id;
+  const opciones = ([
     { valor: "mandar", nombre: completando ? "Sí, mandalo al completar la reserva" : "Sí, mandalo al registrar la venta", sub: esReserva
       ? "Le llega por mail el contrato de la reserva para firmar. No da accesos: los da el contrato del programa."
       : "Le llega por mail para firmar. Al firmar, se le dan los accesos del programa." },
     { valor: "ya", nombre: "Ya se le mandó", sub: "No sale otro." },
     { valor: "despues", nombre: "Todavía no", sub: "Lo mandás después desde la ficha de la venta." },
     { valor: "no-lleva", nombre: "No lleva contrato", sub: "Un evento, una cena o algo que no tiene contrato." },
-  ];
+  ] as { valor: DecisionContrato; nombre: string; sub: string }[]).filter((o) => !(sinContratoDeReserva && o.valor === "mandar"));
   return (
     <div className="stack-4">
       <Pregunta texto={esReserva ? "¿Se le manda el contrato de la reserva?" : completando ? "¿Se le manda el contrato del programa?" : "¿Se le manda el contrato?"}
         sub={plantilla.nombre ? `Sale de la plantilla «${plantilla.nombre}» de PandaDoc.` : "Sale de la plantilla de PandaDoc del programa."} />
-      {esReserva && programa && !plantilla.id && (
+      {sinContratoDeReserva && programa && (
         <p className="t-sm" style={{ color: "var(--warning)" }}>
-          {programa.nombre} todavía no tiene contrato de reserva: se elige en Ajustes → Integraciones → Programas. Mientras tanto, la venta se registra y el contrato se manda después desde la ficha.
+          {programa.nombre} todavía no tiene contrato de reserva. La venta se registra igual y el contrato se manda después desde la ficha, cuando esté cargado en Ajustes → Integraciones → Programas. No mandes el de otro programa.
         </p>
       )}
       {!esReserva && b.reserva > 0 && !b.soloReserva && (
@@ -1716,6 +1718,7 @@ function PasoContrato({ b, setB, e, esDueno, modo, encendido, completando, venta
         <div className="stack-3">
           <DatosDelContrato
             datos={ct.datos} programas={programas} programaId={ct.programaId}
+            programaDeLaVenta={programaDeProducto(programas, b.productoId)} soloReserva={!completando && b.soloReserva}
             onPrograma={(id) => setCt({ programaId: id })}
             onReserva={completando ? undefined : (reserva) => {
               const { reserva: _antes, ...resto } = ct.datos!;

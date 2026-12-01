@@ -79,8 +79,8 @@ test("el mensaje del mail reemplaza {nombre} y {programa}", () => {
 });
 
 test("los botones según el estado (un firmado no se anula ni se reenvía: se manda otro)", () => {
-  assert.deepEqual(accionesDe({ estado: "firmado", documentoId: "d" }), ["ver-pdf", "mandar-otro"]);
-  assert.deepEqual(accionesDe({ estado: "firmado", documentoId: null }), ["ver-pdf", "mandar-otro"]);
+  assert.deepEqual(accionesDe({ estado: "firmado", documentoId: "d" }), ["ver-pdf", "mandar-otro", "sin-efecto"]);
+  assert.deepEqual(accionesDe({ estado: "firmado", documentoId: null }), ["ver-pdf", "mandar-otro", "sin-efecto"]);
   assert.ok(accionesDe({ estado: "enviado", documentoId: "d" }).includes("reenviar"));
   assert.ok(accionesDe({ estado: "visto", documentoId: "d" }).includes("anular"));
   assert.deepEqual(accionesDe({ estado: "anulado", documentoId: "d" }), ["mandar-otro"]);

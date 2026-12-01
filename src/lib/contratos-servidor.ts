@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   accesosAlFirmar, cambiosDelFirmante, cuerpoDocumento, datosDelDocumento, destinatario, estadoDePandadoc, fichaAlFirmar, firmanteDelDocumento,
   firmoElAlumno, mensajeDelContrato, ROL_ALUMNO, VARIABLES_CLAVE, variablesDelContrato, variablesQueFaltan, type Contrato, type DatosContrato, type EstadoContrato, type EventoContrato, type ModoContrato,
+  quedoSinEfecto,
 } from "./contratos";
 import {
   aBorrador, actualizarDocumento, anularDocumento, clavePandadoc, crearDocumento, detalleDocumento, detallePlantilla, editarDestinatario,
@@ -351,6 +352,16 @@ export async function anular(db: SupabaseClient, c: Contrato, motivo: string, qu
   await evento(db, c.id, "anulado", quien, "app", { motivo });
 }
 
+/** Dejar sin efecto uno FIRMADO (Manuel, 01/12: para eliminar una venta la app pedía «anulalo primero», y un firmado no se puede anular en
+    PandaDoc: no había salida). En PandaDoc queda como está; en la app deja de contar, con su PDF y con quién y por qué. No saca los accesos. */
+export async function dejarSinEfecto(db: SupabaseClient, c: Contrato, motivo: string, quien: string): Promise<void> {
+  if (c.estado !== "firmado") throw new Error("Sólo uno firmado se deja sin efecto: si todavía no lo firmó, anulalo.");
+  const r = await db.from("contratos").update({ estado: "anulado", anuladoEn: ahora(), enlace: null, actualizadoEn: ahora() }).eq("id", c.id).eq("estado", "firmado").select("id");
+  if (r.error) throw new Error(`No se pudo guardar: ${r.error.message}`);
+  if (!r.data?.length) return;
+  await evento(db, c.id, "anulado", quien, "app", { motivo, sinEfecto: true });
+}
+
 /** Corregir: vuelve a borrador en PandaDoc, se cambian los datos y se manda de nuevo (las firmas se borran). */
 export async function corregir(db: SupabaseClient, c: Contrato, datos: DatosContrato, quien: string, config?: ConfigContratos, origen?: string | null): Promise<void> {
   if (!c.documentoId) throw new Error("Este contrato no llegó a PandaDoc: mandá uno nuevo.");
@@ -440,6 +451,8 @@ export async function sincronizar(db: SupabaseClient, c: Contrato, origen: Event
 async function aplicarDetalle(db: SupabaseClient, c: Contrato, det: Record<string, unknown>, origen: EventoContrato["origen"]): Promise<Contrato> {
   let nuevo = estadoDePandadoc(typeof det.status === "string" ? det.status : "") ?? c.estado;
   if (firmoElAlumno(det)) nuevo = "firmado";
+  /* Firmado y dejado sin efecto en la app: PandaDoc lo sigue viendo firmado, y eso no lo revive. */
+  if (quedoSinEfecto(c)) nuevo = "anulado";
   const cambios: Partial<Contrato> = { sincronizadoEn: ahora() };
   if (nuevo !== c.estado && (RANGO[nuevo] > RANGO[c.estado] || c.estado === "error" || c.estado === "creando")) {
     cambios.estado = nuevo;

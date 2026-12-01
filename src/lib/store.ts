@@ -3765,8 +3765,9 @@ export const acciones = {
     }
     /* Su servicio: si la persona tiene la otra venta, el alumno pasa a ella; si no, queda de baja (se puede reactivar). */
     const alumnosDeEsta = e.alumnos.filter((a) => a.ventaId === ventaId);
-    const alumnosNuevos = alumnosDeEsta.map((a) => (opciones.reatarA
-      ? { ...a, ventaId: opciones.reatarA }
+    const sigueCon = opciones.reatarA ?? ventaVigenteDe(e, venta)?.id;
+    const alumnosNuevos = alumnosDeEsta.map((a) => (sigueCon
+      ? { ...a, ventaId: sigueCon }
       : { ...a, ventaId: undefined, estado: "baja" as const, extra: { ...a.extra, [ESTADO_ANTES_DE_LA_BAJA]: a.estado } }));
     const porId = new Map(alumnosNuevos.map((a) => [a.id, a] as const));
 

@@ -3,16 +3,19 @@ import { nubeServidor } from "@/lib/servidor";
 import { baseDelPedido, correoDelPedido, esDuenoDelPedido, exigirArea } from "@/lib/permisos-servidor";
 import { datosLimpios, problemaDeDatos, soloDuenos, type DatosContrato, type ModoContrato } from "@/lib/contratos";
 import {
-  anular, contratoPorId, corregir, crearContrato, darAccesosAhora, estadoDelMailDeBienvenida, mailEnviadoDeBienvenida, mandarBorrador, mandarRoadmap, nuevoEnlace, ponerPerfil, programasGuardados, reenviar, reenviarBienvenida, sincronizar,
+  anular, contratoPorId, corregir, crearContrato, darAccesosAhora, dejarSinEfecto, estadoDelMailDeBienvenida, mailEnviadoDeBienvenida, mandarBorrador, mandarRoadmap, nuevoEnlace, ponerPerfil, programasGuardados, reenviar, reenviarBienvenida, sincronizar,
   type MailDeBienvenida, type ResultadoBienvenida, type ResultadoRoadmap,
 } from "@/lib/contratos-servidor";
-import { cambiaLaPlantilla, programaPorId } from "@/lib/programas";
+import { cambiaLaPlantilla, programaPorId, type Programa } from "@/lib/programas";
+import { frenoDelContrato } from "@/lib/contrato-de-la-venta";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { ErrorPandadoc } from "@/lib/pandadoc-servidor";
 
 /* ==================================================================
    POST { accion, … }: lo que se le hace a un contrato de PandaDoc.
    - "crear": { ventaId?, sesionId?, leadId?, alumnoId?, programa, datos, mandar?, prueba? } lo arma con la
      plantilla del programa y (salvo mandar:false) lo manda a firmar.
+   - "sin-efecto" { id, motivo }: uno firmado que no va más (PandaDoc no deja anularlo: queda sin efecto en la app).
    - "mandar" | "reenviar" | "anular" { motivo } | "corregir" { datos } | "enlace" | "sincronizar" | "accesos": { id }; "perfil" { id, perfil } completa el perfil (roadmap) en cualquier estado.
      «accesos» da los del programa a un firmado que se quedó sin ellos (firmó antes de que se cargara la venta).
    Lo hace quien edita Ventas o Alumnos, y sólo sobre lo que ve: la venta, la persona o el contrato se leen
@@ -40,6 +43,25 @@ async function laVe(mia: NonNullable<ReturnType<typeof baseDelPedido>>, tabla: s
     if (i < intentos - 1) await dormir(1000);
   }
   return false;
+}
+
+/** Por qué ese contrato no puede salir para esa venta (lib/contrato-de-la-venta.ts). Al completar una reserva las cuotas nuevas pueden tardar un
+    momento en llegar a la base: antes de decir «es sólo la reserva» se vuelve a mirar. */
+async function frenoDeLaVenta(db: SupabaseClient, ventaId: string, p: { programas: Programa[]; programa: Programa; reserva: boolean }): Promise<string | null> {
+  for (let intento = 0; ; intento++) {
+    const v = await db.from("ventas").select('"productoId"').eq("id", ventaId).maybeSingle();
+    const q = await db.from("cuotas").select('monto, "esReserva", estado').eq("ventaId", ventaId);
+    if (v.error || q.error) return "No pudimos leer la venta para comprobar qué contrato le corresponde. Probá de nuevo en un momento.";
+    const productoId = (v.data as { productoId?: string } | null)?.productoId ?? null;
+    const prod = productoId ? await db.from("productos").select('"precioLista"').eq("id", productoId).maybeSingle() : null;
+    const freno = frenoDelContrato({
+      programas: p.programas, programa: p.programa, productoId, reserva: p.reserva,
+      cuotas: (q.data ?? []) as { monto: number; esReserva: boolean; estado: "pendiente" }[],
+      precioLista: Number((prod?.data as { precioLista?: number } | null)?.precioLista) || null,
+    });
+    if (!freno || freno.motivo === "programa" || intento >= 3) return freno?.texto ?? null;
+    await dormir(1000);
+  }
 }
 
 export async function POST(peticion: Request) {
@@ -74,6 +96,8 @@ export async function POST(peticion: Request) {
       const datos = datosLimpios(b.datos as Partial<DatosContrato>);
       const problema = problemaDeDatos(datos, modo, undefined, programa);
       if (problema) return mal(problema);
+      const freno = ventaId ? await frenoDeLaVenta(db, ventaId, { programas, programa, reserva: Boolean(datos.reserva) }) : null;
+      if (freno) return mal(freno, 409);
 
       const contrato = await crearContrato(db, {
         ventaId, sesionId, leadId, alumnoId, programa, datos, modo, quien, mandar: b.mandar !== false, config,
@@ -99,7 +123,14 @@ export async function POST(peticion: Request) {
     if (accion === "mandar") await mandarBorrador(db, c, quien, config);
     else if (accion === "reenviar") await reenviar(db, c, quien);
     else if (accion === "anular") await anular(db, c, typeof b.motivo === "string" ? b.motivo.trim() : "", quien);
-    else if (accion === "corregir") {
+    else if (accion === "sin-efecto") {
+      /* Uno firmado que no va más (Manuel, 01/12): lo hace quien puede dar de baja una venta, no el closer. */
+      const noBaja = await exigirArea(peticion, ["ventas"], 2, { cerrado: true, sinSoloLoSuyo: true });
+      if (noBaja) return noBaja;
+      const motivo = typeof b.motivo === "string" ? b.motivo.trim() : "";
+      if (motivo.length < 3) return mal("Escribí por qué queda sin efecto.");
+      await dejarSinEfecto(db, c, motivo.slice(0, 200), quien);
+    } else if (accion === "corregir") {
       /* Corregir no cambia la plantilla: si era el de la reserva, sigue siéndolo (lo dice el contrato, no la pantalla). */
       const { reserva: _r, ...limpios } = datosLimpios(b.datos as Partial<DatosContrato>);
       const datos: DatosContrato = { ...limpios, ...(c.datos.reserva ? { reserva: true } : {}) };

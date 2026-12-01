@@ -16,7 +16,7 @@ import { EN_RESELL, estadoVisible, type EstadoVisible } from "@/lib/estados";
 import { useEstado } from "@/lib/store";
 import { pasadaDe } from "@/lib/pasada-closer";
 import type { Sesion } from "@/lib/types";
-import { contratoDeLlamada, contratosAMostrar, ROTULO_ESTADO, type Contrato } from "@/lib/contratos";
+import { contratoDeLlamada, contratosAMostrar, rotuloDeContrato, type Contrato } from "@/lib/contratos";
 import type { Persona } from "@/lib/persona";
 import type { Grabacion } from "@/lib/fathom";
 import { GrabacionFathom, useGrabaciones } from "./GrabacionFathom";
@@ -144,7 +144,7 @@ function Llamada({ f, ver, marcada, refLlamada, grabaciones, onCargar, onPasar, 
     ["Cierre estimado", f.cierre ? textoFecha(f.cierre) : ""],
     ["Venta", f.venta ? <span className="crm-t__venta">{f.venta}</span> : ""],
     /* El contrato de esa venta, con su estado a la vista (el que no salió, en rojo): el detalle está en la columna de la izquierda. */
-    ["Contrato", contrato ? <Badge variante={ROTULO_ESTADO[contrato.estado].tono}>{ROTULO_ESTADO[contrato.estado].texto}</Badge> : ""],
+    ["Contrato", contrato ? <Badge variante={rotuloDeContrato(contrato).tono}>{rotuloDeContrato(contrato).texto}</Badge> : ""],
     /* Se eligió a mano: Calendly no la vuelve a pisar. */
     ["Pasada a mano", pasada ? [pasada.por || "Alguien", pasada.calendly ? `en Calendly figura ${pasada.calendly}` : ""].filter(Boolean).join(" · ") : ""],
     /* Con Fathom, el link va en su bloque de abajo. */

@@ -3,14 +3,17 @@
 import React, { useEffect, useState } from "react";
 import { AlertTriangle, Info } from "lucide-react";
 import { ModalForm } from "@/components/ui/Modal";
-import { Field, Textarea } from "@/components/ui/ui";
+import { DejarSinEfecto } from "@/components/contratos/DejarSinEfecto";
+import { Button, Field, Textarea } from "@/components/ui/ui";
 import { Opcion } from "@/components/ui/Asistente";
 import { useToast } from "@/components/ui/Toast";
 import { leerContratos } from "@/components/contratos/cliente";
-import { acciones } from "@/lib/store";
+import { acciones, ventaVigenteDe } from "@/lib/store";
 import { fechaLarga, money } from "@/lib/format";
 import { MOTIVOS_DE_ELIMINAR_VENTA, motivoCompleto, textoDeMotivo } from "@/lib/motivos";
 import { cobradoDeVenta, quienDeLaVenta, ventaParaDejar, ventasIdenticas } from "@/lib/ventas-repetidas";
+import { programaPorId, programasDe } from "@/lib/programas";
+import { ventaDeSoloReserva } from "@/lib/contrato-de-la-venta";
 import type { Contrato } from "@/lib/contratos";
 import type { EstadoApp, Venta } from "@/lib/types";
 
@@ -30,13 +33,16 @@ export function EliminarVenta({ e, venta, onCerrar }: { e: EstadoApp; venta: Ven
   /* Los contratos no viven en el estado de la app: se leen de la base. null = todavía leyendo. */
   const [contratos, setContratos] = useState<Contrato[] | null>(null);
 
+  const [sacar, setSacar] = useState<Contrato | null>(null);
+  const [vuelta, setVuelta] = useState(0);
+
   useEffect(() => {
     let vivo = true;
     leerContratos({ ventaId: venta.id })
       .then((r) => { if (vivo) setContratos(r.contratos); })
       .catch(() => { if (vivo) setContratos([]); });
     return () => { vivo = false; };
-  }, [venta.id]);
+  }, [venta.id, vuelta]);
 
   const M = (n: number) => money(n, venta.moneda, Number.isInteger(n) ? 0 : 2);
   const producto = e.productos.find((x) => x.id === venta.productoId)?.nombre ?? "la venta";
@@ -58,8 +64,12 @@ export function EliminarVenta({ e, venta, onCerrar }: { e: EstadoApp; venta: Ven
   const contratosVivos = (contratos ?? []).filter((c) => ["enviado", "visto", "firmado"].includes(c.estado));
   const bloqueos = [
     ...(devoluciones.length ? [`Tiene ${devoluciones.length === 1 ? "una devolución cargada" : `${devoluciones.length} devoluciones cargadas`}: si la plata se devolvió, marcala como reembolsada en vez de eliminarla.`] : []),
-    ...(contratosVivos.length ? [`Tiene un contrato ${contratosVivos[0].estado === "firmado" ? "firmado" : "mandado al cliente"}: anulalo primero, o dejá la venta cancelada.`] : []),
   ];
+  const nombreDeContrato = (c: Contrato) => `${c.datos?.reserva ? "Reserva de " : ""}${programaPorId(programasDe(e.ajustes), c.programa)?.nombre ?? c.plantillaNombre}`;
+  /* Su otra compra en pie: el servicio sigue con ella, aunque no sea la misma venta cargada dos veces. */
+  const vigente = ventaVigenteDe(e, venta);
+  /* La reserva en una venta y el resto en otra (Alan Vargas): esa plata es real, eliminarla la saca de lo cobrado. */
+  const esLaReservaDeOtra = Boolean(vigente) && !otra && cobrado > 0.01 && vigente!.productoId === venta.productoId && ventaDeSoloReserva(cuotas);
 
   const opcion = MOTIVOS_DE_ELIMINAR_VENTA.find((o) => o.id === elegida);
   const completo = motivoCompleto(opcion, detalle);
@@ -78,7 +88,7 @@ export function EliminarVenta({ e, venta, onCerrar }: { e: EstadoApp; venta: Ven
       : `${conciliados.length === 1 ? "El pago de la pasarela vuelve" : "Los pagos de la pasarela vuelven"} a Conciliación, para atarlos a la venta que corresponda.`);
   }
   if (alumno) {
-    efectos.push(reatarA ? `El servicio de ${alumno.nombre} sigue con la otra venta.` : `El servicio de ${alumno.nombre} pasa a baja.`);
+    efectos.push(reatarA || vigente ? `El servicio de ${alumno.nombre} sigue con la otra venta.` : `El servicio de ${alumno.nombre} pasa a baja.`);
   }
   if (cobrado > 0.01 && elegida && elegida !== "repetida") {
     efectos.push("Si el cliente sí pagó y la plata se devolvió, no la elimines: cargá la devolución.");
@@ -86,7 +96,7 @@ export function EliminarVenta({ e, venta, onCerrar }: { e: EstadoApp; venta: Ven
   efectos.push("Queda anotado en Actividad con el motivo y se guarda una copia. No se puede reactivar: si dudás, usá «Cancelar venta».");
 
   const eliminar = () => {
-    if (!opcion || !completo || bloqueos.length) return;
+    if (!opcion || !completo || bloqueos.length || contratosVivos.length) return;
     const r = acciones.eliminarVenta(venta.id, textoDeMotivo(opcion, detalle), { reatarA: reatarA?.id });
     if (!r.ok) { toast(r.error, "err"); return; }
     toast(r.reatados ? "Venta eliminada. El cobro de la pasarela quedó en la otra venta." : "Venta eliminada.");
@@ -94,12 +104,13 @@ export function EliminarVenta({ e, venta, onCerrar }: { e: EstadoApp; venta: Ven
   };
 
   return (
+    <>
     <ModalForm
       abierto onCerrar={onCerrar} titulo={`¿Eliminar la venta de ${venta.contactoNombre}?`}
       sub={`${producto} · ${M(venta.precioAcordado)} · ${fechaLarga(venta.fecha)}`}
-      guardarTexto="Eliminar la venta" puedeGuardar={completo && contratos !== null && bloqueos.length === 0} onGuardar={eliminar}
+      guardarTexto="Eliminar la venta" puedeGuardar={completo && contratos !== null && bloqueos.length === 0 && contratosVivos.length === 0} onGuardar={eliminar}
     >
-      {bloqueos.length > 0 && (
+      {(bloqueos.length > 0 || contratosVivos.length > 0 || esLaReservaDeOtra) && (
         <div className="aviso-duplicado" role="alert">
           {bloqueos.map((b) => (
             <div className="aviso-duplicado__fila" key={b}>
@@ -107,6 +118,26 @@ export function EliminarVenta({ e, venta, onCerrar }: { e: EstadoApp; venta: Ven
               <span className="aviso-duplicado__texto">{b}</span>
             </div>
           ))}
+          {contratosVivos.map((c) => (
+            <div className="aviso-duplicado__fila" key={c.id}>
+              <AlertTriangle size={16} aria-hidden />
+              <span className="aviso-duplicado__texto">
+                {c.estado === "firmado" ? `Tiene firmado el contrato de ${nombreDeContrato(c)}: dejalo sin efecto acá y después eliminá la venta.`
+                  : `Se le mandó el contrato de ${nombreDeContrato(c)} y no lo firmó: anulalo acá y después eliminá la venta.`}
+              </span>
+              <span className="aviso-duplicado__acciones">
+                <Button sm variante="secondary" onClick={() => setSacar(c)}>{c.estado === "firmado" ? "Dejar sin efecto" : "Anular contrato"}</Button>
+              </span>
+            </div>
+          ))}
+          {esLaReservaDeOtra && (
+            <div className="aviso-duplicado__fila">
+              <AlertTriangle size={16} aria-hidden />
+              <span className="aviso-duplicado__texto">
+                Es la reserva de su otra venta de {producto} ({M(vigente!.precioAcordado)}, {fechaLarga(vigente!.fecha)}). Si la plata entró, no la elimines: esos {M(cobrado)} dejarían de contar como cobrados.
+              </span>
+            </div>
+          )}
         </div>
       )}
 
@@ -137,5 +168,11 @@ export function EliminarVenta({ e, venta, onCerrar }: { e: EstadoApp; venta: Ven
         </div>
       </div>
     </ModalForm>
+    {/* Afuera del formulario: un formulario adentro de otro mandaría los dos. */}
+    {sacar && (
+        <DejarSinEfecto contrato={sacar} nombre={nombreDeContrato(sacar)} motivoInicial={opcion && completo ? `Se elimina la venta: ${textoDeMotivo(opcion, detalle)}` : "Se elimina la venta"}
+          onCerrar={() => setSacar(null)} onListo={() => setVuelta((n) => n + 1)} />
+    )}
+    </>
   );
 }
