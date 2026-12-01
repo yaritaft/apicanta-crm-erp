@@ -178,7 +178,7 @@ function filtros(c: ConceptoPago, e: Catalogos, hermanos?: ConceptoPago[]): stri
   if (esComisionDeVentas(c)) out.push(c.alcance === "closer" ? "sin restar lo que cobra el director" : "sin restar lo que cobran los closers");
   if (c.profitPropio && c.descuentaComisionDe?.length) {
     const nombres = c.descuentaComisionDe.map((id) => e.equipo.find((m) => m.id === id)?.nombre).filter(Boolean);
-    if (nombres.length) out.push(`sin la comisión de ${nombres.join(" y ")}`);
+    if (nombres.length) out.push(`restando antes la comisión de ${nombres.join(" y ")}`);
   }
   /* El profit es el resultado operativo: lo que se lleva el CEO se resta después. Aldana preguntó si entraba. */
   if (c.base === "profit") out.push("antes de los honorarios del CEO");

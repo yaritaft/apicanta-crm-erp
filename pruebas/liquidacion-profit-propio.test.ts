@@ -216,7 +216,7 @@ test("la regla dicha en castellano nombra el profit propio, los servicios, la re
   assert.match(frase, /10% del profit propio/);
   assert.match(frase, /Servicio A, Servicio B, Servicio C/);
   assert.match(frase, /sólo ventas cerradas desde el inicio/);
-  assert.match(frase, /sin la comisión de Ana Tráfico/);
+  assert.match(frase, /restando antes la comisión de Ana Tráfico/);
 });
 
 /* Aldana preguntó (27/10) si lo que se lleva el CEO entra en los gastos que se les descuentan al director de tráfico

@@ -848,7 +848,7 @@ function deQueTexto(b: Borrador, e: EstadoApp): string {
       const sinEstr = b.sinEmbudoIds.map((id) => e.embudos.find((x) => x.id === id)?.nombre).filter(Boolean);
       if (sinEstr.length) partes.push(`sin ${sinEstr.join(" ni ")}`);
       const otros = b.descuentaComisionDe.map((id) => e.equipo.find((m) => m.id === id)?.nombre).filter(Boolean);
-      if (otros.length) partes.push(`sin la comisión de ${otros.join(" y ")}`);
+      if (otros.length) partes.push(`restando antes la comisión de ${otros.join(" y ")}`);
     }
     return partes.join(" · ");
   }
