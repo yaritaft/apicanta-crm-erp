@@ -14,7 +14,7 @@ import { useAcceso } from "@/lib/acceso";
 import { puedeEditar } from "@/lib/permisos";
 import { bajarCSV } from "@/lib/agendas-descarga";
 import { buscarPersonas } from "@/lib/texto-parecido";
-import { csvDeWisboo, type DiagnosticoWisboo, type FilaWisboo, type GrupoWisboo, type ResultadoCruce } from "@/lib/wisboo-cruce";
+import { csvDeWisboo, type CuadreWisboo, type DiagnosticoWisboo, type FilaWisboo, type GrupoWisboo, type PersonaDelCuadre, type ResultadoCruce } from "@/lib/wisboo-cruce";
 import { SITUACION_ALUMNO } from "@/lib/situacion-alumno";
 import { formatoDia, hoyDelNegocio } from "@/lib/seguimiento";
 import { diaDeNegocio } from "@/lib/dia-negocio";
@@ -76,6 +76,9 @@ export function CruceWisboo() {
       const j = (await r.json().catch(() => ({}))) as Cruce & { error?: string };
       if (!r.ok) { setError(j.error ?? `No se pudo leer (error ${r.status}).`); return; }
       setError(""); setC(j);
+      /* El número de activos sale de la base recién leída: que el menú y Alumnos (lo cargado al entrar) digan lo mismo (Liliana, 02/12:
+         la solapa decía 429 y el menú 426 porque la pestaña tenía los datos de la mañana). */
+      refrescarSiHaceRato(60_000);
     } catch { setError("No se pudo hablar con el servidor."); }
   }, []);
   useEffect(() => { void leer(); }, [leer]);
@@ -201,6 +204,7 @@ export function CruceWisboo() {
           Por curso, como en Wisboo: {c.diagnostico.productos.filter((p) => p.leidos).sort((a, b) => b.leidos - a.leidos).map((p) => `${corto(p.nombre)} ${num(p.leidos)}`).join(" · ")}. Una persona puede tener más de uno.
         </p>
       )}
+      {c.cuadre && <Cuadre q={c.cuadre} activosApp={c.activosApp} sinWisboo={c.sinWisboo} abrir={(id) => abrirFicha(id, "servicio", { hoja: "accesos" })} />}
       {c.incompleta && <div className="aviso-tipo" role="status"><span>{c.incompleta}: los números pueden estar incompletos. Tocá «Actualizar» más tarde.</span></div>}
 
       <Card className="cs-t" style={{ padding: 0, overflow: "hidden" }}>
@@ -260,5 +264,57 @@ export function CruceWisboo() {
         onConfirmar={() => { if (sacar) void sacarAcceso(sacar); }}
       />
     </div>
+  );
+}
+
+/* ---------- De Wisboo a la app, renglón por renglón (Liliana, 02/12) ----------
+   «Wisboo 442, la app 429, Alumnos 426 y Mi panel 395»: cada uno contaba otra cosa. Acá está la cuenta entera, con los nombres de cada
+   diferencia; el último renglón es el número de Alumnos, del menú y de Mi panel. Las igualdades las fija pruebas/numeros-alumnos-02-12.test.ts. */
+function Cuadre({ q, activosApp, sinWisboo, abrir }: { q: CuadreWisboo; activosApp: number; sinWisboo: ResultadoCruce["sinWisboo"]; abrir: (id: string) => void }) {
+  const [abierto, setAbierto] = useState<string | null>(null);
+  const sin: PersonaDelCuadre[] = sinWisboo.map((a) => ({ nombre: a.nombre, email: a.email, alumnoId: a.id, detalle: `${a.plan || "Sin programa"}${a.followUp ? ` · ${a.followUp}` : ""}: darle el acceso o revisar` }));
+  const renglones: { clave: string; signo: "" | "−" | "+" | "="; texto: string; n: number; personas?: PersonaDelCuadre[]; total?: boolean }[] = [
+    { clave: "inscriptos", signo: "", texto: "Inscriptos en Wisboo (lo que dice su panel)", n: q.inscriptos },
+    { clave: "sinAcceso", signo: "−", texto: "Inscriptos con el acceso cortado", n: q.sinAcceso.length, personas: q.sinAcceso },
+    { clave: "equipo", signo: "−", texto: "Cuentas del equipo o de prueba", n: q.equipo.length, personas: q.equipo },
+    { clave: "segundas", signo: "−", texto: "Segunda cuenta de un alumno (otro mail): se cuenta una vez", n: q.segundas.length, personas: q.segundas },
+    { clave: "reservas", signo: "−", texto: "Reservas con acceso (no son activos)", n: q.reservas.length, personas: q.reservas },
+    { clave: "bajas", signo: "−", texto: "De baja o egresados que siguen con acceso", n: q.bajas.length, personas: q.bajas },
+    { clave: "pausados", signo: "−", texto: "Pausados", n: q.pausados.length, personas: q.pausados },
+    { clave: "sinFicha", signo: "−", texto: "Sin ficha en la app (o a confirmar)", n: q.sinFicha.length, personas: q.sinFicha },
+    { clave: "conWisboo", signo: "=", texto: "Alumnos activos con Wisboo", n: q.activosConWisboo, total: true },
+    { clave: "sinWisboo", signo: "+", texto: "Activos sin cuenta en Wisboo", n: sin.length, personas: sin },
+    { clave: "app", signo: "=", texto: "Alumnos activos en la app: el número de Alumnos, del menú y de Mi panel", n: activosApp, total: true },
+  ];
+  return (
+    <Card className="wis-cuadre" style={{ padding: "var(--space-3) var(--space-4)" }} aria-label="De Wisboo a la app">
+      <div className="wis-cuadre__tit"><b>De Wisboo a la app</b><span className="t-sm t-subtle">Cada diferencia, con nombre. Tocá un renglón para ver quiénes son.</span></div>
+      <ol className="wis-cuadre__lista">
+        {renglones.filter((r) => r.total || r.clave === "inscriptos" || r.n > 0).map((r) => {
+          const abre = Boolean(r.personas?.length);
+          const on = abierto === r.clave;
+          return (
+            <li key={r.clave} className={r.total ? "wis-cuadre__total" : undefined}>
+              <button type="button" className="wis-cuadre__fila" disabled={!abre} aria-expanded={abre ? on : undefined} onClick={() => setAbierto(on ? null : r.clave)}>
+                <span className="wis-cuadre__signo" aria-hidden>{r.signo}</span>
+                <span className="wis-cuadre__n t-num">{num(r.n)}</span>
+                <span className="wis-cuadre__txt">{r.texto}</span>
+                {abre && <span className="wis-cuadre__ver t-sm">{on ? "Ocultar" : "Ver quiénes"}</span>}
+              </button>
+              {on && r.personas && (
+                <ul className="wis-cuadre__personas">
+                  {r.personas.map((x, i) => (
+                    <li key={`${x.email}-${i}`}>
+                      {x.alumnoId ? <button type="button" className="wis-cuadre__nombre" onClick={() => abrir(x.alumnoId!)}>{x.nombre}</button> : <b className="wis-cuadre__nombre">{x.nombre}</b>}
+                      <span className="t-sm t-subtle truncate">{x.email ? `${x.email} · ` : ""}{x.detalle}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+    </Card>
   );
 }

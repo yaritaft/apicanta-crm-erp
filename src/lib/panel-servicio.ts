@@ -93,11 +93,17 @@ export interface SeccionServicio {
 
 export interface PanelDeServicio {
   hoy: string;
-  /* Alumnos en servicio (activos y con el contrato vigente o recién terminado): la base de todo. */
+  /* Alumnos en servicio: los activos de la regla única (lib/situacion-alumno.ts), el MISMO número que Alumnos → Activos, el menú y la solapa
+     Wisboo (Liliana, 02/12: «que tengamos el mismo número en todos lados»). Antes acá se sumaban las reservas y se restaban los de contrato
+     vencido hace más de 45 días, y daba 395 donde Alumnos decía 426. */
   activos: number;
+  /* Las reservas, aparte: no son activos ni bajas, pero reciben la bienvenida (entran a «Alumnos nuevos»). */
+  reservas: number;
   /* El campo dice activo pero ya cerraron: su Follow Up dice «outboarding» (como en el Airtable de Lili) o su venta se canceló o se reembolsó. Cuentan como bajas (lib/situacion-alumno.ts) y no entran al panel. «Caso de éxito» no cuenta: puede seguir con el contrato vigente. */
   enOutboarding: number;
-  /* Figuran como activos, no están en outboarding y su contrato terminó hace más de `DIAS_DE_GRACIA` días: no entran al panel; Lili los actualiza (Follow Up, egreso o estado). */
+  /* Reservas de hace más de tres meses que nunca completaron el pago: no entran a «Para hoy»; Lili decide si siguen o se dan de baja.
+     (Los ACTIVOS con el contrato vencido hace más de `DIAS_DE_GRACIA` días ya no quedan acá escondidos: van a «Se les termina el contrato»,
+     porque cuentan como en servicio y siguen con acceso.) */
   desactualizados: number;
   secciones: SeccionServicio[];
   /* La revisión de CV y LinkedIn (Aldana): cuántas siguen en curso, por estado. */
@@ -226,7 +232,13 @@ export function panelDeServicio(e: EstadoApp, hoy: string, ahora: Date = new Dat
     return fin !== null && diasEntre(hoy, fin) < -DIAS_DE_GRACIA;
   };
   const activos = activosTodos.filter((c) => !vencidoHaceMucho(c));
-  const desactualizados = activosTodos.length - activos.length;
+  /* Los activos con el contrato vencido hace rato siguen en servicio (cuentan y tienen acceso): no entran a las listas de contacto, pero sí a
+     «Se les termina el contrato», para renovarlos o darlos de baja. Antes quedaban en un número suelto al pie y no se veían (Liliana, 02/12). */
+  const vencidosHaceRato = activosTodos.filter((c) => c.situacionAlumno === "activo" && vencidoHaceMucho(c));
+  const desactualizados = activosTodos.filter((c) => c.situacionAlumno === "reserva" && vencidoHaceMucho(c)).length;
+  /* El número de alumnos en servicio: la regla única, sin más vueltas. */
+  const enServicio = new Set(clientes.filter((c) => c.situacionAlumno === "activo").map((c) => c.id));
+  const reservas = clientes.filter((c) => c.situacionAlumno === "reserva").length;
 
   /* Los dos primeros contactos que faltan (más abajo): el que ya está en «Alumnos nuevos» no se repite en «Arrancan o retoman». */
   const completo = new Map(activos.map((c) => [c.id, diaQueCompletoLaReserva(c.venta)] as const));
@@ -366,6 +378,14 @@ export function panelDeServicio(e: EstadoApp, hoy: string, ahora: Date = new Dat
       tono: quedan < 0 ? "rojo" : quedan <= 7 ? "ambar" : "neutro",
     };
   });
+  for (const c of vencidosHaceRato) {
+    const fin = c.egreso ?? sumarMeses(c.inicio as string, DURACION_POR_DEFECTO);
+    const quedan = diasEntre(hoy, fin);
+    renovar.push({
+      clave: c.id, alumnoId: c.id, nombre: c.nombre, ...contactoDe(c), dias: quedan, cuando: cuandoEs(-quedan), tono: "rojo",
+      detalle: `${c.egreso ? `Terminó el ${formatoDia(fin, hoy)}` : `Sin fecha de egreso: arrancó el ${formatoDia(c.inicio, hoy)}`} y sigue activo, con acceso: ¿renueva o baja?`,
+    });
+  }
 
   /* ---------- Resells ---------- */
   const resells = filasResells(e);
@@ -463,7 +483,7 @@ export function panelDeServicio(e: EstadoApp, hoy: string, ahora: Date = new Dat
     seccion({ id: "contactar", titulo: "Seguimiento 20D", corto: "20D", regla: "Después del día 1 y del día 7, se los contacta cada 20 días desde el último contacto: su próximo seguimiento ya venció o toca hoy.", vacio: "Nadie para el seguimiento de hoy. La lista se llena a medida que vencen los 20 días de cada alumno.", verTodos: { texto: "Ver la lista completa", href: "/alumnos?seccion=hoy" } }, contactar, masViejoPrimero),
     seccion({ id: "vuelven", titulo: "Arrancan o retoman", corto: "Retoman", regla: "Termina su demora de inicio o su pausa, o llega la fecha de inicio de su contrato: hablale para que arranque.", vacio: "Nadie arranca ni retoma en estos días.", verTodos: { texto: "Ver Clientes del programa", href: "/alumnos?seccion=clientes" } }, vuelven, masViejoPrimero),
     seccion({ id: "esperanVenta", titulo: "Esperan la venta del closer", corto: "Sin venta", regla: "Los diste de alta antes de que el closer cargara la venta: se unen solos cuando la carga. A los 3 días queda en rojo: avisale al closer.", vacio: "Todos los alumnos tienen su venta cargada.", verTodos: { texto: "Ver Clientes del programa", href: "/alumnos?seccion=clientes" } }, esperanVenta, masViejoPrimero),
-    seccion({ id: "renovar", titulo: "Se les termina el contrato", corto: "Renovar", vacio: "Ningún contrato por vencer en los próximos 30 días.", regla: `Les quedan ${DIAS_PARA_RENOVAR} días o menos (o ya terminó y siguen activos): renovar o dar de baja.`, porPrograma: partesPorPrograma(renovar), verTodos: { texto: "Ver Clientes del programa", href: "/alumnos?seccion=clientes" } }, renovar, masCercanoPrimero),
+    seccion({ id: "renovar", titulo: "Se les termina el contrato", corto: "Renovar", vacio: "Ningún contrato por vencer en los próximos 30 días.", regla: `Les quedan ${DIAS_PARA_RENOVAR} días o menos, o ya terminó y siguen activos (aunque haya sido hace meses: siguen con acceso y cuentan como en servicio): renovar o dar de baja.`, porPrograma: partesPorPrograma(renovar), verTodos: { texto: "Ver Clientes del programa", href: "/alumnos?seccion=clientes" } }, renovar, masCercanoPrimero),
     seccion({ id: "resells", titulo: "Resells y testimonios sin cierre", corto: "Resells", vacio: "Todos los resells y testimonios ya tienen su resultado.", regla: `La llamada ya pasó y quien la tomó no cargó cómo salió (si grabó el testimonio y el link, si compró). Le aparece en su panel hasta que lo cargue; a los ${DIAS_PARA_CERRAR_RESELL} días queda en rojo.`, verTodos: { texto: "Ver la agenda de resells", href: "/alumnos?seccion=resells" } }, sinCierre, masViejoPrimero),
     seccion({ id: "testimonios", titulo: "Testimonios", corto: "Testimonios", vacio: "No hay testimonios pendientes.", regla: "Grabaron y les falta algo (el link del video, el resultado del resell, su situación previa y actual o el follow-up), o falta agendar la llamada de grabación. Quedan acá hasta que estén completos. El que quedó sin agendar de un alumno dado de baja no cuenta: ya no se graba.", verTodos: { texto: "Ver testimonios", href: "/alumnos?seccion=testimonios" } }, [...sinLink, ...porAgendar], masViejoPrimero),
     seccion({ id: "reportes", titulo: "Dejaron de reportar", corto: "Reportes", vacio: "Todos al día con su reporte semanal.", regla: "Tres semanas o más sin mandar el reporte semanal.", verTodos: { texto: "Ver los formularios", href: "/reportes" } }, reportes, masViejoPrimero),
@@ -478,7 +498,6 @@ export function panelDeServicio(e: EstadoApp, hoy: string, ahora: Date = new Dat
 
   const urgentes = secciones.reduce((n, s) => n + s.rojos, 0);
   /* ---------- La cartera y los números ---------- */
-  const enServicio = new Set(activos.map((c) => c.id));
   const cartera = clientes.map((c): FilaCartera => ({
     id: c.id, nombre: c.nombre, programa: c.programas.join(" · "), followUp: c.followUp, etapa: etapaDelFollowUp(c.followUp),
     estadoAlumno: c.estadoAlumno, enServicio: enServicio.has(c.id), inicio: c.inicio, egreso: c.egreso, ultimoContacto: c.ultimoContacto,
@@ -487,7 +506,7 @@ export function panelDeServicio(e: EstadoApp, hoy: string, ahora: Date = new Dat
   const conReporte = activos.filter((c) => c.reporte.estado !== "Sin datos");
   const mes = hoy.slice(0, 7);
   const numeros: NumerosDeServicio = {
-    enServicio: activos.length,
+    enServicio: enServicio.size,
     reportando: { si: conReporte.filter((c) => c.reporte.estado !== "Inactivo").length, de: conReporte.length },
     contactados30: { si: activos.filter((c) => c.ultimoContacto && diasEntre(c.ultimoContacto, hoy) <= 30).length, de: activos.length },
     casosDeExito: clientes.filter((c) => etapaDelFollowUp(c.followUp) === "exito").length,
@@ -496,7 +515,7 @@ export function panelDeServicio(e: EstadoApp, hoy: string, ahora: Date = new Dat
   };
 
   return {
-    hoy, activos: activos.length, enOutboarding, desactualizados, secciones, urgentes, cartera, numeros,
+    hoy, activos: enServicio.size, reservas, enOutboarding, desactualizados, secciones, urgentes, cartera, numeros,
     cvs: { enCurso: abiertos.length, porEstado: [...porEstado].map(([estado, n]) => ({ estado, n })).sort((a, b) => b.n - a.n), sinAlumno: cvs.filter((r) => !r.alumnoId).length },
   };
 }

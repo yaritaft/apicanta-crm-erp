@@ -65,7 +65,7 @@
 .cs-resumen { margin-bottom: var(--space-3); }
 
 /* Un paso hecho o por hacer. */
-.cs-paso { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--border-strong, var(--border)); color: var(--success); }
+.cs-paso { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--border-strong); color: var(--success); }
 .cs-paso[data-hecho] { box-shadow: none; background: color-mix(in srgb, var(--success) 18%, transparent); }
 
 .cs-resumen { grid-template-columns: minmax(170px, 230px) minmax(0, 1fr); padding: 12px var(--space-5); }
@@ -134,3 +134,21 @@
 .cs-t--doble .hk-table td:nth-child(2) { max-width: 210px; }
 .ps-cartera .cs-t .hk-table td.hk-td--primary { max-width: 215px; }
 .tf-card__linea .ps-follow { line-height: 16px; padding-block: 3px; }
+
+/* Alumnos → Wisboo: la cuenta de Wisboo a la app (Liliana, 02/12). */
+.wis-cuadre__tit { display: flex; align-items: baseline; gap: var(--space-3); flex-wrap: wrap; margin-bottom: var(--space-2); }
+.wis-cuadre__lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.wis-cuadre__lista > li { border-top: 1px solid var(--border); }
+.wis-cuadre__lista > li:first-child { border-top: 0; }
+.wis-cuadre__fila { display: grid; grid-template-columns: 14px 56px minmax(0, 1fr) auto; align-items: baseline; gap: var(--space-2); width: 100%; padding: 6px 4px; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: 6px; }
+.wis-cuadre__fila:disabled { cursor: default; }
+.wis-cuadre__fila:not(:disabled):hover { background: var(--surface-300); }
+.wis-cuadre__signo { color: var(--ink-subtle); text-align: center; }
+.wis-cuadre__n { text-align: right; font-weight: 600; }
+.wis-cuadre__ver { color: var(--brand); }
+.wis-cuadre__total .wis-cuadre__n, .wis-cuadre__total .wis-cuadre__txt { font-weight: 700; }
+.wis-cuadre__total { border-top: 1px solid var(--border-strong) !important; }
+.wis-cuadre__personas { list-style: none; margin: 0 0 var(--space-2) 76px; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.wis-cuadre__personas > li { display: flex; gap: var(--space-2); align-items: baseline; min-width: 0; }
+.wis-cuadre__nombre { background: none; border: 0; padding: 0; font: inherit; font-weight: 600; color: var(--ink); cursor: pointer; white-space: nowrap; }
+button.wis-cuadre__nombre:hover { color: var(--brand); text-decoration: underline; }

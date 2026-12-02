@@ -120,10 +120,12 @@ test("todas las pantallas que dicen «activos» dan el mismo número", () => {
   assert.equal(filas.find((f) => f.id === "outb")!.estadoAlumno, "Baja");
   assert.equal(filas.find((f) => f.id === "resPago")!.estadoAlumno, "Reserva");
   assert.equal(filas.find((f) => f.id === "reemb")!.estadoAlumno, "Baja");
-  /* Panel de Servicio: en servicio quedan los activos y las reservas (reciben la bienvenida); los que cerraron se cuentan aparte. */
+  /* Panel de Servicio: «en servicio» son los activos, el mismo número que todo lo demás (Liliana, 02/12); las reservas, aparte. */
   const p = panelDeServicio(e, HOY, new Date(`${HOY}T15:00:00.000Z`), []);
   const enServicio = new Set(p.cartera.filter((c) => c.enServicio).map((c) => c.id));
-  assert.deepEqual([...enServicio].sort(), ["cursa", "cursa2", "resFu", "resPago"]);
+  assert.deepEqual([...enServicio].sort(), ["cursa", "cursa2"]);
+  assert.equal(p.activos, activos);
+  assert.equal(p.reservas, 2, "resFu y resPago");
   assert.equal(p.enOutboarding, 3, "outb, reemb y resCancelada: el campo dice activo y ya cerraron");
 });
 

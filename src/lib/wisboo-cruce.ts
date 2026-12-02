@@ -77,6 +77,33 @@ export interface ResultadoCruce {
   porProducto: { producto: string; personas: number }[];
   porGrupo: Record<GrupoWisboo, number>;
   activosApp: number;
+  /* De lo que dice Wisboo a lo que dice la app, paso a paso y con nombres (Liliana, 02/12). */
+  cuadre: CuadreWisboo;
+}
+
+/* ---------- El cuadre: de Wisboo a la app, sin diferencias sin explicar ----------
+   Liliana, 02/12: «Wisboo 442 (432 sin las 10 del equipo), la app 429, Alumnos 426 y Mi panel 395: que tengamos el mismo número en todos
+   lados». Cada pantalla contaba otra cosa y ninguna decía qué. Wisboo cuenta a todo el que está inscripto en un curso, aunque se le haya
+   cortado el acceso; la app, a cada persona una vez (hay alumnos con dos cuentas de Wisboo, una por mail). Acá se arma la cuenta entera:
+
+     inscriptos en Wisboo − acceso cortado − equipo − segundas cuentas − reservas − bajas − pausados − sin ficha = activos con Wisboo
+     activos con Wisboo + activos sin Wisboo = activos de la app (el mismo número de Alumnos, del menú y de Mi panel)
+
+   Las dos igualdades se cumplen siempre (pruebas/numeros-alumnos-02-12.test.ts): si un número no coincide, la diferencia tiene nombre. */
+export interface PersonaDelCuadre { nombre: string; email: string; detalle: string; alumnoId?: string }
+export interface CuadreWisboo {
+  /* Cuentas inscriptas en algún curso, con acceso o sin él: el número del panel de Wisboo. */
+  inscriptos: number;
+  sinAcceso: PersonaDelCuadre[];
+  equipo: PersonaDelCuadre[];
+  /* Otra cuenta (otro mail) de un alumno que ya se contó con la primera. */
+  segundas: PersonaDelCuadre[];
+  reservas: PersonaDelCuadre[];
+  bajas: PersonaDelCuadre[];
+  pausados: PersonaDelCuadre[];
+  /* No están en la app, o está alguien con su nombre y otro mail (a confirmar). */
+  sinFicha: PersonaDelCuadre[];
+  activosConWisboo: number;
 }
 
 const ultimos9 = (t: string | null | undefined): string => { const n = String(t ?? "").replace(/\D/g, ""); return n.length >= 9 ? n.slice(-9) : ""; };
@@ -145,14 +172,17 @@ export function cruzarConWisboo(d: DatosDelCruce): ResultadoCruce {
   for (const p of d.personas) for (const m of [p.email, ...(p.otrosMails ?? [])]) { const k = correo(m); if (k && !personaPorMail.has(k)) personaPorMail.set(k, p); }
 
   const vigentes = new Map<string, AccesoWisboo[]>();
+  const inscripto = new Map<string, AccesoWisboo[]>();
   for (const x of d.lectura.accesos) {
-    if (!x.usuarioId || !accesoVigente(x, d.ahoraMs)) continue;
+    if (!x.usuarioId) continue;
+    const ys = inscripto.get(x.usuarioId);
+    if (ys) ys.push(x); else inscripto.set(x.usuarioId, [x]);
+    if (!accesoVigente(x, d.ahoraMs)) continue;
     const xs = vigentes.get(x.usuarioId);
     if (xs) xs.push(x); else vigentes.set(x.usuarioId, [x]);
   }
 
   const filas: FilaWisboo[] = [];
-  const conWisboo = new Set<string>();
   for (const u of d.lectura.usuarios) {
     const suyos = vigentes.get(u.id);
     if (!suyos?.length) continue;
@@ -174,7 +204,6 @@ export function cruzarConWisboo(d: DatosDelCruce): ResultadoCruce {
       const esElPrimero = (a: AlumnoDelCruce) => a.id === primero.id || (correo(a.email) !== "" && correo(a.email) === correo(primero.email)) || Boolean(a.leadId && a.leadId === primero.leadId);
       if (primero && parecidos.every(esElPrimero)) { alumno = parecidos[0]; por = "nombre parecido"; parecido = true; }
     }
-    if (alumno) conWisboo.add(alumno.id);
 
     const deFormulario = d.telefonoDeFormulario?.get(mail) ?? "";
     /* De la ficha sólo si es seguro que es esa persona: en un «parecido» sería el teléfono de otro. */
@@ -208,9 +237,38 @@ export function cruzarConWisboo(d: DatosDelCruce): ResultadoCruce {
   const producto = new Map<string, number>();
   for (const f of filas) { porGrupo[f.grupo] += 1; for (const x of f.productos) producto.set(x, (producto.get(x) ?? 0) + 1); }
   const activos = d.alumnos.filter((a) => a.situacion === "activo");
+
+  /* El cuadre. Cada cuenta va a un solo renglón; la primera cuenta de cada alumno dice dónde está él y las otras son «segundas». */
+  const quien = (f: FilaWisboo, detalle: string): PersonaDelCuadre => ({ nombre: f.nombre, email: f.email, detalle, ...(f.alumno ? { alumnoId: f.alumno.id } : {}) });
+  const cuadre: CuadreWisboo = { inscriptos: 0, sinAcceso: [], equipo: [], segundas: [], reservas: [], bajas: [], pausados: [], sinFicha: [], activosConWisboo: 0 };
+  const usuarioPorId = new Map(d.lectura.usuarios.map((u) => [u.id, u] as const));
+  for (const [id, xs] of inscripto) {
+    if (vigentes.has(id)) continue;
+    const u = usuarioPorId.get(id);
+    cuadre.sinAcceso.push({ nombre: u?.nombre.trim() || u?.email || id, email: u?.email ?? "", detalle: `Inscripto en ${[...new Set(xs.map((x) => x.producto).filter(Boolean))].join(", ") || "un curso"}, sin acceso` });
+  }
+  const contado = new Map<string, FilaWisboo>();
+  const conWisbooActivo = new Set<string>();
+  for (const f of filas) {
+    if (f.grupo === "no-es-alumno") { cuadre.equipo.push(quien(f, "Cuenta del equipo o de prueba")); continue; }
+    if (!f.alumno || f.grupo === "no-esta" || f.grupo === "parecido") { cuadre.sinFicha.push(quien(f, f.grupo === "parecido" ? `Se llama como ${f.alumno?.nombre ?? "un alumno"}, con otro mail: a confirmar` : "Tiene acceso y no está en la app")); continue; }
+    const primera = contado.get(f.alumno.id);
+    if (primera) { cuadre.segundas.push(quien(f, `Otra cuenta de ${f.alumno.nombre} (ya contado con ${primera.email})`)); continue; }
+    contado.set(f.alumno.id, f);
+    const s = f.alumno.situacion;
+    if (s === "activo") conWisbooActivo.add(f.alumno.id);
+    else if (s === "reserva") cuadre.reservas.push(quien(f, `Sólo pagó la reserva${f.alumno.followUp ? ` · ${f.alumno.followUp}` : ""}`));
+    else if (s === "pausado") cuadre.pausados.push(quien(f, "Pausado en su ficha"));
+    else cuadre.bajas.push(quien(f, `${s === "graduado" ? "Egresado" : "De baja"}${f.alumno.followUp ? ` · ${f.alumno.followUp}` : ""}: sigue con acceso`));
+  }
+  cuadre.inscriptos = inscripto.size;
+  cuadre.activosConWisboo = conWisbooActivo.size;
+  for (const xs of Object.values(cuadre)) if (Array.isArray(xs)) xs.sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+
   return {
-    filas,
-    sinWisboo: activos.filter((a) => !conWisboo.has(a.id)).map((a) => ({ id: a.id, nombre: a.nombre, email: a.email, plan: a.plan, inicio: a.inicio, followUp: a.followUp }))
+    filas, cuadre,
+    /* Los activos sin una cuenta de Wisboo que sea seguro que es suya (una que se llama igual con otro mail no alcanza). */
+    sinWisboo: activos.filter((a) => !conWisbooActivo.has(a.id)).map((a) => ({ id: a.id, nombre: a.nombre, email: a.email, plan: a.plan, inicio: a.inicio, followUp: a.followUp }))
       .sort((a, b) => a.nombre.localeCompare(b.nombre, "es")),
     cuentas: d.lectura.usuarios.length, conAcceso: filas.length,
     porProducto: [...producto.entries()].map(([x, personas]) => ({ producto: x, personas })).sort((a, b) => b.personas - a.personas),

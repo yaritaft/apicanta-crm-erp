@@ -85,13 +85,14 @@ test("el panel trae las listas de la reunión (y «Arrancan o retoman», 22/10),
   }
 });
 
-test("los activos son los que están en servicio; el que figura activo y terminó hace más de 45 días queda aparte, contado, y el egresado no cuenta", () => {
+test("en servicio son los activos de la regla única (Liliana, 02/12); el de contrato vencido hace rato cuenta y va a «Renovar», el egresado no cuenta", () => {
   const p = panelDeServicio(estado(), HOY, AHORA);
-  assert.equal(p.activos, 6, "nueva, nueva5, vence, termino, atrasada y sinfirma");
-  assert.equal(p.desactualizados, 1, "historico: su contrato terminó hace casi dos años y sigue «activo»");
+  assert.equal(p.activos, 7, "nueva, nueva5, vence, termino, historico, atrasada y sinfirma");
+  assert.equal(p.desactualizados, 0, "sólo cuenta reservas viejas: el activo vencido hace rato ya no queda escondido acá");
   assert.equal(p.enOutboarding, 1, "outb: en el Follow Up de Lili ya cerró; el estado del alumno no se toca");
-  const todos = p.secciones.flatMap((s) => nombres(s));
-  assert.ok(!todos.includes("Historico"), "no llena las listas de hoy");
+  const todos = p.secciones.filter((s) => s.id !== "renovar").flatMap((s) => nombres(s));
+  assert.ok(!todos.includes("Historico"), "no llena las listas de contacto");
+  assert.ok(nombres(seccion(p, "renovar")).includes("Historico"), "pero aparece para renovar o dar de baja");
   assert.ok(!todos.includes("Egresada"));
   assert.ok(!todos.includes("Outboarding"), "ni en Nuevos ni en ninguna otra lista");
   assert.equal(DIAS_DE_GRACIA, 45);
@@ -114,12 +115,13 @@ test("Alumnos nuevos (día 1): sin la bienvenida; desde el día siguiente a la e
 
 test("Se les termina el contrato: lo ya vencido arriba y en rojo, después el que falta menos", () => {
   const s = seccion(panelDeServicio(estado(), HOY, AHORA), "renovar");
-  assert.deepEqual(nombres(s), ["Termino", "Vence"]);
-  assert.deepEqual(s.items.map((i) => i.tono), ["rojo", "ambar"]);
-  assert.match(s.items[0].detalle, /Terminó el 10 oct/);
-  assert.equal(s.items[0].cuando, "hace 10 d");
-  assert.match(s.items[1].detalle, /Termina el 25 oct/);
-  assert.equal(s.items[1].cuando, "en 5 d");
+  assert.deepEqual(nombres(s), ["Historico", "Termino", "Vence"], "el que terminó hace meses también: sigue activo y con acceso");
+  assert.deepEqual(s.items.map((i) => i.tono), ["rojo", "rojo", "ambar"]);
+  assert.match(s.items[0].detalle, /y sigue activo, con acceso: ¿renueva o baja\?/);
+  assert.match(s.items[1].detalle, /Terminó el 10 oct/);
+  assert.equal(s.items[1].cuando, "hace 10 d");
+  assert.match(s.items[2].detalle, /Termina el 25 oct/);
+  assert.equal(s.items[2].cuando, "en 5 d");
 });
 
 test("Resells sin cierre: la llamada ya pasó y el closer no dijo en qué quedó; a la semana, en rojo", () => {
@@ -183,8 +185,8 @@ test("Contrato sin firmar: el que ya recibió el contrato aparece desde el día 
 
 test("el resumen de arriba cuenta lo que está en rojo", () => {
   const p = panelDeServicio(estado(), HOY, AHORA);
-  /* contactar 1 + nuevos 2 + renovar 1 + resells 1 + testimonios 1 + reportes 1 + contratos 1 */
-  assert.equal(p.urgentes, 8);
+  /* contactar 1 + nuevos 2 + renovar 2 (termino e historico) + resells 1 + testimonios 1 + reportes 1 + contratos 1 */
+  assert.equal(p.urgentes, 9);
 });
 
 test("CV y LinkedIn: cuántas revisiones siguen en curso por estado, y las que no tienen alumno", () => {
@@ -334,7 +336,7 @@ test("la cartera trae a todos los alumnos y marca quién está en servicio", () 
   const p = panelDeServicio(estado(), HOY, AHORA);
   assert.equal(p.cartera.length, 9, "los nueve alumnos del ejemplo, egresados y cerrados incluidos");
   const en = p.cartera.filter((f) => f.enServicio).map((f) => f.id).sort();
-  assert.deepEqual(en, ["atrasada", "nueva", "nueva5", "sinfirma", "termino", "vence"]);
+  assert.deepEqual(en, ["atrasada", "historico", "nueva", "nueva5", "sinfirma", "termino", "vence"]);
   const outb = p.cartera.find((f) => f.id === "outb")!;
   assert.equal(outb.etapa, "outboarding");
   assert.equal(outb.proximo, "", "al que cerró no le toca seguimiento");

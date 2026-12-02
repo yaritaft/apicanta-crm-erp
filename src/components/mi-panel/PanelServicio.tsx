@@ -239,6 +239,7 @@ export function PanelServicio({ miembro, viendoOtro }: { miembro: MiembroEquipo;
           <h1 className="mp-saludo">{viendoOtro ? `Panel de ${miembro.nombre}` : `${saludoDe(ahora)}, ${primerNombre}`}</h1>
           <p className="mp-resumen">
             {plural(panel.activos, "alumno en servicio", "alumnos en servicio")}
+            {panel.reservas > 0 && <> · {plural(panel.reservas, "reserva", "reservas")} aparte</>}
             {pendientesHoy > 0 ? <> · {plural(pendientesHoy, "pendiente", "pendientes")} hoy{urgentesHoy > 0 && <>, <span className="ps-rojo">{plural(urgentesHoy, "urgente", "urgentes")}</span></>}</> : " · todo al día"}
           </p>
         </div>
@@ -302,7 +303,7 @@ export function PanelServicio({ miembro, viendoOtro }: { miembro: MiembroEquipo;
           <h2 className="ps-tit">{viendoOtro ? "Sus números" : "Tus números"}</h2>
           <button type="button" className="ps-nums__base" onClick={() => { cambiar({ lista: null, etapa: null, fu: null, base: null }); irACartera(); }}>
             <span className="fz-semana__valor">{num.enServicio}</span>
-            <span className="fz-hero__sub">en servicio de {panel.cartera.length} alumnos</span>
+            <span className="fz-hero__sub" title="Los activos: el mismo número que Alumnos → Activos y la solapa Wisboo. Sin las reservas, que todavía no arrancaron.">en servicio de {panel.cartera.length} alumnos{panel.reservas > 0 ? ` · ${panel.reservas} reservas aparte` : ""}</span>
           </button>
           <div className="ps-nums__avances">
             <Avance tono="brand" hecho={num.contactados30.si} total={num.contactados30.de} izquierda="Contactados en 30 días" derecha={pct(num.contactados30.si, num.contactados30.de)} />
@@ -422,8 +423,8 @@ export function PanelServicio({ miembro, viendoOtro }: { miembro: MiembroEquipo;
           </button>
         )}
         {panel.desactualizados > 0 && (
-          <span className="ps-dato" title="Figuran activos, su contrato terminó hace más de 45 días y su Follow Up no dice outboarding: no entran a «Para hoy». Actualizá su Follow Up, su egreso o su estado.">
-            <b>{panel.desactualizados}</b> para revisar: contrato vencido y siguen activos
+          <span className="ps-dato" title="Pagaron sólo la reserva hace más de tres meses y nunca completaron: no cuentan como activos ni entran a «Para hoy». Decidí si siguen (Follow Up) o se dan de baja.">
+            <b>{panel.desactualizados}</b> {panel.desactualizados === 1 ? "reserva vieja" : "reservas viejas"}: más de tres meses sin completar el pago
           </span>
         )}
         {repetidos.length > 0 && (
