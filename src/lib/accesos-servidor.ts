@@ -74,11 +74,53 @@ const totalDe = (json: Record<string, unknown> | null) => {
 };
 const POR_PAGINA = 100;
 
+/* Wisboo a veces tarda más de lo que se espera, y corta con 429 si se le piden muchas páginas seguidas (lo aprendió el cruce el 30/11).
+   Buscar la cuenta de alguien que ya existe son ~20 páginas: con UNA que no contestara a tiempo, fallaban todos sus cursos con «Wisboo no
+   contestó a tiempo» (Michelle, Mario, Jesús y Alexis; 02/12). Cada pedido se reintenta si no contestó, si pidió esperar o si se cayó. */
+export const ESPERAS_WISBOO_MS = [1_500, 4_000, 8_000];
+async function conReintentos(hacer: () => Promise<{ status: number; json: Record<string, unknown> | null }>): Promise<{ status: number; json: Record<string, unknown> | null }> {
+  for (let intento = 0; ; intento++) {
+    const espera = ESPERAS_WISBOO_MS[intento];
+    try {
+      const r = await hacer();
+      if ((r.status === 429 || r.status >= 500) && espera !== undefined) { await new Promise((x) => setTimeout(x, espera)); continue; }
+      return r;
+    } catch (e) {
+      const corte = e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError");
+      if (!corte || espera === undefined) throw e;
+      await new Promise((x) => setTimeout(x, espera));
+    }
+  }
+}
+
+/** La cuenta de Wisboo que ya se le conoce al alumno, sin preguntarle a Wisboo: la de otro curso suyo que la app ya dio (o que encontró que
+    tenía), o la de su mail en la última lectura completa de Wisboo (el cruce de Servicio, una vez por día). Si no hay, null. */
+export async function usuarioWisbooConocido(db: SupabaseClient, alumnoId: string, email: string): Promise<string | null> {
+  try {
+    const propios = ((await db.from("accesos_alumno").select("externo").eq("alumnoId", alumnoId).eq("plataforma", "wisboo")).data ?? []) as { externo?: Record<string, unknown> | null }[];
+    const propio = propios.map((f) => f.externo?.usuarioId).find((x): x is string => typeof x === "string" && x !== "");
+    if (propio) return propio;
+    const mail = email.trim().toLowerCase();
+    if (!mail) return null;
+    const cruce = ((await db.from("wisboo_cruce").select("usuarios:datos->usuarios").eq("id", 1)).data ?? []) as { usuarios?: { id?: string; email?: string }[] | null }[];
+    return cruce[0]?.usuarios?.find((u) => (u.email ?? "").trim().toLowerCase() === mail && u.id)?.id ?? null;
+  } catch { return null; }
+}
+
+/** El acceso a ese curso que ya figura en la última lectura de Wisboo (para no recorrer páginas cuando ya lo tenía). */
+async function accesoWisbooConocido(db: SupabaseClient | null, usuarioId: string, productoId: string): Promise<string | null> {
+  if (!db) return null;
+  try {
+    const cruce = ((await db.from("wisboo_cruce").select("accesos:datos->accesos").eq("id", 1)).data ?? []) as { accesos?: { id?: string; usuarioId?: string; productoId?: string }[] | null }[];
+    return cruce[0]?.accesos?.find((x) => x.usuarioId === usuarioId && x.productoId === productoId && x.id)?.id ?? null;
+  } catch { return null; }
+}
+
 /** La cuenta de la tienda con ese mail, recorriendo la lista. Wisboo IGNORA el filtro por mail (23/10: con ?email= devolvía
     las mismas 20 de las 972 cuentas), así que se recorre de a 100, desde el final (las más nuevas están al final). */
 async function recorrerUsuariosWisboo(email: string): Promise<string | null> {
   const pagina = async (n: number) => {
-    const r = await pedir(`${wisbooBase()}/users?page=${n}&size=${POR_PAGINA}`, { headers: wisbooCabeza() });
+    const r = await conReintentos(() => pedir(`${wisbooBase()}/users?page=${n}&size=${POR_PAGINA}`, { headers: wisbooCabeza() }));
     if (r.status === 401) throw new ErrorAcceso("Wisboo no acepta la clave.");
     return r.json;
   };
@@ -109,10 +151,11 @@ export function motivoWisboo(json: Record<string, unknown> | null): string {
 async function usuarioWisboo(p: Persona): Promise<string> {
   const email = p.email.trim().toLowerCase();
   const { first_name, last_name } = partirNombre(p.nombre);
-  const crea = await pedir(`${wisbooBase()}/users`, {
+  /* La clave de idempotencia es fija por mail: reintentar no crea dos cuentas. */
+  const crea = await conReintentos(() => pedir(`${wisbooBase()}/users`, {
     method: "POST", headers: wisbooCabeza({ "X-Idempotency-Key": `apicanta-usuario-${email}` }),
     body: JSON.stringify({ email, name: first_name || p.nombre, last_name: last_name || "-", ...(p.telefono ? { phone: p.telefono } : {}) }),
-  });
+  }));
   if (crea.status === 401) throw new ErrorAcceso("Wisboo no acepta la clave.");
   const id = typeof crea.json?.id === "string" ? crea.json.id : null;
   if (id) return id;
@@ -133,7 +176,7 @@ async function accesoWisbooExistente(usuarioId: string, productoId: string): Pro
   const esEse = (f: Fila) => f.user?.id === usuarioId && f.product?.id === productoId;
   const base = `${wisbooBase()}/product_accesses?user_id[]=${encodeURIComponent(usuarioId)}&product_id[]=${encodeURIComponent(productoId)}&size=${POR_PAGINA}`;
   for (let n = 1; n <= 20; n++) {
-    const r = await pedir(`${base}&page=${n}`, { headers: wisbooCabeza() });
+    const r = await conReintentos(() => pedir(`${base}&page=${n}`, { headers: wisbooCabeza() }));
     const filas = (Array.isArray(r.json?.data) ? r.json!.data : []) as Fila[];
     const fila = filas.find(esEse);
     if (fila?.id) return fila.id;
@@ -153,15 +196,20 @@ export function claveAltaWisboo(usuarioId: string, productoId: string, ahora = D
   return `apicanta-acceso-${usuarioId}-${productoId}-${ahora.toString(36)}`;
 }
 
-async function darCursoWisboo(usuarioId: string, productoId: string): Promise<{ accesoId: string | null; yaLoTenia: boolean }> {
-  const r = await pedir(`${wisbooBase()}/product_accesses`, {
-    method: "POST", headers: wisbooCabeza({ "X-Idempotency-Key": claveAltaWisboo(usuarioId, productoId) }),
+async function darCursoWisboo(usuarioId: string, productoId: string, db: SupabaseClient | null = null): Promise<{ accesoId: string | null; yaLoTenia: boolean }> {
+  /* Una sola clave para los reintentos: si el primero llegó y no contestó, el segundo devuelve el mismo acceso y no da dos. */
+  const clave = claveAltaWisboo(usuarioId, productoId);
+  const r = await conReintentos(() => pedir(`${wisbooBase()}/product_accesses`, {
+    method: "POST", headers: wisbooCabeza({ "X-Idempotency-Key": clave }),
     body: JSON.stringify({ user_id: usuarioId, product_id: productoId }),
-  });
+  }));
   if (typeof r.json?.id === "string") return { accesoId: r.json.id, yaLoTenia: false };
   /* DUPLICATE_ERROR: ya lo tenía. La documentación dice 422; el 23/10 llegó como 400 («El usuario ya tiene accesso a este
-     producto»). Se busca su acceso para poder sacarlo después. */
-  if (r.status === 422 || r.json?.code === "DUPLICATE_ERROR") return { accesoId: await accesoWisbooExistente(usuarioId, productoId), yaLoTenia: true };
+     producto»). Se busca su acceso para poder sacarlo después. Si buscarlo falla, igual lo tiene: no es un error (02/12). */
+  if (r.status === 422 || r.json?.code === "DUPLICATE_ERROR") {
+    const accesoId = (await accesoWisbooConocido(db, usuarioId, productoId)) ?? (await accesoWisbooExistente(usuarioId, productoId).catch(() => null));
+    return { accesoId, yaLoTenia: true };
+  }
   if (r.status === 404) throw new ErrorAcceso("Wisboo no encuentra ese curso.");
   console.error("[wisboo] no dio el acceso", r.status, JSON.stringify({ code: r.json?.code, message: r.json?.message, details: r.json?.details }));
   throw new ErrorAcceso(`Wisboo no dio el acceso (contestó ${r.status}${motivoWisboo(r.json)}).`);
@@ -472,9 +520,13 @@ export async function darAccesos(db: SupabaseClient, a: {
   if (cursos.length) {
     let usuarioId: string | null = null;
     let errorUsuario: string | null = null;
+    let conocido = false;
     if (!hayWisboo()) errorUsuario = "Falta la clave de Wisboo en Vercel.";
     else {
-      try { usuarioId = await usuarioWisboo(a.persona); } catch (e) { errorUsuario = textoDeFallo("Wisboo", e); }
+      /* La cuenta que ya se le conoce va primero: buscarla en Wisboo es recorrer más de mil cuentas, y eso era lo que no llegaba a tiempo (02/12). */
+      usuarioId = await usuarioWisbooConocido(db, a.alumnoId, a.persona.email);
+      if (!usuarioId) { try { usuarioId = await usuarioWisboo(a.persona); } catch (e) { errorUsuario = textoDeFallo("Wisboo", e); } }
+      else conocido = true;
     }
     for (const producto of cursos) {
       const nombre = PRODUCTOS_WISBOO.find((p) => p.id === producto)?.nombre ?? producto;
@@ -482,7 +534,15 @@ export async function darAccesos(db: SupabaseClient, a: {
       if (ya && (ya.estado === "dado" || ya.estado === "entro")) { salida.yaEstaban++; salida.accesos.push(ya); await sinCorte(ya, "wisboo"); await extiende(ya, "wisboo"); await pasaAlPrograma(ya); continue; }
       if (!usuarioId) { await anotar({ plataforma: "wisboo", recurso: producto, recursoNombre: nombre, estado: "fallo", externo: {}, error: errorUsuario, dadoEn: null, quitadoEn: null }); continue; }
       try {
-        const r = await darCursoWisboo(usuarioId, producto);
+        let r: { accesoId: string | null; yaLoTenia: boolean };
+        try { r = await darCursoWisboo(usuarioId, producto, db); }
+        catch (e) {
+          /* La cuenta conocida ya no sirve (la borraron a mano en Wisboo): se la busca de nuevo, una vez. */
+          if (!conocido || !(e instanceof ErrorAcceso)) throw e;
+          conocido = false;
+          usuarioId = await usuarioWisboo(a.persona);
+          r = await darCursoWisboo(usuarioId, producto, db);
+        }
         await anotar({
           plataforma: "wisboo", recurso: producto, recursoNombre: nombre, estado: "dado",
           externo: { usuarioId, accesoId: r.accesoId, yaLoTenia: r.yaLoTenia }, error: null, dadoEn: ahora, quitadoEn: null,
