@@ -3,6 +3,8 @@ import { idDeAcceso, levantarProhibicion, telegram as telegramReal } from "./acc
 import { programasGuardados } from "./contratos-servidor";
 import { programaDeProducto, type Programa } from "./programas";
 import { alumnoDeCodigo, codigoDeAlumno } from "./reporte-servidor";
+import { esVentaDeBaja } from "./contratos-de-baja";
+import { situacionDelAlumno } from "./situacion-alumno";
 import {
   BOTON_COMPARTIR, BOTON_DEL_ANUNCIO, TEXTOS_DEL_BOT, TEXTO_DEL_ANUNCIO, buscarPorTelefono, claveDeContacto, elUnicoActivo, enlaceDelBot,
   leerInicio, nombreEnTelegram, telefonosDeFila, type EntroPor, type FilaDeTelefonos, type PersonaTelegram, type PosibleTelegram,
@@ -201,6 +203,7 @@ export async function destrabarLinksDeLaCuenta(
   a: { personaId: string; alumnoId: string; ahora?: Date; salvo?: readonly string[] },
 ): Promise<string[]> {
   const ahora = a.ahora ?? new Date();
+  if (await estaDeBaja(db, a.alumnoId)) return [];
   const filas = ((await db.from("accesos_alumno").select("id, recurso, externo").eq("alumnoId", a.alumnoId).eq("plataforma", "telegram").eq("estado", "dado")).data ?? []) as {
     id: string; recurso: string; externo: Record<string, unknown> | null;
   }[];
@@ -216,6 +219,29 @@ export async function destrabarLinksDeLaCuenta(
     await db.from("accesos_alumno").update({ externo: { ...(fila.externo ?? {}), desbloqueadoEn: iso(ahora) }, actualizadoEn: iso(ahora) }).eq("id", fila.id);
   }
   return hechos;
+}
+
+/** Si el alumno está dado de baja (Outboarding en el Follow Up, baja marcada en la ficha, o su venta cancelada o reembolsada: la misma regla
+    de lib/situacion-alumno.ts), la app nunca le levanta la prohibición de entrar a un grupo (Liliana, 02/12: «la idea es que si se los saca no
+    puedan volver a ingresar con link»). Puede pasar que esté en Outboarding esperando el fin de su programa y todavía con el link sin anular:
+    si alguien lo saca a mano, queda afuera. Si no se puede leer, se lo trata como de baja: mejor no destrabar que destrabar de más. */
+export async function estaDeBaja(db: SupabaseClient, alumnoId: string): Promise<boolean> {
+  try {
+    const al = await db.from("alumnos").select("estado, ventaId").eq("id", alumnoId).maybeSingle();
+    if (al.error || !al.data) return true;
+    const alumno = al.data as { estado: string; ventaId: string | null };
+    const seg = await db.from("seguimiento_alumnos").select("followUp").eq("alumnoId", alumnoId).maybeSingle();
+    if (seg.error) return true;
+    const venta = alumno.ventaId ? await db.from("ventas").select("estado").eq("id", alumno.ventaId).maybeSingle() : null;
+    if (venta?.error) return true;
+    return situacionDelAlumno({
+      estado: alumno.estado as Parameters<typeof situacionDelAlumno>[0]["estado"],
+      followUp: (seg.data as { followUp?: string | null } | null)?.followUp ?? null,
+      ventaDeBaja: esVentaDeBaja((venta?.data as { estado?: string } | null)?.estado),
+    }) === "baja";
+  } catch {
+    return true;
+  }
 }
 
 /** La red de seguridad de cada hora (cron/contratos): los links de los últimos 30 días (lo que dura un link) que todavía no se usaron, de alumnos

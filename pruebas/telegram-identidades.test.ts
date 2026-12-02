@@ -245,7 +245,7 @@ test("verPersona: al salir del grupo deja de figurar adentro, y cambiar de nombr
 
 /* ---------- Atar ---------- */
 
-const alumnosDe = (...ids: string[]) => ids.map((id) => ({ id, nombre: `Alumno ${id}`, ventaId: null }));
+const alumnosDe = (...ids: string[]) => ids.map((id) => ({ id, nombre: `Alumno ${id}`, estado: "activo", ventaId: null }));
 
 test("atarPersona: sus grupos pasan a los accesos con su id, y lo que ya existía se completa", async () => {
   const { db, tablas } = base({
@@ -279,7 +279,7 @@ test("atarPersona: sus grupos pasan a los accesos con su id, y lo que ya existí
   assert.equal(p.vinculo, "manual");
   assert.equal(p.vinculadoPor, "equipo@ejemplo.com");
   assert.deepEqual(Object.keys(p.grupos as object).sort(), [GENERAL, NOVEDADES].sort());
-  assert.equal(tablas.seguimiento_alumnos, undefined, "no toca la ficha de Customer Success");
+  assert.ok(!tablas.seguimiento_alumnos?.length, "no toca la ficha de Customer Success");
 
   /* Atarla otra vez no cambia nada. */
   const antes = JSON.stringify(tablas.accesos_alumno);
@@ -332,7 +332,7 @@ const tecladoEnviado = (llamados: { metodo: string; cuerpo: Record<string, unkno
 
 function mundo(extra: Record<string, Fila[]> = {}) {
   return base({
-    telegram_grupos: grupos, alumnos: [{ id: "alu_1", nombre: "Juan Pérez", ventaId: null }, { id: "alu_2", nombre: "Ana Gómez", ventaId: null }],
+    telegram_grupos: grupos, alumnos: [{ id: "alu_1", nombre: "Juan Pérez", estado: "activo", ventaId: null }, { id: "alu_2", nombre: "Ana Gómez", estado: "activo", ventaId: null }],
     ajustes: [{ id: 1, programas: [programa("hackear-ai", [GENERAL, NOVEDADES])] }], reporte_codigos: [{ alumnoId: "alu_1", codigo: CODIGO }], ...extra,
   });
 }
@@ -625,6 +625,7 @@ test("el bot: quien ya estaba verificado y vuelve a tocar su link porque le dice
 test("la pasada de cada hora destraba los links sin usar de los últimos 30 días de alumnos con cuenta conocida", async () => {
   const hoy = new Date("2026-12-02T15:00:00Z");
   const { db, tablas } = base({
+    alumnos: [{ id: "alu_m", estado: "activo", ventaId: null }, { id: "alu_viejo", estado: "activo", ventaId: null }],
     telegram_personas: [
       { id: "30", alumnoId: "alu_m", grupos: {}, equipo: false },
       { id: "40", alumnoId: "alu_viejo", grupos: {}, equipo: false },
@@ -646,4 +647,30 @@ test("la pasada de cada hora destraba los links sin usar de los últimos 30 día
   const { tg: tg2, de: de2 } = telegramFalso({ [`${GENERAL}:30`]: "left" });
   assert.equal(await destrabarLinksPendientes(db, tg2, hoy), 0);
   assert.equal(de2("unbanChatMember").length, 0);
+});
+
+test("a quien está de baja la app nunca le levanta la prohibición de entrar: Outboarding, baja en la ficha o venta cancelada (Lili, 02/12)", async () => {
+  const hoy = new Date("2026-12-02T15:00:00Z");
+  const link = (id: string, alumnoId: string) => ({ id, alumnoId, plataforma: "telegram", recurso: GENERAL, estado: "dado", dadoEn: "2026-12-01T00:00:00Z", externo: { link: `https://t.me/+${id}` } });
+  const { db, tablas } = base({
+    alumnos: [
+      { id: "alu_out", estado: "activo", ventaId: null },
+      { id: "alu_baja", estado: "baja", ventaId: null },
+      { id: "alu_cancelo", estado: "activo", ventaId: "ven_c" },
+      { id: "alu_ok", estado: "activo", ventaId: "ven_ok" },
+    ],
+    seguimiento_alumnos: [{ id: "s1", alumnoId: "alu_out", followUp: "OUTBOARDING" }],
+    ventas: [{ id: "ven_c", estado: "cancelada" }, { id: "ven_ok", estado: "activa" }],
+    telegram_personas: [
+      { id: "61", alumnoId: "alu_out", grupos: {}, equipo: false },
+      { id: "62", alumnoId: "alu_baja", grupos: {}, equipo: false },
+      { id: "63", alumnoId: "alu_cancelo", grupos: {}, equipo: false },
+      { id: "64", alumnoId: "alu_ok", grupos: {}, equipo: false },
+    ],
+    accesos_alumno: [link("b1", "alu_out"), link("b2", "alu_baja"), link("b3", "alu_cancelo"), link("b4", "alu_ok")],
+  });
+  const { tg, de } = telegramFalso({ [`${GENERAL}:61`]: "kicked", [`${GENERAL}:62`]: "kicked", [`${GENERAL}:63`]: "kicked", [`${GENERAL}:64`]: "kicked" });
+  assert.equal(await destrabarLinksPendientes(db, tg, hoy), 1, "sólo el activo");
+  assert.deepEqual(de("unbanChatMember").map((l) => l.cuerpo.user_id), [64]);
+  assert.equal((tablas.accesos_alumno.find((f) => f.id === "b1")?.externo as Fila).desbloqueadoEn, undefined);
 });
