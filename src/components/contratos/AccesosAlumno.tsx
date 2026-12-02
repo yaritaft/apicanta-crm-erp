@@ -75,7 +75,15 @@ function estadoDe(x: Acceso): { texto: string; variante: VarianteBadge } {
 /* Debajo del nombre: cuándo y cómo se dio (o se quitó), o el error; y si se corta solo, cuándo (el Hackear IA MID: la mentoría, al mes). */
 function detalleDe(x: Acceso): string {
   const corte = x.venceEn && (x.estado === "dado" || x.estado === "entro") ? `Se corta solo el ${fecha(x.venceEn)}` : "";
-  return [detalleBase(x), corte].filter(Boolean).join(" · ");
+  /* Lo habían sacado a mano del grupo y la app le levantó el bloqueo para que el link le ande (Lili, 02/12). */
+  const bloqueo = x.estado === "dado" && typeof x.externo.desbloqueadoEn === "string" ? `Le levantamos el bloqueo del grupo ${relativo(x.externo.desbloqueadoEn)}` : "";
+  return [detalleBase(x), bloqueo, corte].filter(Boolean).join(" · ");
+}
+
+/** Lo que se suma al aviso de «Dar accesos» si a alguna cuenta suya la habían sacado a mano de un grupo y se le levantó el bloqueo. */
+function textoDesbloqueados(n: unknown): string {
+  const k = Number(n ?? 0);
+  return k ? ` Lo habían sacado a mano de ${k === 1 ? "un grupo" : `${k} grupos`}: ya le levantamos el bloqueo.` : "";
 }
 
 function detalleBase(x: Acceso): string {
@@ -231,6 +239,13 @@ export function AccesosAlumno({ alumno, venta, manual, outboarding, afuera, form
     ]);
     try { await navigator.clipboard.writeText(texto); toast("Mensaje con los links copiado."); }
     catch { window.prompt("Copiá el mensaje:", texto); }
+    /* Si lo sacaron a mano de un grupo, Telegram le dice «expiró» a cualquier link: el servidor le levanta esa prohibición (Lili, 02/12).
+       Va después de copiar, para no perder el permiso del portapapeles esperando. */
+    if (linksTelegram.length) {
+      const j = await pedir({ alumnoId: alumno.id, accion: "destrabar" }).catch(() => null);
+      const n = Number(j?.desbloqueados ?? 0);
+      if (n) toast(`Lo habían sacado a mano de ${n === 1 ? "un grupo" : `${n} grupos`}: ya le levantamos el bloqueo, el link le va a andar.`);
+    }
   }
 
   const delPrograma = programaDeProducto(programas, venta?.productoId);
@@ -238,7 +253,7 @@ export function AccesosAlumno({ alumno, venta, manual, outboarding, afuera, form
   /* Lo que su programa le da y todavía no tiene (Lili, 24/11): se ve en su bloque y se da con un clic. */
   const faltan = useMemo(() => (accesos === null ? [] : accesosQueFaltan(delPrograma, accesos, nombresGrupos)), [accesos, delPrograma, nombresGrupos]);
   const darLoQueFalta = () => void correr("faltan", { accion: "dar", programa: programaSugerido, solo: faltan.map((x) => ({ plataforma: x.plataforma, recurso: x.recurso })) },
-    (j) => `Accesos: ${String(j.dados ?? 0)} dados${Number(j.fallaron) ? `, ${String(j.fallaron)} con error` : ""}${Number(j.yaEstaban) ? `, ${String(j.yaEstaban)} ya los tenía` : ""}.`);
+    (j) => `Accesos: ${String(j.dados ?? 0)} dados${Number(j.fallaron) ? `, ${String(j.fallaron)} con error` : ""}${Number(j.yaEstaban) ? `, ${String(j.yaEstaban)} ya los tenía` : ""}.${textoDesbloqueados(j.desbloqueados)}`);
   /* Quién es en Telegram (Manu, 20/11): con eso «Quitar» y el outboarding lo pueden sacar de los grupos, también a los de antes de la app. */
   const identidad = (
     <IdentidadTelegram alumno={alumno} acciona={acciona} conAccesoVigente={vigentes.some((x) => x.plataforma === "telegram")}
@@ -250,7 +265,7 @@ export function AccesosAlumno({ alumno, venta, manual, outboarding, afuera, form
         <ModalForm abierto titulo="Dar accesos" onCerrar={() => setDar(null)} guardarTexto={trabajando === "dar" ? "Dando…" : "Dar accesos"}
           sub="Se le dan los cursos de Wisboo, los links a los grupos de Telegram y las reuniones de Zoom del programa. Lo que ya tenía no se repite."
           puedeGuardar={Boolean(dar) && trabajando !== "dar"}
-          onGuardar={() => { const programa = dar; setDar(null); void correr("dar", { accion: "dar", programa }, (j) => `Accesos: ${String(j.dados ?? 0)} dados${Number(j.fallaron) ? `, ${String(j.fallaron)} con error` : ""}${Number(j.yaEstaban) ? `, ${String(j.yaEstaban)} ya los tenía` : ""}.`); }}>
+          onGuardar={() => { const programa = dar; setDar(null); void correr("dar", { accion: "dar", programa }, (j) => `Accesos: ${String(j.dados ?? 0)} dados${Number(j.fallaron) ? `, ${String(j.fallaron)} con error` : ""}${Number(j.yaEstaban) ? `, ${String(j.yaEstaban)} ya los tenía` : ""}.${textoDesbloqueados(j.desbloqueados)}`); }}>
           <Field label="Programa" ayuda="Para un upsell, elegí el programa nuevo: se suman sus accesos.">
             <Select value={dar} onChange={(ev) => setDar(ev.target.value)} placeholder="Elegí el programa"
               opciones={programas.filter((p) => p.activo).map((p) => ({ valor: p.id, texto: p.nombre }))} />

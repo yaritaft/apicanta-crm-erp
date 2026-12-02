@@ -6,7 +6,7 @@ import {
   nombreEnTelegram, parecidoDeNombres, sugerirAlumnos, sugerirCuentas, telefonosDeFila, type PersonaTelegram, type TelefonosDeAlumno,
 } from "@/lib/telegram-identidades";
 import {
-  anunciarEnLosGrupos, atarPersona, completarNombresDeCuentas, atenderPrivado, desatarPersona, olvidarTelefonos, olvidarVistas, programaDelGrupo, resumenDeIdentificacion,
+  anunciarEnLosGrupos, atarPersona, completarNombresDeCuentas, atenderPrivado, desatarPersona, destrabarLinksPendientes, olvidarTelefonos, olvidarVistas, programaDelGrupo, resumenDeIdentificacion,
   telefonosDeAlumnos, verPersona, type LlamarTelegram,
 } from "@/lib/telegram-identidades-servidor";
 import { quitarAccesos } from "@/lib/accesos-servidor";
@@ -45,6 +45,7 @@ function base(inicial: Record<string, Fila[]> = {}, rpcs: Record<string, Fila[]>
       select: () => q,
       eq: (c: string, v: unknown) => { filtros.push((f) => f[c] === v); return q; },
       in: (c: string, vs: unknown[]) => { filtros.push((f) => vs.includes(f[c])); return q; },
+      gte: (c: string, v: unknown) => { filtros.push((f) => String(f[c] ?? "") >= String(v)); return q; },
       or: () => q,
       order: () => q,
       limit: (n: number) => { limite = n; return q; },
@@ -254,8 +255,10 @@ test("atarPersona: sus grupos pasan a los accesos con su id, y lo que ya existí
     /* Le dieron un link a Novedades hace un mes y nadie vio que entrara. */
     accesos_alumno: [{ id: "acc_alu_1_telegram_novedades", alumnoId: "alu_1", plataforma: "telegram", recurso: NOVEDADES, recursoNombre: "Novedades", estado: "dado", externo: { link: "https://t.me/+abc" }, programa: "hackear-ai" }],
   });
-  const { tg } = telegramFalso({ [`${NOVEDADES}:10`]: "member", [`${BOLSA}:10`]: "left" });
+  const { tg, de } = telegramFalso({ [`${NOVEDADES}:10`]: "member", [`${BOLSA}:10`]: "left" });
   const r = await atarPersona(db, tg, { personaId: "10", alumnoId: "alu_1", vinculo: "manual", quien: "equipo@ejemplo.com" });
+  assert.equal(de("unbanChatMember").length, 0, "a nadie que esté adentro o que no tenga la entrada prohibida se le toca nada");
+  assert.deepEqual(r.desbloqueados, []);
 
   assert.deepEqual(r.grupos.map((g) => g.chatId).sort(), [GENERAL, NOVEDADES].sort(), "donde estaba, y los que el bot comprobó; Bolsa no, y el grupo sin permisos no se mira");
   const filas = tablas.accesos_alumno;
@@ -575,4 +578,72 @@ test("las cuentas que sólo tienen el id reciben su nombre y @usuario de Telegra
   assert.deepEqual(preguntados, [`getChatMember:${GENERAL}:10`, `getChatMember:${GENERAL}:12`, `getChatMember:${NOVEDADES}:12`], "la 13 no está en ningún grupo: no se pregunta");
   preguntados.length = 0;
   assert.equal(await completarNombresDeCuentas(db, tg), 0, "la segunda pasada ya no pregunta por las completas");
+});
+
+/* ---------- Links que dicen «expiró» (Lili, 02/12) ---------- */
+
+/* El 01/12 se sacó a mano de los grupos a los alumnos sin identificar. Sacar a alguien de un supergrupo desde Telegram le deja la entrada
+   prohibida, y cualquier link de invitación le dice «Este enlace de invitación expiró» aunque esté nuevo. Al día siguiente se identificaron,
+   Lili les pasó los links de la app y les salían vencidos a todos. */
+
+test("atarPersona: quien se identifica después de recibir los links y tenía la entrada prohibida, queda destrabado en esos grupos", async () => {
+  const { db, tablas } = base({
+    telegram_grupos: grupos, alumnos: alumnosDe("alu_m"),
+    ajustes: [{ id: 1, programas: [programa("hackear-ai", [GENERAL, NOVEDADES, BOLSA])] }],
+    telegram_personas: [{ id: "30", usuario: null, nombre: "Saniurys", alumnoId: null, grupos: {}, equipo: false }],
+    accesos_alumno: [
+      { id: "acc_m_general", alumnoId: "alu_m", plataforma: "telegram", recurso: GENERAL, estado: "dado", externo: { link: "https://t.me/+g" } },
+      { id: "acc_m_novedades", alumnoId: "alu_m", plataforma: "telegram", recurso: NOVEDADES, estado: "dado", externo: { link: "https://t.me/+n" } },
+      /* De Bolsa se lo sacó la app con «Quitar»: eso no se destraba. */
+      { id: "acc_m_bolsa", alumnoId: "alu_m", plataforma: "telegram", recurso: BOLSA, estado: "quitado", externo: { link: "https://t.me/+b" } },
+    ],
+  });
+  const { tg, de } = telegramFalso({ [`${GENERAL}:30`]: "kicked", [`${NOVEDADES}:30`]: "left", [`${BOLSA}:30`]: "kicked" });
+  const r = await atarPersona(db, tg, { personaId: "30", alumnoId: "alu_m", vinculo: "codigo", quien: "Bot de Telegram (link personal)" });
+
+  assert.deepEqual(r.desbloqueados, [GENERAL]);
+  assert.deepEqual(de("unbanChatMember").map((l) => l.cuerpo), [{ chat_id: GENERAL, user_id: 30, only_if_banned: true }], "sólo sin sacarlo si estuviera adentro");
+  const general = tablas.accesos_alumno.find((f) => f.id === "acc_m_general")!;
+  assert.equal(general.estado, "dado", "sigue con su link: lo va a usar ahora");
+  assert.equal((general.externo as Fila).link, "https://t.me/+g", "el mismo link le vuelve a andar");
+  assert.equal(typeof (general.externo as Fila).desbloqueadoEn, "string", "queda anotado para mostrarlo en la ficha");
+  assert.equal((tablas.accesos_alumno.find((f) => f.id === "acc_m_novedades")!.externo as Fila).desbloqueadoEn, undefined);
+});
+
+test("el bot: quien ya estaba verificado y vuelve a tocar su link porque le dice «expiró», queda destrabado", async () => {
+  const { db, tablas } = mundo({
+    telegram_personas: [{ id: "10", usuario: "jp", nombre: "Juan", alumnoId: "alu_1", grupos: {}, equipo: false }],
+    accesos_alumno: [{ id: "acc_1_general", alumnoId: "alu_1", plataforma: "telegram", recurso: GENERAL, estado: "dado", externo: { link: "https://t.me/+g" } }],
+  });
+  const { tg, de, llamados } = telegramFalso({ [`${GENERAL}:10`]: "kicked" });
+  assert.equal(await atenderPrivado(db, tg, mensaje({ text: `/start c_${CODIGO}` })), "ya");
+  assert.deepEqual(de("unbanChatMember").map((l) => l.cuerpo), [{ chat_id: GENERAL, user_id: 10, only_if_banned: true }]);
+  assert.equal(typeof (tablas.accesos_alumno[0].externo as Fila).desbloqueadoEn, "string");
+  assert.match(textoEnviado(llamados), /ya estaba verificada/);
+});
+
+test("la pasada de cada hora destraba los links sin usar de los últimos 30 días de alumnos con cuenta conocida", async () => {
+  const hoy = new Date("2026-12-02T15:00:00Z");
+  const { db, tablas } = base({
+    telegram_personas: [
+      { id: "30", alumnoId: "alu_m", grupos: {}, equipo: false },
+      { id: "40", alumnoId: "alu_viejo", grupos: {}, equipo: false },
+      { id: "50", alumnoId: null, grupos: {}, equipo: false },
+    ],
+    accesos_alumno: [
+      { id: "a1", alumnoId: "alu_m", plataforma: "telegram", recurso: GENERAL, estado: "dado", dadoEn: "2026-12-02T14:19:00Z", externo: { link: "https://t.me/+g" } },
+      { id: "a2", alumnoId: "alu_m", plataforma: "telegram", recurso: NOVEDADES, estado: "entro", dadoEn: "2026-12-02T14:19:00Z", externo: { telegramUserId: 30 } },
+      /* Un link de hace dos meses ya venció solo: no se mira. */
+      { id: "a3", alumnoId: "alu_viejo", plataforma: "telegram", recurso: GENERAL, estado: "dado", dadoEn: "2026-10-01T00:00:00Z", externo: { link: "https://t.me/+v" } },
+      { id: "a4", alumnoId: "alu_m", plataforma: "wisboo", recurso: "curso", estado: "dado", dadoEn: "2026-12-02T14:19:00Z", externo: {} },
+    ],
+  });
+  const { tg, de } = telegramFalso({ [`${GENERAL}:30`]: "kicked", [`${NOVEDADES}:30`]: "kicked", [`${GENERAL}:40`]: "kicked" });
+  assert.equal(await destrabarLinksPendientes(db, tg, hoy), 1);
+  assert.deepEqual(de("unbanChatMember").map((l) => [l.cuerpo.chat_id, l.cuerpo.user_id]), [[GENERAL, 30]]);
+  assert.equal(typeof (tablas.accesos_alumno[0].externo as Fila).desbloqueadoEn, "string");
+  /* La pasada siguiente ya no encuentra nada que destrabar. */
+  const { tg: tg2, de: de2 } = telegramFalso({ [`${GENERAL}:30`]: "left" });
+  assert.equal(await destrabarLinksPendientes(db, tg2, hoy), 0);
+  assert.equal(de2("unbanChatMember").length, 0);
 });

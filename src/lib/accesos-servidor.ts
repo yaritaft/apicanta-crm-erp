@@ -190,6 +190,32 @@ export async function telegram(metodo: string, cuerpo: Record<string, unknown> =
   return j;
 }
 
+/** Sacar a alguien de un supergrupo desde Telegram (no con «Quitar» de la app, que expulsa y desbanea) le deja la entrada PROHIBIDA: queda en
+    «Usuarios eliminados» y cualquier link de invitación, aunque esté nuevo, le dice «Este enlace de invitación expiró». Pasó el 01/12, cuando se
+    sacó a mano a los alumnos sin identificar y al día siguiente los links de la app les salían vencidos a todos (Lili, 02/12). Si esta cuenta tiene la
+    entrada prohibida en este grupo, se la levanta (sin sacarla si está adentro: `only_if_banned`). Devuelve si se la levantó. */
+export async function levantarProhibicion(
+  chat: string, usuario: number | string,
+  tg: (metodo: string, cuerpo?: Record<string, unknown>) => Promise<{ ok: boolean; result?: unknown; description?: string }> = telegram,
+): Promise<boolean> {
+  const m = await tg("getChatMember", { chat_id: chat, user_id: Number(usuario) }).catch(() => null);
+  if (!m?.ok || (m.result as { status?: string } | undefined)?.status !== "kicked") return false;
+  const u = await tg("unbanChatMember", { chat_id: chat, user_id: Number(usuario), only_if_banned: true });
+  if (!u.ok) throw new ErrorAcceso(`Telegram no le levantó la prohibición de entrar: ${u.description ?? "sin motivo"}.`);
+  return true;
+}
+
+/** Levanta la prohibición de entrar a las cuentas de Telegram de un alumno en un grupo. Devuelve si se la levantó a alguna. Si Telegram no
+    contesta, se anota y se sigue: el link se da igual. */
+async function destrabarEnElGrupo(chat: string, cuentas: readonly { id: string }[]): Promise<boolean> {
+  let alguna = false;
+  for (const cuenta of cuentas) {
+    try { if (await levantarProhibicion(chat, cuenta.id)) alguna = true; }
+    catch (e) { console.error("[accesos] no se levantó la prohibición", chat, cuenta.id, e instanceof Error ? e.message : String(e)); }
+  }
+  return alguna;
+}
+
 export type ChatTelegram = { id: number | string; title?: string; type?: string };
 export type MiembroTelegram = {
   status?: string; user?: { id: number; username?: string; first_name?: string; is_bot?: boolean };
@@ -365,6 +391,8 @@ export interface ResultadoAccesos {
   dados: number; fallaron: number; yaEstaban: number;
   /* Los que ya tenía con corte y se le sumó tiempo (programas de extensión). */
   extendidos: number;
+  /* Grupos de Telegram donde tenía la entrada prohibida (lo sacaron a mano) y se le levantó para que el link le ande. */
+  desbloqueados: number;
   accesos: Acceso[];
   /* Los links de Telegram y el de Wisboo, para mandarle al alumno. */
   links: { plataforma: Plataforma; nombre: string; url: string }[];
@@ -389,7 +417,7 @@ export async function darAccesos(db: SupabaseClient, a: {
   const previos = await accesosDe(db, a.alumnoId);
   const previo = (pl: Plataforma, rec: string) => previos.find((x) => x.plataforma === pl && x.recurso === rec);
   const quiere = (pl: Plataforma, rec: string) => !a.solo || a.solo.some((s) => s.plataforma === pl && s.recurso === rec);
-  const salida: ResultadoAccesos = { dados: 0, fallaron: 0, yaEstaban: 0, extendidos: 0, accesos: [], links: [] };
+  const salida: ResultadoAccesos = { dados: 0, fallaron: 0, yaEstaban: 0, extendidos: 0, desbloqueados: 0, accesos: [], links: [] };
   const grupos = await nombresDeGrupos(db);
 
   const anotar = async (x: Omit<Acceso, "id" | "alumnoId" | "contratoId" | "programa" | "origen" | "quien">) => {
@@ -490,7 +518,15 @@ export async function darAccesos(db: SupabaseClient, a: {
       await extiende(ya, "telegram");
       await pasaAlPrograma(ya);
       const link = typeof ya.externo.link === "string" ? ya.externo.link : null;
-      if (link && ya.estado === "dado") salida.links.push({ plataforma: "telegram", nombre, url: link });
+      if (link && ya.estado === "dado") {
+        /* El link que ya tenía no le sirve si después lo sacaron a mano del grupo: se le levanta la prohibición antes de volver a pasárselo. */
+        if (await destrabarEnElGrupo(chat, cuentas)) {
+          salida.desbloqueados++;
+          ya.externo = { ...ya.externo, desbloqueadoEn: ahora };
+          await db.from("accesos_alumno").update({ externo: ya.externo, actualizadoEn: new Date().toISOString() }).eq("id", ya.id);
+        }
+        salida.links.push({ plataforma: "telegram", nombre, url: link });
+      }
       continue;
     }
     if (!hayTelegram()) { await anotar({ plataforma: "telegram", recurso: chat, recursoNombre: nombre, estado: "fallo", externo: {}, error: "Falta el token del bot de Telegram en Vercel.", dadoEn: null, quitadoEn: null }); continue; }
@@ -505,6 +541,9 @@ export async function darAccesos(db: SupabaseClient, a: {
       await verEnElGrupo(db, adentro.id, chat, ahora);
       continue;
     }
+    /* Lo sacaron a mano del grupo (tiene la entrada prohibida): sin esto, el link nuevo le dice «expiró». */
+    const desbloqueado = await destrabarEnElGrupo(chat, cuentas);
+    if (desbloqueado) salida.desbloqueados++;
     try {
       const r = await telegram("createChatInviteLink", {
         chat_id: chat, name: nombreDeLink(a.persona.nombre), member_limit: 1,
@@ -512,7 +551,7 @@ export async function darAccesos(db: SupabaseClient, a: {
       });
       const link = (r.result as { invite_link?: string } | undefined)?.invite_link;
       if (!r.ok || !link) throw new ErrorAcceso(`Telegram no dio el link: ${r.description ?? "sin motivo"}. ¿El bot es administrador del grupo con permiso para invitar?`);
-      await anotar({ plataforma: "telegram", recurso: chat, recursoNombre: nombre, estado: "dado", externo: { link }, error: null, dadoEn: ahora, quitadoEn: null });
+      await anotar({ plataforma: "telegram", recurso: chat, recursoNombre: nombre, estado: "dado", externo: { link, ...(desbloqueado ? { desbloqueadoEn: ahora } : {}) }, error: null, dadoEn: ahora, quitadoEn: null });
       salida.links.push({ plataforma: "telegram", nombre, url: link });
     } catch (e) {
       await anotar({ plataforma: "telegram", recurso: chat, recursoNombre: nombre, estado: "fallo", externo: {}, error: textoDeFallo("Telegram", e), dadoEn: null, quitadoEn: null });

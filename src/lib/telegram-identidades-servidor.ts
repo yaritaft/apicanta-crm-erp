@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { idDeAcceso, telegram as telegramReal } from "./accesos-servidor";
+import { idDeAcceso, levantarProhibicion, telegram as telegramReal } from "./accesos-servidor";
 import { programasGuardados } from "./contratos-servidor";
 import { programaDeProducto, type Programa } from "./programas";
 import { alumnoDeCodigo, codigoDeAlumno } from "./reporte-servidor";
@@ -137,7 +137,7 @@ export function programaDelGrupo(programas: readonly Programa[], delAlumno: Prog
 export async function atarPersona(
   db: SupabaseClient, tg: LlamarTelegram,
   a: { personaId: string; alumnoId: string; vinculo: VinculoTelegram; quien: string; ahora?: Date },
-): Promise<{ grupos: { chatId: string; titulo: string }[] }> {
+): Promise<{ grupos: { chatId: string; titulo: string }[]; desbloqueados: string[] }> {
   const ahora = a.ahora ?? new Date();
   const persona = await leerPersona(db, a.personaId);
   if (!persona) throw new Error("No encuentro esa cuenta de Telegram.");
@@ -183,11 +183,53 @@ export async function atarPersona(
     }
   }
 
+  /* Quien se identifica DESPUÉS de recibir los links (Lili, 02/12): si lo habían sacado a mano de esos grupos, el link le decía «expiró». */
+  const desbloqueados = await destrabarLinksDeLaCuenta(db, tg, { personaId: persona.id, alumnoId: alumno.id, ahora, salvo: dentro.map((g) => g.chatId) });
+
   const r = await db.from("telegram_personas").update({
     alumnoId: alumno.id, vinculo: a.vinculo, posibles: [], equipo: false, grupos: dondeEsta, vinculadoEn: iso(ahora), vinculadoPor: a.quien,
   }).eq("id", persona.id);
   if (r.error) throw new Error(`telegram_personas: ${r.error.message}`);
-  return { grupos: dentro };
+  return { grupos: dentro, desbloqueados };
+}
+
+/** Los links de Telegram que la app le dio a un alumno y todavía no usó: si a esta cuenta suya la habían sacado a mano de ese grupo, tiene la entrada
+    prohibida y el link le dice «Este enlace de invitación expiró» aunque esté nuevo. Se la levanta (`levantarProhibicion`) y el mismo link le vuelve
+    a andar. `salvo`: grupos donde ya se sabe que está adentro. Devuelve los grupos donde se le levantó. Si Telegram falla, se anota y se sigue. */
+export async function destrabarLinksDeLaCuenta(
+  db: SupabaseClient, tg: LlamarTelegram,
+  a: { personaId: string; alumnoId: string; ahora?: Date; salvo?: readonly string[] },
+): Promise<string[]> {
+  const ahora = a.ahora ?? new Date();
+  const filas = ((await db.from("accesos_alumno").select("id, recurso, externo").eq("alumnoId", a.alumnoId).eq("plataforma", "telegram").eq("estado", "dado")).data ?? []) as {
+    id: string; recurso: string; externo: Record<string, unknown> | null;
+  }[];
+  const hechos: string[] = [];
+  for (const fila of filas) {
+    if (a.salvo?.includes(fila.recurso)) continue;
+    const levantada = await levantarProhibicion(fila.recurso, a.personaId, tg).catch((e) => {
+      console.error("[telegram] no se levantó la prohibición", fila.recurso, a.personaId, e instanceof Error ? e.message : String(e));
+      return false;
+    });
+    if (!levantada) continue;
+    hechos.push(fila.recurso);
+    await db.from("accesos_alumno").update({ externo: { ...(fila.externo ?? {}), desbloqueadoEn: iso(ahora) }, actualizadoEn: iso(ahora) }).eq("id", fila.id);
+  }
+  return hechos;
+}
+
+/** La red de seguridad de cada hora (cron/contratos): los links de los últimos 30 días (lo que dura un link) que todavía no se usaron, de alumnos
+    cuya cuenta de Telegram se conoce. A quien lo sacaron a mano del grupo después de darle el link, o antes de que se supiera quién era, se le
+    levanta la prohibición de entrar. Devuelve en cuántos grupos se levantó. */
+export async function destrabarLinksPendientes(db: SupabaseClient, tg: LlamarTelegram, ahora = new Date()): Promise<number> {
+  const desde = new Date(ahora.getTime() - 30 * 24 * 3600_000).toISOString();
+  const pendientes = ((await db.from("accesos_alumno").select('"alumnoId"').eq("plataforma", "telegram").eq("estado", "dado").gte("dadoEn", desde)).data ?? []) as { alumnoId: string }[];
+  const alumnos = [...new Set(pendientes.map((x) => x.alumnoId))];
+  if (!alumnos.length) return 0;
+  const cuentas = ((await db.from("telegram_personas").select('id, "alumnoId"').in("alumnoId", alumnos)).data ?? []) as { id: string; alumnoId: string }[];
+  let total = 0;
+  for (const c of cuentas) total += (await destrabarLinksDeLaCuenta(db, tg, { personaId: c.id, alumnoId: c.alumnoId, ahora })).length;
+  return total;
 }
 
 /** Desata una cuenta de su alumno (se ató a la persona equivocada). Los accesos que se crearon al atarla se borran; los que ya existían
@@ -297,7 +339,12 @@ export async function atenderPrivado(
     if (inicio.codigo) {
       const alumno = await alumnoDeCodigo(db, inicio.codigo).catch(() => null);
       if (alumno) {
-        if (persona?.alumnoId === alumno.id) { await responder(TEXTOS_DEL_BOT.yaEstaba(alumno.nombre), "quitar"); return "ya"; }
+        if (persona?.alumnoId === alumno.id) {
+          /* Ya estaba verificada, pero vuelve a tocar su link porque el de un grupo le dice «expiró»: se le levanta la prohibición de entrar. */
+          await destrabarLinksDeLaCuenta(db, tg, { personaId: id, alumnoId: alumno.id, ahora });
+          await responder(TEXTOS_DEL_BOT.yaEstaba(alumno.nombre), "quitar");
+          return "ya";
+        }
         await atarPersona(db, tg, { personaId: id, alumnoId: alumno.id, vinculo: "codigo", quien: "Bot de Telegram (link personal)", ahora });
         await responder(TEXTOS_DEL_BOT.listo(alumno.nombre), "quitar");
         return "codigo";
