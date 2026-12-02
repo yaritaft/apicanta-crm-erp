@@ -161,4 +161,5 @@ test("la solapa Wisboo muestra el cuadre y, al leer, pone al día lo cargado en 
   assert.match(ui, /<Cuadre q=\{c\.cuadre\}/);
   assert.match(ui, /setError\(""\); setC\(j\);\s*\/\*[\s\S]*?\*\/\s*refrescarSiHaceRato\(60_000\);/);
   assert.match(ui, /el número de Alumnos, del menú y de Mi panel/);
+  assert.match(ui, /<span className="fz-semana__valor">\{num\(c\.activosApp\)\}<\/span>/, "el número grande de arriba es el de los activos, no otro");
 });

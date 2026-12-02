@@ -184,10 +184,11 @@ export function CruceWisboo() {
     <div className="stack-4">
       <section className="fz-hero fz-hero--bajo cs-resumen" aria-label="Wisboo y la app">
         <div>
-          <span className="fz-hero__etiqueta">Con acceso en Wisboo</span>
+          {/* El número grande es el mismo que Alumnos, el menú y Mi panel; el de Wisboo, al lado, y la diferencia abajo con nombre (Liliana, 02/12). */}
+          <span className="fz-hero__etiqueta">Alumnos activos</span>
           <div className="cs-resumen__cifra">
-            <span className="fz-semana__valor">{num(c.conAcceso - c.porGrupo["no-es-alumno"])}</span>
-            <span className="fz-hero__sub">y {num(c.activosApp)} activos en la app</span>
+            <span className="fz-semana__valor">{num(c.activosApp)}</span>
+            <span className="fz-hero__sub">{c.cuadre ? `${num(c.cuadre.inscriptos)} inscriptos en Wisboo` : `${num(c.conAcceso - c.porGrupo["no-es-alumno"])} con acceso en Wisboo`}</span>
           </div>
         </div>
         <div className="fz-hero__der cs-resumen__fila">
