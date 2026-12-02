@@ -174,7 +174,7 @@ export default function Leads() {
     const cache = new Map<string, string>();
     return (l: Lead): string => {
       let v = cache.get(l.id);
-      if (v === undefined) { v = momentoDeEntrada(l.creadoEn, orden, ahora)?.id ?? ""; cache.set(l.id, v); }
+      if (v === undefined) { v = momentoDeEntrada(l.creadoEn, orden, ahora, l.webinarId)?.id ?? ""; cache.set(l.id, v); }
       return v;
     };
   }, [e.webinars]);

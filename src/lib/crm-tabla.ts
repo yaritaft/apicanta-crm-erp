@@ -221,7 +221,7 @@ export function filasTabla(
       oferta: s.hizoOferta === true ? "Sí" : s.hizoOferta === false ? "No" : "",
       cierre: s.cierreEstimado ?? "",
       via: viaDe(s, f),
-      momento: momentoDeEntrada(l?.creadoEn ?? c?.creadoEn, webinarsOrdenados, ahora)?.texto ?? "",
+      momento: momentoDeEntrada(l?.creadoEn ?? c?.creadoEn, webinarsOrdenados, ahora, l?.webinarId)?.texto ?? "",
       fuente: fuenteDeUtm(s.utm)?.texto ?? "",
       ad, angulo: anguloDe(ad), campania,
       pais: c?.pais?.trim() || l?.pais?.trim() || paisDeTelefono(f.telefono),

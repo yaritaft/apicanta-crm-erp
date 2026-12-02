@@ -256,7 +256,7 @@ function Lateral({ e, p, filas, contratos, recargarContratos, onVerVentas }: {
   const fuente = lead?.fuente && !vias.some((v) => v.toLowerCase().includes(lead.fuente.toLowerCase())) ? lead.fuente : "";
   const entro = lead?.creadoEn ?? c?.creadoEn;
   /* Pre-webinar o del webinar, por cuándo entró (lib/momento-webinar.ts): «Webinar · seguimiento» del taller viejo no decía que espera el próximo. */
-  const momento = momentoDe(entro, e.webinars);
+  const momento = momentoDe(entro, e.webinars, Date.now(), lead?.webinarId);
 
   return (
     <aside className="ficha__lado">

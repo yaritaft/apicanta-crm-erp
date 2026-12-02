@@ -21,6 +21,7 @@ import { atribucionDe, claveDeFecha, embudoDe, viaDe, viaDeLink } from "@/lib/ag
 import { DescargarTranscripciones } from "@/components/fathom/DescargarTranscripciones";
 import { bajarCSV, clasesDe, crmDeDescarga, tablaDeDescarga, type FilaDescarga } from "@/lib/agendas-descarga";
 import { diaUtm, fuenteDeUtm } from "@/lib/utm-estandar";
+import { MOMENTOS, momentoDeLlamada, webinarsPorFecha, type MomentoWebinar } from "@/lib/momento-webinar";
 import { aURL, elegidosValidos, pasaFiltro } from "@/lib/filtro-multiple";
 import { estadoAutomatico, opcionesDe as opcionesDelCrm } from "@/lib/crm";
 import { EN_RESELL, esDeVenta, estadoVisible, HECHA, POR_VENIR, REPROGRAMO, SIN_CARGAR } from "@/lib/estados";
@@ -64,15 +65,18 @@ const DOW = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
      lo escriba distinto (youtube junta YT, YouTube y la landing con medium YT:
      fuenteDeUtm en lib/utm-estandar.ts), o "sin"
    - calificada: si · no (invierte +1000, inglés y carrera: lib/calificacion.ts)
+   - momento: pre · webinar · sin (Santi, 02/12: si se agendó antes del webinar que le toca a la persona,
+     lib/momento-webinar.ts; una pre cuenta en el filtro de Webinar como del webinar que viene, aunque
+     traiga un link viejo)
    - pag: la página, desde 1 */
-const VISTA_AGENDA = { estado: "", webinar: "", via: "", tipo: "", anfitrion: "", canal: "", fuente: "", calificada: "", pag: "1" };
+const VISTA_AGENDA = { estado: "", webinar: "", via: "", momento: "", tipo: "", anfitrion: "", canal: "", fuente: "", calificada: "", pag: "1" };
 
 /* Llamadas por página. Se corta entre un día y otro, nunca en el medio de
    uno: ver `paginas` más abajo. */
 const POR_PAGINA = 30;
 
-type Faceta = "estado" | "webinar" | "via" | "tipo" | "anfitrion" | "canal" | "fuente" | "calificada";
-const FACETAS: Faceta[] = ["estado", "webinar", "via", "tipo", "anfitrion", "canal", "fuente", "calificada"];
+type Faceta = "estado" | "webinar" | "via" | "momento" | "tipo" | "anfitrion" | "canal" | "fuente" | "calificada";
+const FACETAS: Faceta[] = ["estado", "webinar", "via", "momento", "tipo", "anfitrion", "canal", "fuente", "calificada"];
 
 /* Por qué link agendó: el filtro de Webinar junta las del vivo con las de su clase cero y su Q&A
    (son del mismo lanzamiento); éste las separa. «Q&A» es la charla de Nahuel. */
@@ -97,7 +101,7 @@ const CANALES: OpcionFiltro[] = [
 type PersonaDeAgenda = Parameters<typeof evaluarAgenda>[1];
 
 /* El estado y el webinar salen de toda la app: ver `valor` más abajo. */
-const valorDe: Record<Exclude<Faceta, "estado" | "webinar">, (s: Sesion, persona?: PersonaDeAgenda) => string> = {
+const valorDe: Record<Exclude<Faceta, "estado" | "webinar" | "momento">, (s: Sesion, persona?: PersonaDeAgenda) => string> = {
   tipo: (s) => s.tipo?.trim() || SIN,
   anfitrion: (s) => s.anfitrion?.trim() || SIN,
   canal: canalDe,
@@ -213,6 +217,21 @@ export default function Agenda() {
     return m;
   }, [e.sesiones, e.webinars]);
 
+  /* Pre-webinar o del webinar, de cada llamada que vino por un link del lanzamiento (Santi, 02/12): «Del webinar» si es el link
+     del último que ya había empezado cuando agendó; si no (un link viejo reusado), «Pre-webinar» del que venía (lib/momento-webinar.ts). */
+  const momentoDe = useMemo(() => {
+    const orden = webinarsPorFecha(e.webinars);
+    const m = new Map<string, MomentoWebinar>();
+    for (const s of e.sesiones) {
+      if (!viaDeLink(s.utm) && !webinarDe.has(s.id)) continue;
+      const x = momentoDeLlamada(s.creadoEn, orden, webinarDe.get(s.id));
+      if (x) m.set(s.id, x);
+    }
+    return m;
+  }, [e.sesiones, e.webinars, webinarDe]);
+  /* El webinar de la llamada para el filtro: el de su link o, si es pre, el que viene. */
+  const webinarDelFiltro = (s: Sesion) => { const x = momentoDe.get(s.id); return x?.id === "pre" ? x.webinarId : webinarDe.get(s.id); };
+
   /* El estado de cada llamada, igual que en el CRM, la ficha y el cierre
      del día (lib/estados.ts). */
   const estadoDeSesion = useMemo(() => {
@@ -224,8 +243,10 @@ export default function Agenda() {
     };
   }, [e, ahora]);
   const valor = useMemo(
-    () => (k: Faceta, s: Sesion) => (k === "estado" ? estadoDeSesion(s).texto : k === "webinar" ? webinarDe.get(s.id) ?? SIN : valorDe[k](s, personaDe(s))),
-    [estadoDeSesion, personaDe, webinarDe],
+    () => (k: Faceta, s: Sesion) => (k === "estado" ? estadoDeSesion(s).texto : k === "webinar" ? webinarDelFiltro(s) ?? SIN
+      : k === "momento" ? momentoDe.get(s.id)?.id ?? SIN : valorDe[k](s, personaDe(s))),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [estadoDeSesion, personaDe, webinarDe, momentoDe],
   );
 
   /* Cada desplegable ofrece lo que existe en las llamadas. Los estados, en
@@ -239,17 +260,20 @@ export default function Agenda() {
     /* Los webinars que tienen agendas, del más nuevo al más viejo. */
     webinar: [
       ...[...e.webinars].sort((a, b) => +new Date(b.fecha) - +new Date(a.fecha))
-        .filter((w) => [...webinarDe.values()].includes(w.id)).map((w) => ({ valor: w.id, texto: w.titulo })),
-      ...(e.sesiones.some((s) => !webinarDe.has(s.id)) && webinarDe.size > 0 ? [{ valor: SIN, texto: "Sin webinar" }] : []),
+        .filter((w) => e.sesiones.some((s) => webinarDelFiltro(s) === w.id)).map((w) => ({ valor: w.id, texto: w.titulo })),
+      ...(e.sesiones.some((s) => !webinarDelFiltro(s)) && webinarDe.size > 0 ? [{ valor: SIN, texto: "Sin webinar" }] : []),
     ],
     via: VIAS.filter((o) => e.sesiones.some((s) => valorDe.via(s) === o.valor)),
+    momento: [...MOMENTOS.map((m) => ({ valor: m.id, texto: m.id === "pre" ? "Pre-webinar (agendó antes del vivo)" : m.texto })),
+      { valor: SIN, texto: "Sin webinar (VSL, setter…)" }],
     tipo: opcionesDe(e.sesiones.map((s) => valorDe.tipo(s)), (t) => t, "Sin tipo"),
     anfitrion: opcionesDe(e.sesiones.map((s) => valorDe.anfitrion(s)), (a) => a, "Sin anfitrión"),
     canal: CANALES.filter((c) => e.sesiones.some((s) => canalDe(s) === c.valor)),
     fuente: opcionesDe(e.sesiones.map((s) => valorDe.fuente(s)), (v) => textoDeFuente.get(v) ?? v, "Sin fuente"),
     calificada: CALIFICACION,
     };
-  }, [e.sesiones, e.ajustes, e.webinars, estadoDeSesion, webinarDe]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [e.sesiones, e.ajustes, e.webinars, estadoDeSesion, webinarDe, momentoDe]);
 
   /* Un filtro de la URL que ya no existe (un anfitrión que se fue, un link
      viejo) se ignora en vez de dejar la agenda vacía sin explicación. */
@@ -336,7 +360,7 @@ export default function Agenda() {
   const hayFiltros = FACETAS.some((k) => f[k].length > 0) || busca.trim() !== "";
   function limpiarFiltros() {
     setBusca("");
-    setVista({ estado: null, webinar: null, via: null, tipo: null, anfitrion: null, canal: null, fuente: null, calificada: null, pag: null }, { q: null });
+    setVista({ estado: null, webinar: null, via: null, momento: null, tipo: null, anfitrion: null, canal: null, fuente: null, calificada: null, pag: null }, { q: null });
   }
 
   const sesionVista = e.sesiones.find((s) => s.id === ver) ?? null;
@@ -351,13 +375,13 @@ export default function Agenda() {
     const filas: FilaDescarga[] = visibles.map((s) => {
       const v = estadoDeSesion(s);
       return {
-        s, estado: v.texto, clases: clasesDe(s, v.desenlace), extra: [titulo(webinarDe.get(s.id))],
+        s, estado: v.texto, clases: clasesDe(s, v.desenlace), extra: [titulo(webinarDelFiltro(s)), momentoDe.get(s.id)?.texto ?? ""],
         persona: personas.get(s.contactoId ?? "") ?? personas.get(s.leadId ?? ""),
       };
     });
     /* Después van las columnas del CRM: la venta, lo cobrado, el origen y el perfil (lo que esta cuenta ve). */
     const ve = { ventas: puedeLeer(acceso, "ventas"), cobros: puedeLeer(acceso, "pagos") };
-    const { tabla, personas: n } = tablaDeDescarga(filas, ["Webinar"], crmDeDescarga(e, ve));
+    const { tabla, personas: n } = tablaDeDescarga(filas, ["Webinar", "Momento"], crmDeDescarga(e, ve));
     const w = w1;
     bajarCSV(`agenda-${w ? `webinar-${diaUtm(w.fecha)}` : `${rango.desde}-a-${rango.hasta}`}.csv`, tabla);
     toast(`Se bajó la lista: ${num(n)} ${n === 1 ? "persona" : "personas"}, con teléfono, mail${ve.cobros ? ", venta, lo cobrado" : ""} y el resto de las columnas del CRM.`);
@@ -427,6 +451,10 @@ export default function Agenda() {
           {opciones.via.length > 1 && (
             <FiltroMulti etiqueta="Filtrar por vía (webinar, clase cero o Q&A)" todos="Vía" valores={f.via}
               opciones={conCuenta(opciones.via, cuentas.via)} onCambiar={(v) => filtrar("via", v)} />
+          )}
+          {momentoDe.size > 0 && (
+            <FiltroMulti etiqueta="Filtrar por pre-webinar o del webinar" todos="Momento" valores={f.momento}
+              opciones={conCuenta(opciones.momento, cuentas.momento)} onCambiar={(v) => filtrar("momento", v)} />
           )}
           <Filtro etiqueta="Filtrar por calificación" todos="Califica" valor={f.calificada[0] ?? ""}
             opciones={conCuenta(opciones.calificada, cuentas.calificada)} onCambiar={(v) => filtrar("calificada", v ? [v] : [])} />
@@ -533,6 +561,7 @@ export default function Agenda() {
                         <span className="agenda-item__cola">
                           <BadgeResell s={s} />
                           <BadgeEmbudo s={s} />
+                          <BadgePre m={momentoDe.get(s.id)} />
                           {/* Todas entran por Calendly: se avisa la que no. */}
                           {s.origen === "manual" && <Badge variante="neutral">Cargada a mano</Badge>}
                           {/* Los dos estados de la llamada de venta: se cambian acá con
@@ -724,6 +753,10 @@ export default function Agenda() {
               <Dato label="Origen">{sesionVista.origen === "calendly" ? "Calendly" : "Cargada a mano"}</Dato>
               {sesionVista.canal && <Dato label="Agendó por">{ETIQUETA_CANAL[sesionVista.canal]}</Dato>}
               {(sesionVista.canal || sesionVista.utm) && <Dato label="Embudo"><BadgeEmbudo s={sesionVista} /></Dato>}
+              {momentoDe.get(sesionVista.id) && (
+                <Dato label="Momento">{momentoDe.get(sesionVista.id)!.id === "pre"
+                  ? `Pre-webinar: agendó antes del ${momentoDe.get(sesionVista.id)!.titulo}` : `Del webinar: ${momentoDe.get(sesionVista.id)!.titulo}`}</Dato>
+              )}
               <Dato label="Calificación">{textoEvaluacion(evaluarAgenda(sesionVista, personaDe(sesionVista)))}</Dato>
               {sesionVista.anfitrion && (
                 <Dato label="La atiende">
@@ -837,4 +870,11 @@ function BadgeEmbudo({ s }: { s: Sesion }) {
       <Badge variante={variante}>{e.texto}{e.link ? ` · ${e.link === "viejo" ? "link viejo" : e.link}` : ""}</Badge>
     </span>
   );
+}
+
+/* «Pre-webinar» al lado del embudo (Santi, 02/12): la llamada se agendó antes del webinar que le toca a la persona, aunque el
+   link diga «vivo» o «seguimiento» (los closers reusan el de un webinar viejo). Las del webinar no llevan nada: son las de siempre. */
+function BadgePre({ m }: { m?: MomentoWebinar }) {
+  if (m?.id !== "pre") return null;
+  return <span title={`Agendó antes de que empezara el ${m.titulo}`}><Badge variante="warning">Pre-webinar</Badge></span>;
 }
