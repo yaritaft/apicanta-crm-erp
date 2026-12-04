@@ -3,14 +3,15 @@
 import React, { useMemo, useState } from "react";
 import { AlertTriangle, CalendarX2, CheckCircle2, Clock, Pencil, Plus, Send, Trash2, X } from "lucide-react";
 import { Badge, Button, Empty, Field, Input, Switch } from "@/components/ui/ui";
-import { Confirmar, Modal } from "@/components/ui/Modal";
+import { Confirmar } from "@/components/ui/Modal";
+import { Asistente, Opcion, Pregunta } from "@/components/ui/Asistente";
 import { useToast } from "@/components/ui/Toast";
 import { useAcceso } from "@/lib/acceso";
 import { useSesion } from "@/lib/auth";
 import { puedeEditar } from "@/lib/permisos";
 import { relativo } from "@/lib/format";
 import {
-  completarTexto, cuandoEs, cuandoSale, DIAS_EN_ORDEN, enArgentina, HORA_VALIDA, idNuevoProgramado, NOMBRE_DIA, NOMBRE_DIA_CORTO, problemaDe,
+  completarTexto, cuandoEs, cuandoSale, DIAS_EN_ORDEN, enArgentina, HORA_VALIDA, idNuevoProgramado, NOMBRE_DIA, problemaDe,
   proximoEnvio, VARIABLES, type EnvioProgramado, type EstadoEnvio, type MensajeProgramado, type Variables,
 } from "@/lib/telegram-programados";
 import { borrarProgramado, cambiarProgramado, guardarProgramado, mandarYa, useMensajesProgramados, type GrupoTg } from "./mensajes-nube";
@@ -201,16 +202,32 @@ function Historial({ envios, programados, titulo, ahora }: { envios: EnvioProgra
   );
 }
 
+/* Horas de un toque: las de los recordatorios de Lili (mañana, 15 minutos antes de la clase y la clase). */
+const HORAS_RAPIDAS: { hora: string; sub: string }[] = [
+  { hora: "10:00", sub: "A la mañana" },
+  { hora: "17:45", sub: "15 minutos antes de la clase" },
+  { hora: "18:00", sub: "Cuando arranca la clase" },
+];
+
+/* El nombre que se propone si no escribe uno: los días y la primera línea del mensaje. */
+function nombreSugerido(p: Pick<MensajeProgramado, "dias" | "texto">): string {
+  const dias = DIAS_EN_ORDEN.filter((d) => p.dias.includes(d)).map((d) => NOMBRE_DIA[d]).join(", ");
+  const linea = p.texto.split("\n")[0].replace(/\{[a-z_]+\}/g, "").replace(/[^\p{L}\p{N}\s¡!¿?.,:]/gu, "").trim().slice(0, 50);
+  return [dias, linea].filter(Boolean).join(": ");
+}
+
+/* El editor de un mensaje, tipo Typeform (components/ui/Asistente.tsx, como el resto de las cargas de la app): una pregunta por
+   pantalla: qué dice, a qué grupos, qué días, a qué hora y, al final, el repaso con el nombre, si sale y los días salteados. */
 function Editor({ inicial, nuevo, grupos, variables, onCerrar, onGuardar, onBorrar }: {
   inicial: MensajeProgramado; nuevo: boolean; grupos: GrupoTg[]; variables: Partial<Variables>;
   onCerrar: () => void; onGuardar: (p: MensajeProgramado) => Promise<void>; onBorrar?: () => Promise<void>;
 }) {
   const [p, setP] = useState<MensajeProgramado>(inicial);
+  const [paso, setPaso] = useState(0);
   const [borrar, setBorrar] = useState(false);
-  const [guardando, setGuardando] = useState(false);
+  const [otraHora, setOtraHora] = useState(!HORAS_RAPIDAS.some((h) => h.hora === inicial.hora));
   const area = React.useRef<HTMLTextAreaElement>(null);
   const cambiar = (c: Partial<MensajeProgramado>) => setP((x) => ({ ...x, ...c }));
-  const problema = problemaDe(p, variables);
   const alternar = <T,>(l: T[], v: T) => (l.includes(v) ? l.filter((x) => x !== v) : [...l, v]);
   const insertar = (clave: string) => {
     const el = area.current, t = `{${clave}}`;
@@ -221,79 +238,118 @@ function Editor({ inicial, nuevo, grupos, variables, onCerrar, onGuardar, onBorr
   };
   const hoy = enArgentina(Date.now()).fecha;
   const saltear = p.saltear.filter((f) => f >= hoy).sort();
+  const vista = completarTexto(p.texto, variables);
+  const final = { ...p, nombre: p.nombre.trim() || nombreSugerido(p), texto: p.texto.trim() };
+
+  const pasos = [
+    { id: "mensaje", titulo: "Mensaje" },
+    { id: "grupos", titulo: "Grupos" },
+    { id: "dias", titulo: "Días" },
+    { id: "hora", titulo: "Hora" },
+    { id: "repaso", titulo: "Repaso" },
+  ];
+  /* Lo que falta para seguir en cada paso (problemaDe valida todo junto al guardar). */
+  const problema = paso === 0 ? (!p.texto.trim() ? "Escribí el mensaje." : problemaDe({ ...p, grupos: ["x"], dias: [1], hora: "10:00" }, variables))
+    : paso === 1 ? (p.grupos.length ? null : "Elegí al menos un grupo.")
+      : paso === 2 ? (p.dias.length ? null : "Elegí al menos un día.")
+        : paso === 3 ? (HORA_VALIDA.test(p.hora) ? null : "Elegí la hora.")
+          : problemaDe(final, variables);
 
   return (
-    <Modal abierto onCerrar={onCerrar} titulo={nuevo ? "Nuevo mensaje automático" : "Editar mensaje automático"} ancho
-      pie={
-        <>
-          {onBorrar && <Button variante="ghost" icono={<Trash2 size={14} />} onClick={() => setBorrar(true)}>Borrar</Button>}
-          <span className="spacer" />
-          {problema && <span className="t-sm tgp-problema">{problema}</span>}
-          <Button variante="ghost" onClick={onCerrar}>Cancelar</Button>
-          <Button variante="primary" disabled={Boolean(problema)} cargando={guardando}
-            onClick={() => { setGuardando(true); void onGuardar({ ...p, nombre: p.nombre.trim(), texto: p.texto.trim() }).finally(() => setGuardando(false)); }}>
-            Guardar
-          </Button>
-        </>
-      }>
-      <div className="stack-4">
-        <Field label="Nombre (para reconocerlo acá)">
-          <Input value={p.nombre} onChange={(e) => cambiar({ nombre: e.target.value })} placeholder="Martes: sala de simulacro" />
-        </Field>
-        <Field label="Mensaje" ayuda="Tocá un link para sumarlo: se completa solo al mandarlo, y si cambia en la app, cambia en el mensaje.">
-          <div className="hk-input hk-input--area"><textarea ref={area} rows={5} value={p.texto} onChange={(e) => cambiar({ texto: e.target.value })} placeholder="¡Buen día! Hoy a las 18 h…" /></div>
-          <div className="tgp-chips">
-            {VARIABLES.map((v) => (
-              <button key={v.clave} type="button" className="chip" onClick={() => insertar(v.clave)} title={variables[v.clave] || "Todavía no está cargado"}>+ {v.que}</button>
-            ))}
-          </div>
-        </Field>
-        {p.texto.trim() && (
-          <div className="stack-2">
-            <span className="hk-label">Así se ve en el grupo</span>
-            <div className="tgp-burbuja tgp-burbuja--vista">{completarTexto(p.texto, variables)}</div>
-          </div>
-        )}
-        <Field label="Grupos">
-          <div className="tgp-chips">
-            {grupos.map((g) => (
-              <button key={g.chatId} type="button" className="chip" aria-pressed={p.grupos.includes(g.chatId)} onClick={() => cambiar({ grupos: alternar(p.grupos, g.chatId) })}
-                title={g.botEsAdmin ? undefined : "El bot no es admin en este grupo: puede que no lo deje escribir"}>
-                {g.titulo}{!g.botEsAdmin && " ⚠️"}
-              </button>
-            ))}
-          </div>
-        </Field>
-        <div className="tgp-fila">
-          <Field label="Días">
+    <>
+      <Asistente etiqueta={nuevo ? "Nuevo mensaje automático" : "Editar mensaje automático"} pasos={pasos} actual={paso} onCambiarPaso={setPaso}
+        problema={problema} onCerrar={onCerrar} terminarTexto={nuevo ? "Crear mensaje" : "Guardar cambios"} onTerminar={() => { void onGuardar(final); }}>
+        {paso === 0 && (
+          <>
+            <Pregunta texto="¿Qué les querés decir?" sub="Tocá un link para sumarlo: se completa solo al mandarlo, y si cambia en la app, cambia en el mensaje. Ctrl/Cmd + Enter para seguir." />
+            <div className="hk-input hk-input--area">
+              <textarea ref={area} rows={6} value={p.texto} onChange={(e) => cambiar({ texto: e.target.value })} placeholder="¡Buen día! Hoy a las 18 h es la sala de…" />
+            </div>
             <div className="tgp-chips">
-              {DIAS_EN_ORDEN.map((dia) => (
-                <button key={dia} type="button" className="chip" aria-pressed={p.dias.includes(dia)} onClick={() => cambiar({ dias: alternar(p.dias, dia).sort() })}>{NOMBRE_DIA_CORTO[dia]}</button>
+              {VARIABLES.map((v) => (
+                <button key={v.clave} type="button" className="chip" onClick={() => insertar(v.clave)} title={variables[v.clave] || "Todavía no está cargado"}>+ {v.que}</button>
               ))}
             </div>
-          </Field>
-          <Field label="Hora (Argentina)" error={p.hora && !HORA_VALIDA.test(p.hora) ? "Como 10:00" : undefined}>
-            <Input type="time" value={p.hora} onChange={(e) => cambiar({ hora: e.target.value.slice(0, 5) })} style={{ width: 120 }} />
-          </Field>
-        </div>
-        <div className="tgp-fila tgp-fila--centro">
-          <Switch checked={p.activo} onChange={(v) => cambiar({ activo: v })} etiqueta="Mandarlo" />
-          <span className="t-sm">{p.activo ? "Prendido: sale solo cada semana" : "Pausado: no sale hasta que lo prendas"}</span>
-        </div>
-        {saltear.length > 0 && (
-          <Field label="No sale estos días">
-            <div className="tgp-chips">
-              {saltear.map((f) => (
-                <button key={f} type="button" className="chip" aria-pressed onClick={() => cambiar({ saltear: p.saltear.filter((x) => x !== f) })} title="Que vuelva a salir ese día">
-                  {f.slice(8, 10)}/{f.slice(5, 7)} <X size={12} aria-hidden />
-                </button>
+            {p.texto.trim() && (
+              <div className="stack-2">
+                <span className="hk-label">Así se ve en el grupo</span>
+                <div className="tgp-burbuja tgp-burbuja--vista">{vista}</div>
+              </div>
+            )}
+          </>
+        )}
+
+        {paso === 1 && (
+          <>
+            <Pregunta texto="¿A qué grupos va?" sub="Podés elegir varios: tocalos o apretá su número." />
+            <div className="opciones opciones--lista">
+              {grupos.map((g, i) => (
+                <Opcion key={g.chatId} tecla={i < 9 ? String(i + 1) : undefined} nombre={g.titulo} activo={p.grupos.includes(g.chatId)}
+                  sub={g.botEsAdmin ? undefined : "El bot no es admin acá: puede que no lo deje escribir"}
+                  onClick={() => cambiar({ grupos: alternar(p.grupos, g.chatId) })} />
               ))}
             </div>
-          </Field>
+          </>
         )}
-      </div>
+
+        {paso === 2 && (
+          <>
+            <Pregunta texto="¿Qué días sale?" sub="Sale todas las semanas esos días. Podés elegir varios." />
+            <div className="opciones">
+              {DIAS_EN_ORDEN.map((dia, i) => (
+                <Opcion key={dia} tecla={String(i + 1)} nombre={NOMBRE_DIA[dia]} activo={p.dias.includes(dia)}
+                  onClick={() => cambiar({ dias: alternar(p.dias, dia).sort() })} />
+              ))}
+            </div>
+          </>
+        )}
+
+        {paso === 3 && (
+          <>
+            <Pregunta texto="¿A qué hora?" sub="Hora de Argentina. Las clases son a las 18." />
+            <div className="opciones opciones--lista">
+              {HORAS_RAPIDAS.map((h, i) => (
+                <Opcion key={h.hora} tecla={String(i + 1)} nombre={h.hora} sub={h.sub} activo={!otraHora && p.hora === h.hora}
+                  onClick={() => { setOtraHora(false); cambiar({ hora: h.hora }); setPaso(4); }} />
+              ))}
+              <Opcion tecla={String(HORAS_RAPIDAS.length + 1)} nombre="Otra hora" activo={otraHora} onClick={() => setOtraHora(true)} />
+            </div>
+            {otraHora && (
+              <Input type="time" value={p.hora} onChange={(e) => cambiar({ hora: e.target.value.slice(0, 5) })} style={{ width: 140 }} aria-label="Otra hora" />
+            )}
+          </>
+        )}
+
+        {paso === 4 && (
+          <>
+            <Pregunta texto="Repasalo y listo" sub={`${cuandoSale(final)} · ${p.grupos.map((c) => grupos.find((g) => g.chatId === c)?.titulo ?? c).join(", ")}`} />
+            <div className="tgp-burbuja tgp-burbuja--vista">{vista}</div>
+            <Field label="Nombre (para reconocerlo en la lista)">
+              <Input value={p.nombre} onChange={(e) => cambiar({ nombre: e.target.value })} placeholder={nombreSugerido(p)} />
+            </Field>
+            <div className="opciones">
+              <Opcion tecla="1" nombre="Prendido" sub="Sale solo cada semana" activo={p.activo} onClick={() => cambiar({ activo: true })} />
+              <Opcion tecla="2" nombre="Pausado" sub="No sale hasta que lo prendas" activo={!p.activo} onClick={() => cambiar({ activo: false })} />
+            </div>
+            {saltear.length > 0 && (
+              <Field label="No sale estos días (tocá uno para que vuelva a salir)">
+                <div className="tgp-chips">
+                  {saltear.map((f) => (
+                    <button key={f} type="button" className="chip" aria-pressed onClick={() => cambiar({ saltear: p.saltear.filter((x) => x !== f) })}>
+                      {f.slice(8, 10)}/{f.slice(5, 7)} <X size={12} aria-hidden />
+                    </button>
+                  ))}
+                </div>
+              </Field>
+            )}
+            {onBorrar && (
+              <div><Button variante="ghost" icono={<Trash2 size={14} />} onClick={() => setBorrar(true)}>Borrar este mensaje</Button></div>
+            )}
+          </>
+        )}
+      </Asistente>
       <Confirmar abierto={borrar} onCerrar={() => setBorrar(false)} titulo="¿Borrar este mensaje?" texto="Deja de salir y no se puede deshacer. Si sólo querés frenarlo un tiempo, pausalo."
         onConfirmar={() => { void onBorrar?.(); }} />
-    </Modal>
+    </>
   );
 }
