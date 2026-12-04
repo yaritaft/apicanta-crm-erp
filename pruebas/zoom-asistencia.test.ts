@@ -93,6 +93,31 @@ test("zoom: una clase es una reunión en un día: las instancias partidas se jun
   assert.deepEqual([r.asistio, r.deClases, r.minutos], [1, 1, 35], "entró a las dos partes de la misma clase: una sola clase, con los minutos sumados");
 });
 
+test("zoom: varias aperturas de una persona en un día no hacen una clase (Lili, 04/12)", () => {
+  /* Datos reales del 01–03/12: cada día hubo una sola clase; las otras salas las abrió el anfitrión solo, varias veces. */
+  const c = (instancia: string, reunion: string, inicio: string, participantes: number) => ({ instancia, reunion, tema: reunion, inicio, participantes });
+  const clases = [
+    c("m1", "simulacros", "2026-12-01T20:43:18Z", 138),
+    c("m2", "seguimiento", "2026-12-01T20:51:35Z", 1), c("m3", "seguimiento", "2026-12-01T22:11:02Z", 1), c("m4", "seguimiento", "2026-12-01T22:23:45Z", 1),
+    c("x1", "ia", "2026-12-02T20:57:43Z", 97),
+    ...["21:11", "21:12", "21:14", "21:19", "22:45"].map((h, i) => c(`s${i}`, "simulacros", `2026-12-02T${h}:00Z`, 1)),
+    c("j1", "seguimiento", "2026-12-03T20:54:01Z", 140),
+    ...["21:28", "21:32", "21:36"].map((h, i) => c(`t${i}`, "simulacros", `2026-12-03T${h}:00Z`, 1)),
+    /* Una clase de verdad que se cortó: la parte reabierta, con pocos, sigue siendo de esa clase. */
+    c("j2", "seguimiento", "2026-12-03T23:05:31Z", 2),
+    /* El 18/11: la sala de Simulacros abierta un miércoles con 3 personas, cuando los martes entran 138: no es una clase. */
+    c("f1", "simulacros", "2026-11-18T21:00:00Z", 3),
+    /* Hackear Biz es chica: 6 personas es una clase. */
+    c("b1", "biz", "2026-11-26T20:01:28Z", 6),
+  ];
+  const d = clasesDelDia(clases);
+  assert.deepEqual(d.map((x) => `${x.dia} ${x.reunion}`), ["2026-12-03 seguimiento", "2026-12-02 ia", "2026-12-01 simulacros", "2026-11-26 biz"], "una clase por día");
+  assert.deepEqual(d.map((x) => `${x.dia} ${x.reunion}`).slice(0, 3), ["2026-12-03 seguimiento", "2026-12-02 ia", "2026-12-01 simulacros"], "una clase por día");
+  assert.deepEqual(d[0].instancias, ["j1", "j2"]);
+  const r = resumirAsistencia(clases, [{ instancia: "m1", minutos: 104 }, { instancia: "x1", minutos: 41 }, { instancia: "j1", minutos: 76 }], { hoy: +new Date("2026-12-04T12:00:00Z"), reuniones: ["simulacros", "ia", "seguimiento"] });
+  assert.deepEqual([r.asistio, r.deClases], [3, 3], "fue martes, miércoles y jueves: 3 de 3, sin «No entró» de más");
+});
+
 test("zoom: el general cuenta clases, personas, activos y quiénes nunca entraron", () => {
   const clases = [
     { instancia: "a", reunion: "ai", tema: "Consultas IA", inicio: "2026-10-20T22:00:00Z", participantes: 10 },

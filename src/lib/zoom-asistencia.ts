@@ -115,7 +115,10 @@ export function avisoDePermisoZoom(status: number, json: Record<string, unknown>
 export const MIN_PARTICIPANTES_DE_UNA_CLASE = 3;
 
 /** Una clase de verdad: Zoom parte la misma clase en varias «instancias» (cada vez que se corta y se reabre la reunión), así que una clase es
- *  una reunión en un día (de Argentina), con las instancias de ese día juntas. Las de menos de tres participantes no cuentan. */
+ *  una reunión en un día (de Argentina), con las instancias de ese día juntas.
+ *  Cuenta sólo si al menos UNA instancia tuvo tres participantes o más (y lo bastante para esa reunión, ver abajo). Antes se sumaban: el día que el anfitrión abría cinco veces la
+ *  sala del martes un miércoles (cinco instancias de una persona) daba 5 y aparecía una clase que no hubo (Lili, 04/12: el miércoles
+ *  salía «Simulacros» y el jueves «Simulacros» y «Seguimiento»), y al alumno le quedaba como que no entró. */
 export interface ClaseDelDia {
   id: string;
   reunion: string;
@@ -125,6 +128,17 @@ export interface ClaseDelDia {
   inicio: string;
   instancias: string[];
   participantes: number;
+  /* La instancia con más participantes: dice si hubo clase ese día. */
+  mayor: number;
+}
+
+/** Qué parte de un día normal de esa reunión tiene que tener una clase para contar. */
+export const PARTE_DE_UNA_CLASE_NORMAL = 0.2;
+
+function mediana(xs: number[]): number {
+  if (!xs.length) return 0;
+  const o = [...xs].sort((a, b) => a - b), m = Math.floor(o.length / 2);
+  return o.length % 2 ? o[m] : (o[m - 1] + o[m]) / 2;
 }
 
 export function clasesDelDia(clases: readonly ClaseZoom[]): ClaseDelDia[] {
@@ -133,13 +147,22 @@ export function clasesDelDia(clases: readonly ClaseZoom[]): ClaseDelDia[] {
     const dia = diaDeNegocio(c.inicio);
     const id = `${c.reunion}|${dia}`;
     const x = por.get(id);
-    if (!x) { por.set(id, { id, reunion: c.reunion, dia, tema: c.tema, inicio: c.inicio, instancias: [c.instancia], participantes: c.participantes }); continue; }
+    if (!x) { por.set(id, { id, reunion: c.reunion, dia, tema: c.tema, inicio: c.inicio, instancias: [c.instancia], participantes: c.participantes, mayor: c.participantes }); continue; }
     x.instancias.push(c.instancia);
     x.participantes += c.participantes;
+    x.mayor = Math.max(x.mayor, c.participantes);
     if (c.inicio < x.inicio) x.inicio = c.inicio;
     if (!x.tema && c.tema) x.tema = c.tema;
   }
-  return [...por.values()].filter((x) => x.participantes >= MIN_PARTICIPANTES_DE_UNA_CLASE).sort((a, b) => b.inicio.localeCompare(a.inicio));
+  const candidatas = [...por.values()].filter((x) => x.mayor >= MIN_PARTICIPANTES_DE_UNA_CLASE);
+  /* Y tiene que parecerse a una clase de esa reunión: al menos un 20% de lo que entra un día normal (la mediana). Un Simulacros de 4
+     personas un miércoles, cuando los martes entran 150, es el anfitrión con dos o tres que se equivocaron de sala. Hackear Biz, que
+     es chica (6 a 10), sigue contando con 3. */
+  const habitual = new Map<string, number>();
+  for (const r of new Set(candidatas.map((x) => x.reunion))) habitual.set(r, mediana(candidatas.filter((x) => x.reunion === r).map((x) => x.mayor)));
+  return candidatas
+    .filter((x) => x.mayor >= Math.ceil((habitual.get(x.reunion) ?? 0) * PARTE_DE_UNA_CLASE_NORMAL))
+    .sort((a, b) => b.inicio.localeCompare(a.inicio));
 }
 
 export interface ResumenAsistencia {
