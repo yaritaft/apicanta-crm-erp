@@ -67,9 +67,11 @@ export function Shell({ children }: { children: React.ReactNode }) {
   useEffect(() => { fijarAcceso(acceso); }, [acceso]);
   useEffect(() => {
     let ultimo = 0;
-    return alNegarseEscritura((tabla, motivo) => {
+    return alNegarseEscritura((tabla, motivo, porDato) => {
       if (Date.now() - ultimo < 4000) return;
       ultimo = Date.now();
+      /* La base no acepta la fila (no es un permiso): no hay nada que pedirle a los dueños. */
+      if (porDato) { toast(motivo ?? "No se guardó: la base no lo aceptó.", "err"); return; }
       /* Sin salida no sirve: el aviso trae el botón que le pide el permiso a los dueños (26/10: se pedía por WhatsApp). */
       toast(motivo ?? `Tu tipo de cuenta no puede cambiar ${queEsTabla(tabla)}: vuelve a como estaba.`, "err", {
         texto: "Pedir permiso",

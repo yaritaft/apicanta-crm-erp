@@ -433,6 +433,11 @@ export function AsistenteVenta({ onCerrar, onListo, desdeMovimiento, cliente, cl
         etiquetas: [], creadoEn: ahora, actualizadoEn: ahora, extra: {},
       }, b.contactoNombre.trim(), b.contactoExistenteId);
     }
+    /* La ficha de un alumno viejo o de un contacto sin oportunidad no tiene lead: se le arma uno, o la base rechaza la venta
+       y el contrato sale contra nadie (Aldana, 03/12: Benjamin Castro). */
+    contactoId = acciones.leadParaVenta(contactoId, {
+      monto: redondear(b.precioAcordado), responsable: e.equipo.find((x) => x.id === b.closerId)?.nombre ?? "",
+    });
     /* El origen sale de la UTM de quien compró; si no tiene una con regla,
        lo que traía el lead (su webinar). El proyecto WEB-día/mes/año ya
        dice de qué webinar vino. */

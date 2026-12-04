@@ -5,7 +5,7 @@ import type {
   AccionActividad, Actividad, Ad, AdInsight, Adset, Ajustes, Alumno, Campaign,
   Contacto, Devolucion, ProveedorPasarela,
   Adjunto, Arqueo, Campania, CampoPersonalizado, Comentario, Comprobante, Reaccion, Cuota, EntidadNombre, EstadoApp, Etapa, ID,
-  Lead, Meta, Movimiento, OpcionCrm, OportunidadCrm, Pago, Reporte, Sesion, Venta, Webinar,
+  Lead, Meta, Moneda, Movimiento, OpcionCrm, OportunidadCrm, Pago, Reporte, Sesion, Venta, Webinar,
 } from "./types";
 import type { CampoOpcionesCrm, ChatLectura, ConfigSeguimiento, FotoPerfil, GrupoWppResumen, Resell, RevisionCv, SeguimientoAlumno, Testimonio } from "./types";
 import { lecturaAlLeer, recibidosAlLlegar } from "./chat-equipo";
@@ -366,8 +366,9 @@ const cargadosAhora = (e: EstadoApp, pagos: Pago[]): Pago[] => pagos.map((p) => 
    (la app local) la clave es el nombre, como siempre. */
 export const sinMailDeSesion = (quien: string, conBase: boolean = hayNube): boolean => conBase && !quien.includes("@");
 
-const oyentesNegadas = new Set<(tabla: string, motivo?: string) => void>();
-export function alNegarseEscritura(f: (tabla: string, motivo?: string) => void): () => void {
+/* `porDato`: no es un permiso que falta sino una fila que la base no acepta (no hay permiso que pedir). */
+const oyentesNegadas = new Set<(tabla: string, motivo?: string, porDato?: boolean) => void>();
+export function alNegarseEscritura(f: (tabla: string, motivo?: string, porDato?: boolean) => void): () => void {
   oyentesNegadas.add(f);
   return () => { oyentesNegadas.delete(f); };
 }
@@ -390,8 +391,8 @@ function nombreDeReembolso(e: Pick<EstadoApp, "ventas" | "movimientos">, d: Pick
   return quienDelReembolso(e, d).nombre || "una persona sin identificar";
 }
 
-function negada(tabla: string, motivo?: string) {
-  oyentesNegadas.forEach((f) => f(tabla, motivo));
+function negada(tabla: string, motivo?: string, porDato?: boolean) {
+  oyentesNegadas.forEach((f) => f(tabla, motivo, porDato));
   resincronizarAlVaciarse();
 }
 
@@ -449,6 +450,14 @@ function empujarUpdate(tabla: string, ids: ID[], cambios: Record<string, unknown
   }
 }
 
+/* Por qué la base rechazó una fila que nunca va a entrar, dicho para quien la cargó. */
+function motivoDeIntegridad(code: string): string {
+  if (code === "23503") return "La base no la aceptó porque apunta a una ficha que no existe";
+  if (code === "23505") return "La base no la aceptó porque ya hay otra ficha con ese mismo dato (un mail repetido)";
+  if (code.startsWith("22")) return "La base no la aceptó porque tiene un dato con un formato que no corresponde (un número con coma, una fecha mal escrita)";
+  return "La base no la aceptó porque le falta un dato obligatorio o tiene uno que no corresponde";
+}
+
 async function drenar() {
   if (drenando || !nube) return;
   drenando = true;
@@ -479,6 +488,18 @@ async function drenar() {
         if (r.error.code === "23503" && op.tipo === "delete") {
           cola.shift();
           negada(op.tabla, "No se pudo borrar: todavía lo usa otra cosa. Vuelve a como estaba.");
+          continue;
+        }
+        /* Una fila que la base nunca va a aceptar tal como está (apunta a algo que no existe, repite un mail que ya
+           tiene otra ficha, un número con decimales donde va un entero): antes quedaba primera en la cola y trababa todo lo que venía atrás, sin que nadie se
+           enterara; al recargar se perdía (Aldana, 03/12: la venta de Benjamin Castro «registrada» que no estaba).
+           Ahora se descarta, queda anotado qué fila no entró (el asistente de ventas lo dice) y se avisa. */
+        if ((r.error.code?.startsWith("23") || r.error.code?.startsWith("22")) && op.tipo !== "delete") {
+          cola.shift();
+          const motivo = motivoDeIntegridad(r.error.code);
+          anotarRechazo(op.tabla, op.tipo === "upsert" ? (op.filas as { id?: ID }[]).map((f) => f.id) : op.ids, motivo);
+          console.warn(`[store] la base rechazó ${op.tabla}: ${r.error.message}`);
+          negada(op.tabla, `No se guardó: ${motivo.charAt(0).toLowerCase()}${motivo.slice(1)}. Vuelve a como estaba.`, true);
           continue;
         }
         /* Tabla opcional sin crear: se descarta la operacion en vez de
@@ -2242,6 +2263,51 @@ export const acciones = {
     return leadId;
   },
 
+  /* El lead al que tiene que apuntar una venta. La base sólo acepta una venta que apunte a un LEAD que existe
+     (ventas.contactoId → leads). La ficha de un alumno viejo que vino del Airtable sin oportunidad, o la de un contacto
+     de la landing que nunca tuvo un lead, tiene otro id: la venta salía con ese id, la base la rechazaba y en pantalla
+     decía «Venta registrada» igual (Aldana y Manuel, 03/12: Benjamin Castro). Acá se le arma su lead (y se ata el
+     alumno a él) antes de cargar la venta. La base hace lo mismo (y un id que no es de nadie entra sin persona) para una pestaña con la versión vieja (supabase/venta-apunta-a-un-lead.sql). */
+  leadParaVenta(id: ID | undefined, datos: { monto?: number; responsable?: string } = {}): ID | undefined {
+    if (!id) return undefined;
+    const e = snapshot();
+    if (e.leads.some((l) => l.id === id)) return id;
+    const ahora = new Date().toISOString();
+    const base = {
+      fuente: "", etapaId: e.etapas.find((x) => x.esGanada)?.id ?? e.etapas[0]?.id ?? "",
+      monto: datos.monto ?? 0, moneda: e.ajustes.monedaBase as Moneda, responsable: datos.responsable ?? "",
+      etiquetas: [], creadoEn: ahora, actualizadoEn: ahora, extra: { creadoPara: "venta" },
+    };
+
+    const contacto = e.contactos.find((c) => c.id === id);
+    if (contacto) {
+      const suyo = e.leads.find((l) => l.contactoId === contacto.id);
+      if (suyo) return suyo.id;
+      return acciones.altaDeLead({ ...base, nombre: contacto.nombre, email: contacto.email ?? "", telefono: contacto.telefono, pais: contacto.pais }, contacto.nombre, contacto.id);
+    }
+
+    const alumno = e.alumnos.find((a) => a.id === id);
+    if (alumno) {
+      if (alumno.leadId && e.leads.some((l) => l.id === alumno.leadId)) return alumno.leadId;
+      const mail = claveEmail(alumno.email);
+      const porMail = mail ? e.leads.find((l) => claveEmail(l.email) === mail) : undefined;
+      const leadId = porMail?.id ?? acciones.altaDeLead({ ...base, nombre: alumno.nombre, email: alumno.email ?? "", pais: alumno.pais }, alumno.nombre);
+      /* Sólo el campo leadId: no pisa lo que otra pestaña haya cambiado del alumno. */
+      const ahoraE = snapshot();
+      guardar({ ...ahoraE, alumnos: ahoraE.alumnos.map((a) => (a.id === alumno.id ? { ...a, leadId } : a)) });
+      empujarUpdate("alumnos", [alumno.id], { leadId });
+      return leadId;
+    }
+
+    const venta = e.ventas.find((v) => v.id === id);
+    if (venta?.contactoId && venta.contactoId !== id) return acciones.leadParaVenta(venta.contactoId, datos);
+    const sesion = e.sesiones.find((s) => s.id === id);
+    const deLaSesion = sesion?.leadId ?? sesion?.contactoId;
+    if (deLaSesion && deLaSesion !== id) return acciones.leadParaVenta(deLaSesion, datos);
+    /* Un id que esta pestaña no conoce puede ser un lead que no ve (o que todavía no cargó): va tal cual y la base decide. */
+    return id;
+  },
+
   /* Editar un lead arrastra a su contacto en los campos que son de la PERSONA.
      Si no, se editan en Leads y el contacto queda con el nombre viejo: dos
      verdades para el mismo dato, que es lo que la separacion venia a evitar. */
@@ -3112,6 +3178,9 @@ export const acciones = {
     /* La llamada del CRM desde la que se cargó (si no, la última de la persona). */
     sesionId?: ID;
   }): ID {
+    /* La venta apunta a un lead que existe, o la base la rechaza (leadParaVenta). */
+    const leadId = acciones.leadParaVenta(datos.venta.contactoId, { monto: datos.venta.precioAcordado });
+    if (leadId !== datos.venta.contactoId) datos = { ...datos, venta: { ...datos.venta, contactoId: leadId } };
     const e = snapshot();
     /* La llamada de la que salió la venta: la del CRM desde la que se cargó
        o, si no, la última de la persona. Queda guardada en la venta

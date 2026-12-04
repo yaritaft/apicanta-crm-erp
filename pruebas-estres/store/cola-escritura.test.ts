@@ -9,7 +9,7 @@
      descarta y se avisa;
    - una falla pasajera se reintenta en el cambio siguiente, sin perder ni reordenar nada;
    - los lotes (500 filas por upsert, 100 ids por UPDATE).
-   Y la que falla: un valor que la base rechaza para siempre traba TODA la cola. */
+   - un valor que la base rechaza para siempre (23xxx/22xxx) se descarta, queda anotado y se avisa: no traba la cola (03/12). */
 import test from "node:test";
 import assert from "node:assert/strict";
 import { BaseFalsa, esperarCola, instalar, respirar } from "./_nube";
@@ -279,9 +279,9 @@ test("un id con coma o paréntesis viaja bien en el UPDATE y en el DELETE (se co
 
 /* ---------- Lo que falla ---------- */
 
-/* BUG: la cola reintenta para siempre una operación imposible y deja sin guardar todo lo demás (el detalle está dentro de la prueba) */
-test("un valor que la base rechaza para siempre (23xxx/22xxx) no tiene que trabar lo que se cargue después", { todo: true }, async () => {
-  /* BUG: drenar() sólo descarta 42501, 23503-en-delete, tabla opcional que falta y columna que falta. Cualquier otro error de la
+/* Arreglado el 03/12 (la venta de Benjamin Castro que la base rechazó y trabó todo lo que Aldana cargó después). */
+test("un valor que la base rechaza para siempre (23xxx/22xxx) no tiene que trabar lo que se cargue después", async () => {
+  /* Era así: drenar() sólo descartaba 42501, 23503-en-delete, tabla opcional que falta y columna que falta. Cualquier otro error de la
      base (NOT NULL, CHECK, tipo inválido, clave duplicada) hace `throw`: la operación queda al frente de la cola y se reintenta
      en cada cambio, así que NADA de lo que viene atrás se guarda; y al recargar se pierde todo lo pendiente.
      Caso real: «Años de experiencia» del asistente de Lead (components/leads/AsistenteLead.tsx) es un <input type="number">
@@ -297,6 +297,46 @@ test("un valor que la base rechaza para siempre (23xxx/22xxx) no tiene que traba
   const m = e0.metas[0];
   await yEsperar(S, () => S.acciones.actualizar("metas", m.id, { nombre: "no tiene nada que ver" } as never, "m"));
   assert.equal(base.tabla("metas").get(m.id)!.nombre, "no tiene nada que ver", `la cola quedó trabada: ${S.errorSync()}`);
+});
+
+/* 03/12: Aldana y Manuel cargaron dos veces la venta de Benjamin Castro desde su ficha y no quedó ninguna. Era un alumno viejo del
+   Airtable sin oportunidad: la ficha se abre con el id del ALUMNO, la venta salía con ese contactoId y la base (FK a leads) la
+   rechazaba con 23503; la cola se trababa ahí y la pantalla decía «Venta registrada». */
+test("la venta cargada desde la ficha de un alumno sin lead llega a la base: se le arma su lead y el alumno queda atado a él", async () => {
+  const S = await conDemo(base);
+  const e0 = estadoDe(S);
+  const alumno = { ...e0.alumnos[0], id: "alu_cs_viejo", leadId: undefined, ventaId: undefined, email: "viejo-sin-lead@ejemplo.test", nombre: "Alumno Viejo", estado: "baja" };
+  base.tabla("alumnos").set(alumno.id, { ...alumno, leadId: null } as never);
+  S.acciones.importar(JSON.stringify({ ...e0, alumnos: [alumno, ...e0.alumnos] }));
+  await esperarCola(S.estadoSync);
+  const venta = { ...e0.ventas[0], id: "ven_del_alumno_viejo", contactoId: alumno.id, contactoNombre: alumno.nombre, sesionId: undefined, creadoEn: "2026-12-03T23:00:00.000Z" };
+  S.acciones.registrarVenta({ venta, cuotas: [{ id: "cuo_del_alumno_viejo", ventaId: venta.id, numero: 1, monto: 100, vence: "2026-12-03", estado: "pendiente" }], cobros: [] } as never);
+  assert.equal(await S.esperarGuardado(5000), true, "nada queda trabado");
+  assert.equal(S.estadoSync(), "listo", S.errorSync());
+  const enLaBase = base.tabla("ventas").get(venta.id);
+  assert.ok(enLaBase, "la venta está en la base");
+  assert.ok(base.tabla("leads").has(String(enLaBase!.contactoId)), "apunta a un lead que existe");
+  assert.notEqual(enLaBase!.contactoId, alumno.id);
+  assert.equal(base.tabla("alumnos").get(alumno.id)!.leadId, enLaBase!.contactoId, "el alumno quedó atado a ese lead (no nace otro alumno)");
+  assert.equal(rechazoDe("ventas", venta.id), null);
+  assert.equal(estadoDe(S).alumnos.filter((a) => a.nombre === alumno.nombre).length, 1, "un solo alumno");
+});
+
+test("una venta que apunta a una ficha que no existe (23503) se descarta, queda anotada y lo que viene atrás se guarda", async () => {
+  const S = await conDemo(base);
+  const e0 = estadoDe(S);
+  const avisos: { m?: string; porDato?: boolean }[] = [];
+  const baja = S.alNegarseEscritura((_t, m, porDato) => avisos.push({ m, porDato }));
+  /* Se saltea leadParaVenta (otra pantalla, una versión vieja): la fila llega tal cual a la base. */
+  S.acciones.crear("ventas", { ...e0.ventas[0], id: "ven_a_nadie", contactoId: "xx_que_no_existe", sesionId: undefined } as never, "x");
+  const lead = e0.leads[0];
+  S.acciones.actualizar("leads", lead.id, { notas: "esto sí pasa (23503)" } as never, "l");
+  assert.equal(await S.esperarGuardado(5000), true, "la cola se vacía");
+  baja();
+  assert.equal(S.estadoSync(), "listo", S.errorSync());
+  assert.match(rechazoDe("ventas", "ven_a_nadie") ?? "", /ficha que no existe/);
+  assert.ok(avisos.some((a) => a.porDato && /No se guardó/.test(a.m ?? "")), "avisa que no se guardó, sin «Pedir permiso»");
+  assert.equal(base.tabla("leads").get(lead.id)!.notas, "esto sí pasa (23503)");
 });
 
 test("el estado de error se limpia solo cuando la cola se vacía (no queda un cartel viejo)", async () => {
