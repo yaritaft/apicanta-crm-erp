@@ -1,0 +1,27 @@
+/* Servicio → Mensajes automáticos (components/telegram/MensajesAutomaticos.tsx). Usa la barra de simulacros.css (sim-barra). */
+.tgp-semana { display: flex; flex-direction: column; gap: var(--space-5); }
+.tgp-dia { display: flex; flex-direction: column; gap: var(--space-2); }
+.tgp-dia__titulo { display: flex; align-items: center; gap: var(--space-2); margin: 0; font-size: 13px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-subtle); }
+.tgp-hoy { padding: 1px 8px; border-radius: var(--radius-full); background: var(--brand); color: #fff; font-size: 11px; letter-spacing: 0; text-transform: none; }
+.tgp-item { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface-100); }
+.tgp-item--pausado { opacity: .6; }
+.tgp-item__cab { display: flex; align-items: center; gap: var(--space-3); }
+.tgp-item__quien { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.tgp-item__nombre { font-size: 15px; font-weight: 600; color: var(--ink); }
+.tgp-hora { display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border-radius: var(--radius-full); background: var(--surface-200); font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ink); }
+.tgp-item__pie { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.tgp-burbuja { align-self: flex-start; max-width: 620px; padding: 10px 14px; border-radius: 4px 14px 14px 14px; background: var(--surface-200); font-size: 14px; line-height: 1.5; color: var(--ink); white-space: pre-line; overflow-wrap: anywhere; }
+.tgp-burbuja--vista { border-left: 3px solid var(--brand); }
+.tgp-alerta { display: flex; gap: var(--space-3); padding: var(--space-3) var(--space-4); border: 1px solid var(--danger, #d33); border-radius: var(--radius-lg); background: color-mix(in srgb, var(--danger, #d33) 8%, transparent); color: var(--ink); font-size: 14px; }
+.tgp-alerta > svg { flex: none; color: var(--danger, #d33); margin-top: 2px; }
+.tgp-alerta ul { margin: 4px 0 0; padding-left: 18px; }
+.tgp-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.tgp-fila { display: flex; flex-wrap: wrap; gap: var(--space-5); }
+.tgp-fila--centro { align-items: center; gap: var(--space-3); }
+.tgp-problema { color: var(--danger, #d33); max-width: 320px; }
+.tgp-historial { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface-100); }
+.tgp-historial__fila { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: 10px var(--space-4); border-top: 1px solid var(--border); font-size: 14px; }
+.tgp-historial__fila:first-child { border-top: 0; }
+.tgp-historial__cuando { min-width: 170px; color: var(--ink-subtle); }
+.tgp-historial__que { flex: 1; min-width: 200px; color: var(--ink); }
+.tgp-historial__error { flex-basis: 100%; font-size: 13px; color: var(--danger, #d33); }

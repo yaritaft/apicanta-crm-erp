@@ -341,7 +341,7 @@ test("los tipos de fábrica siguen con su menú de siempre", () => {
     /* El CRM y la Agenda para mirar (Agustín, 26/10); sin «Mi panel», que es de quien trabaja las llamadas. */
     marketing: ["/panel", "/leads", "/crm", "/agenda", "/webinars", "/formularios", "/grupos-whatsapp", "/marketing", "/marketing?nivel=conciliacion"],
     /* «Simulacros» (Lili, 23/10): la clase de entrevistas de los martes. */
-    customer_success: ["/mi-panel", "/clientes", "/alumnos", "/alumnos?seccion=pipeline", "/reportes", "/simulacros", "/consultas", "/alumnos?seccion=hoy", "/alumnos?seccion=clientes"],
+    customer_success: ["/mi-panel", "/clientes", "/alumnos", "/alumnos?seccion=pipeline", "/reportes", "/simulacros", "/consultas", "/mensajes-automaticos", "/alumnos?seccion=hoy", "/alumnos?seccion=clientes"],
   };
   const inicios: Record<string, string> = { closer: "/mis-llamadas", setter: "/mi-panel", director: "/panel", admin: "/panel", marketing: "/panel", customer_success: "/mi-panel" };
   for (const [id, esperado] of Object.entries(menus)) {

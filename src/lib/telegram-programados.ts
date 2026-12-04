@@ -1,0 +1,244 @@
+/* ==================================================================
+   Mensajes automáticos a los grupos de Telegram (Lili, 03/12).
+
+   Lili mandaba a mano, cada semana y a horario, los recordatorios a los
+   grupos de alumnos y un día se le pasó uno. LA RAÍZ: dependía de que una
+   persona se acordara, y si no salía nadie se enteraba. Ahora cada
+   recordatorio es una fila (supabase/telegram-programados.sql) con su
+   texto, sus grupos, sus días y su hora de Argentina; una pasada cada
+   minuto lo manda (lib/telegram-programados-servidor.ts) y, si no sale,
+   avisa en la campanita.
+
+   Acá lo puro: cuándo le toca a cada uno, qué falta mandar, los links que
+   se completan solos en el texto y los textos de la pantalla.
+   ================================================================== */
+
+export interface MensajeProgramado {
+  id: string;
+  nombre: string;
+  texto: string;
+  /* chatId de telegram_grupos. */
+  grupos: string[];
+  /* 0 = domingo … 6 = sábado. */
+  dias: number[];
+  /* Hora de Argentina, «HH:MM». */
+  hora: string;
+  activo: boolean;
+  /* Días en que no sale (un feriado), «aaaa-mm-dd». */
+  saltear: string[];
+  orden: number;
+  creadoEn?: string;
+  creadoPor?: string | null;
+  actualizadoEn?: string;
+  actualizadoPor?: string | null;
+}
+
+export type EstadoEnvio = "enviando" | "enviado" | "error" | "no_salio";
+
+export interface EnvioProgramado {
+  id: string;
+  programadoId: string;
+  fecha: string;
+  chatId: string;
+  debiaSalir: string;
+  estado: EstadoEnvio;
+  intentos: number;
+  error: string | null;
+  enviadoEn: string | null;
+  mensajeId: number | null;
+  texto: string | null;
+  actualizadoEn?: string;
+}
+
+/* Argentina está siempre 3 horas detrás de UTC (sin horario de verano desde 2009). Se calcula con milisegundos y getUTC*:
+   no depende del huso de la máquina ni del ajuste de lib/hora-argentina.ts. */
+const DESFASE_MS = 3 * 3600_000;
+const MIN_MS = 60_000;
+
+/** Hasta cuántos minutos después de su hora todavía se manda (si la pasada se atrasó o Telegram falló): más tarde ya no sirve
+    («en 15 minutos empieza» a la media hora confunde) y queda como «no salió», con aviso. */
+export const VENTANA_MIN = 15;
+/** Cuántas veces se intenta en la ventana antes de avisar que falla (una por minuto). */
+export const INTENTOS_ANTES_DE_AVISAR = 3;
+/** Tope de intentos de un mismo envío. */
+export const MAX_INTENTOS = 10;
+/** Cuántos días para atrás mira la pasada para avisar de los que no salieron. */
+export const DIAS_DE_VIGIA = 2;
+
+export const NOMBRE_DIA = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"] as const;
+export const NOMBRE_DIA_CORTO = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"] as const;
+/* El orden en que se muestran: la semana de trabajo primero. */
+export const DIAS_EN_ORDEN = [1, 2, 3, 4, 5, 6, 0] as const;
+
+export const HORA_VALIDA = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+/** El día (aaaa-mm-dd), el día de la semana y los minutos desde las 0 h, en Argentina, de un instante. */
+export function enArgentina(ms: number): { fecha: string; dia: number; minutos: number } {
+  const d = new Date(ms - DESFASE_MS);
+  return {
+    fecha: d.toISOString().slice(0, 10),
+    dia: d.getUTCDay(),
+    minutos: d.getUTCHours() * 60 + d.getUTCMinutes(),
+  };
+}
+
+/** El instante (ms) de una fecha y hora de Argentina. */
+export function instanteDe(fecha: string, hora: string): number {
+  return Date.parse(`${fecha}T${hora}:00.000Z`) + DESFASE_MS;
+}
+
+const diaDeFecha = (fecha: string): number => new Date(`${fecha}T12:00:00.000Z`).getUTCDay();
+const sumarDias = (fecha: string, n: number): string => new Date(Date.parse(`${fecha}T12:00:00.000Z`) + n * 86_400_000).toISOString().slice(0, 10);
+
+/** La clave de un envío: el mismo mensaje, el mismo día y el mismo grupo es uno solo (también si dos pasadas corren a la vez). */
+export const idDeEnvio = (programadoId: string, fecha: string, chatId: string): string => `${programadoId}|${fecha}|${chatId}`;
+
+/** Si le toca salir ese día (activo, ese día de la semana, no salteado y con grupos). */
+export function leTocaElDia(p: Pick<MensajeProgramado, "activo" | "dias" | "saltear" | "grupos" | "hora">, fecha: string): boolean {
+  return p.activo && HORA_VALIDA.test(p.hora) && p.grupos.length > 0 && p.dias.includes(diaDeFecha(fecha)) && !p.saltear.includes(fecha);
+}
+
+export interface Pendiente { programado: MensajeProgramado; fecha: string; chatId: string; debiaSalir: number; id: string }
+
+/** Lo que hay que mandar ahora: le toca hoy, ya pasó su hora y no hace más de VENTANA_MIN, y para ese grupo todavía no salió
+    (ni se está mandando, ni se agotaron los intentos). `envios`: los de hoy, por id. */
+export function pendientesAhora(programados: readonly MensajeProgramado[], envios: ReadonlyMap<string, Pick<EnvioProgramado, "estado" | "intentos">>, ahora: number): Pendiente[] {
+  const { fecha } = enArgentina(ahora);
+  const salida: Pendiente[] = [];
+  for (const p of programados) {
+    if (!leTocaElDia(p, fecha)) continue;
+    const debiaSalir = instanteDe(fecha, p.hora);
+    if (ahora < debiaSalir || ahora >= debiaSalir + VENTANA_MIN * MIN_MS) continue;
+    for (const chatId of p.grupos) {
+      const id = idDeEnvio(p.id, fecha, chatId);
+      const e = envios.get(id);
+      if (e && (e.estado !== "error" || e.intentos >= MAX_INTENTOS)) continue;
+      salida.push({ programado: p, fecha, chatId, debiaSalir, id });
+    }
+  }
+  return salida;
+}
+
+/** Los que tenían que salir en los últimos DIAS_DE_VIGIA días, ya se les pasó la ventana y no salieron: para avisar y anotarlos
+    como «no salió» (si la pasada no corrió, Telegram los rechazó todas las veces o se cortó a mitad de camino). */
+export function noSalieron(programados: readonly MensajeProgramado[], envios: ReadonlyMap<string, Pick<EnvioProgramado, "estado">>, ahora: number): Pendiente[] {
+  const hoy = enArgentina(ahora).fecha;
+  const salida: Pendiente[] = [];
+  for (let n = DIAS_DE_VIGIA; n >= 0; n--) {
+    const fecha = sumarDias(hoy, -n);
+    for (const p of programados) {
+      if (!leTocaElDia(p, fecha)) continue;
+      const debiaSalir = instanteDe(fecha, p.hora);
+      /* Sólo lo que se programó antes de su hora: uno creado o activado a las 10:30 no «faltó» a las 10. */
+      const desde = Date.parse(p.actualizadoEn ?? p.creadoEn ?? "") || 0;
+      if (ahora < debiaSalir + VENTANA_MIN * MIN_MS || debiaSalir < desde) continue;
+      for (const chatId of p.grupos) {
+        const id = idDeEnvio(p.id, fecha, chatId);
+        const e = envios.get(id);
+        if (e && (e.estado === "enviado" || e.estado === "no_salio")) continue;
+        salida.push({ programado: p, fecha, chatId, debiaSalir, id });
+      }
+    }
+  }
+  return salida;
+}
+
+/** El próximo momento en que sale (ms), o null si no tiene días, grupos o está pausado. */
+export function proximoEnvio(p: Pick<MensajeProgramado, "activo" | "dias" | "saltear" | "grupos" | "hora">, ahora: number): number | null {
+  if (!p.activo || !p.grupos.length || !p.dias.length || !HORA_VALIDA.test(p.hora)) return null;
+  const hoy = enArgentina(ahora).fecha;
+  for (let n = 0; n <= 370; n++) {
+    const fecha = sumarDias(hoy, n);
+    if (!leTocaElDia(p, fecha)) continue;
+    const t = instanteDe(fecha, p.hora);
+    if (t > ahora) return t;
+  }
+  return null;
+}
+
+/* ---------- Los links que se completan solos ---------- */
+
+export interface Variables {
+  link_reporte: string;
+  link_simulacro: string;
+  link_consultas: string;
+  zoom_martes: string;
+  zoom_miercoles: string;
+  zoom_jueves: string;
+}
+
+export const VARIABLES: { clave: keyof Variables; que: string }[] = [
+  { clave: "link_reporte", que: "el link del reporte semanal" },
+  { clave: "link_simulacro", que: "el link para anotarse al simulacro" },
+  { clave: "link_consultas", que: "el link para dejar consultas" },
+  { clave: "zoom_martes", que: "la sala de Zoom del martes" },
+  { clave: "zoom_miercoles", que: "la sala de Zoom del miércoles" },
+  { clave: "zoom_jueves", que: "la sala de Zoom del jueves" },
+];
+
+/** Las variables del texto que no existen o que no tienen valor (para no mandar «{zoom_martes}» al grupo). */
+export function variablesSinValor(texto: string, v: Partial<Variables>): string[] {
+  const faltan = new Set<string>();
+  for (const m of texto.matchAll(/\{([a-z_]+)\}/g)) {
+    const val = (v as Record<string, string | undefined>)[m[1]];
+    if (!val?.trim()) faltan.add(m[1]);
+  }
+  return [...faltan];
+}
+
+/** El texto con los links puestos. Las variables sin valor quedan como están (variablesSinValor las avisa antes). */
+export function completarTexto(texto: string, v: Partial<Variables>): string {
+  return texto.replace(/\{([a-z_]+)\}/g, (todo, clave: string) => (v as Record<string, string | undefined>)[clave]?.trim() || todo).trim();
+}
+
+/* ---------- Textos de la pantalla ---------- */
+
+const hhmm = (min: number) => `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
+
+/** «Lunes a las 10:00», «Martes, miércoles y jueves a las 17:45», «Todos los días a las 9:00». */
+export function cuandoSale(p: Pick<MensajeProgramado, "dias" | "hora">): string {
+  const dias = DIAS_EN_ORDEN.filter((d) => p.dias.includes(d));
+  if (!dias.length) return "Sin días elegidos";
+  const nombres = dias.length === 7 ? "Todos los días"
+    : dias.length === 5 && dias.every((d) => d >= 1 && d <= 5) ? "De lunes a viernes"
+      : dias.map((d, i) => (i === 0 ? NOMBRE_DIA[d] : NOMBRE_DIA[d].toLowerCase())).join(", ").replace(/, ([^,]+)$/, " y $1");
+  return `${nombres} a las ${p.hora}`;
+}
+
+/** «hoy a las 17:45», «mañana a las 10:00», «el lunes 07/12 a las 10:00». */
+export function cuandoEs(t: number, ahora: number): string {
+  const a = enArgentina(t), h = enArgentina(ahora);
+  const hora = hhmm(a.minutos);
+  if (a.fecha === h.fecha) return `hoy a las ${hora}`;
+  if (a.fecha === sumarDias(h.fecha, 1)) return `mañana a las ${hora}`;
+  return `el ${NOMBRE_DIA[a.dia].toLowerCase()} ${a.fecha.slice(8, 10)}/${a.fecha.slice(5, 7)} a las ${hora}`;
+}
+
+/** Lo que hay que corregir antes de guardar, o null. */
+export function problemaDe(p: Pick<MensajeProgramado, "texto" | "grupos" | "dias" | "hora">, v?: Partial<Variables>): string | null {
+  if (!p.texto.trim()) return "Escribí el mensaje.";
+  if (p.texto.length > 4000) return "El mensaje es muy largo para Telegram (hasta 4.000 letras).";
+  if (!p.grupos.length) return "Elegí al menos un grupo.";
+  if (!p.dias.length) return "Elegí al menos un día.";
+  if (!HORA_VALIDA.test(p.hora)) return "La hora va como 10:00.";
+  const conocidas = new Set(VARIABLES.map((x) => x.clave as string));
+  const raras = [...p.texto.matchAll(/\{([a-z_]+)\}/g)].map((m) => m[1]).filter((c) => !conocidas.has(c));
+  if (raras.length) return `No conozco {${raras[0]}}: usá uno de los links de la lista.`;
+  if (v) {
+    const sin = variablesSinValor(p.texto, v);
+    if (sin.length) return `Falta cargar {${sin[0]}} (Ajustes → Contratos y accesos → mail de bienvenida, salas de Zoom).`;
+  }
+  return null;
+}
+
+/** Un id nuevo para un mensaje creado desde la pantalla. */
+export const idNuevoProgramado = (): string => `tgp_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+
+/** Lo que dice el aviso a la campanita cuando uno no salió. */
+export function textoDelAviso(p: Pick<MensajeProgramado, "nombre" | "hora">, grupo: string, fecha: string, error: string | null): { titulo: string; cuerpo: string } {
+  const dia = `${fecha.slice(8, 10)}/${fecha.slice(5, 7)}`;
+  return {
+    titulo: `No salió el mensaje automático «${p.nombre || "sin nombre"}»`,
+    cuerpo: `Tenía que salir el ${dia} a las ${p.hora} en «${grupo}»${error ? ` y Telegram contestó: ${error}` : ""}. Mandalo a mano y fijate en Servicio → Mensajes automáticos qué pasó.`,
+  };
+}

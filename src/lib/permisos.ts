@@ -405,6 +405,7 @@ const RUTAS: [string, AreaId | "equipo"][] = [
   ["/reportes", "alumnos"],
   ["/simulacros", "alumnos"],
   ["/consultas", "alumnos"],
+  ["/mensajes-automaticos", "alumnos"],
   /* Antes que «/finanzas»: se busca por el comienzo de la ruta y gana la primera. */
   ["/finanzas/ventas-y-cash", "cash"],
   ["/finanzas", "finanzas"],

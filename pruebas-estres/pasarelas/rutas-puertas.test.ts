@@ -160,8 +160,9 @@ test("los crons: sólo el secreto exacto abre; «Bearer undefined» y variantes 
      (los lunes le manda a cada alumno de Hackear Biz su link del formulario semanal). Once desde el 29/10:
      /cron/cuotas-a-cobrar (todos los días le avisa a cada closer en la campanita las cuotas que vencen). Doce desde el 24/11:
      /cron/cobros-al-dia (cada 5 minutos trae los cobros nuevos de Whop y Hotmart, que no avisan por webhook). Trece desde el 30/11:
-     /cron/wisboo (una vez por día compara quién tiene acceso en Wisboo con las fichas de la app). */
-  assert.equal(crons.length, 13);
+     /cron/wisboo (una vez por día compara quién tiene acceso en Wisboo con las fichas de la app). Catorce desde el 04/12:
+     /cron/telegram-programados (cada minuto manda los mensajes automáticos a los grupos de Telegram). */
+  assert.equal(crons.length, 14);
   const antes = process.env.CRON_SECRET;
   try {
     await capturandoConsola(async () => {
