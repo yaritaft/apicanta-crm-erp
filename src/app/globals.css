@@ -3818,8 +3818,9 @@ span.kpis__etiqueta:hover { color: var(--ink); text-decoration: none; }
 /* Testimonio: si grabó y el estado de la llamada, cada uno en su casillero (Santi, 04/12). */
 .estados-resell { display: inline-flex; align-items: center; gap: 4px; flex-wrap: nowrap; }
 @media (max-width: 720px) { .estados-resell { flex-wrap: wrap; min-width: 0; max-width: 100%; } }
+/* max-width suma los 6px del margen negativo: con 100% a secas el casillero perdía 6px y cortaba el texto («Renue…», Santi 04/12). */
 .estado-boton {
-  display: inline-flex; align-items: center; min-width: 0; max-width: 100%; padding: 3px; margin: -3px; border: 0; border-radius: var(--radius-full);
+  display: inline-flex; align-items: center; min-width: 0; max-width: calc(100% + 6px); padding: 3px; margin: -3px; border: 0; border-radius: var(--radius-full);
   background: none; font: inherit; cursor: pointer;
 }
 .estado-boton:hover, .estado-boton--abierto { background: var(--surface-300, var(--surface-200)); }

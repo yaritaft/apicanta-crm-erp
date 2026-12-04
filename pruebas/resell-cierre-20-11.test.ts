@@ -60,7 +60,7 @@ test("de testimonio por el día de Argentina, como la base: el 30/09 a las 23 h 
 
 test("la columna «Falta» está en la vista Agenda, se suma a quien ya guardó sus columnas y filtra por lo que falta", () => {
   const agenda = JUEGOS_RESELLS.find((j) => j.id === "agenda")!;
-  assert.deepEqual([...agenda.claves], ["fechaHora", "nombre", "closer", "estado", "falta", "cash", "telefono"]);
+  assert.deepEqual([...agenda.claves], ["fechaHora", "nombre", "closer", "estado", "mentoria", "falta", "cash", "telefono"]);
   assert.deepEqual(COLUMNAS_SUMADAS_RESELLS.find((x) => x.claves.includes("falta")), { id: "falta-2011", despuesDe: "estado", claves: ["falta"] });
   const col = MOTOR_RESELLS.columna.falta;
   assert.equal(col.corto, "Falta");

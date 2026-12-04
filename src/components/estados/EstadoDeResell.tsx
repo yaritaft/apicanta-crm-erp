@@ -4,7 +4,7 @@ import React, { useMemo, useState } from "react";
 import { useEstado } from "@/lib/store";
 import { useAcceso } from "@/lib/acceso";
 import { puedeEditar } from "@/lib/permisos";
-import { faltaDeLaLlamada, filasResells, resellAbierto, type FilaResell } from "@/lib/clientes-cs";
+import { faltaDeLaLlamada, filasResells, resellAbierto, tonoDelResultadoAlumno, type FilaResell } from "@/lib/clientes-cs";
 import { colorDeResell, estadoVisible, POR_VENIR, type EstadoVisible } from "@/lib/estados";
 import { CerrarLlamada } from "@/components/mi-panel/CerrarLlamada";
 import { useAbrirFicha } from "@/components/ficha/abrir";
@@ -51,24 +51,36 @@ export function EstadoDeResell({ sesion, ver, grande }: { sesion: Sesion; ver: E
     porque siempre se le ofrece renovar. Antes iban juntos («Grabó · Alumno vige…») y en la ficha el estado quedaba cortado. Mientras no se
     cargó nada, una sola pastilla (Por venir / Sin cargar). */
 export function PastillasDeResell({ ver, grande }: { ver: EstadoVisible; grande?: boolean }) {
+  const r = ver.resell;
   const testimonio = ver.clase === "testimonio" || Boolean(ver.testimonio);
-  if (!ver.resell || !testimonio || (!ver.testimonio && !ver.estadoResell)) return <EstadoDeLlamada ver={ver} grande={grande} />;
-  const futura = Date.parse(ver.resell.fechaHora) > Date.now();
+  /* Cómo le fue en la mentoría (Santi, 04/12), si se cargó: en la de testimonio no se repite el «Caso de éxito» que ya dice la marca. */
+  const mentoria = r?.resultadoAlumno || "";
+  if (!r || (!ver.testimonio && !ver.estadoResell && !mentoria) || (!testimonio && !mentoria)) return <EstadoDeLlamada ver={ver} grande={grande} />;
+  const futura = Date.parse(r.fechaHora) > Date.now();
   return (
     <span className="estados-resell">
-      <span title={ver.testimonio ? `Testimonio: ${ver.testimonio}` : "Falta cargar si grabó el testimonio"}>
-        {ver.testimonio
-          ? <PastillaEstado texto={ver.testimonio} color={colorDeResell([ver.testimonio])} grande={grande} />
-          : <PastillaEstado texto={futura ? POR_VENIR : "¿Grabó?"} color={futura ? "azul1" : "amarillo1"} tenue={futura} grande={grande} />}
-      </span>
+      {testimonio && (
+        <span title={ver.testimonio ? `Testimonio: ${ver.testimonio}` : "Falta cargar si grabó el testimonio"}>
+          {ver.testimonio
+            ? <PastillaEstado texto={ver.testimonio} color={colorDeResell([ver.testimonio])} grande={grande} />
+            : <PastillaEstado texto={futura ? POR_VENIR : "¿Grabó?"} color={futura ? "azul1" : "amarillo1"} tenue={futura} grande={grande} />}
+        </span>
+      )}
       <span title={ver.estadoResell ? `Estado de la llamada: ${ver.estadoResell}` : "Falta cargar el estado de la llamada (si renueva)"}>
         {ver.estadoResell
           ? <PastillaEstado texto={ver.estadoResell} color={colorDeResell(ver.estadoResell.split(" · "))} grande={grande} />
           : <PastillaEstado texto={futura ? POR_VENIR : "Estado sin cargar"} color={futura ? "azul1" : "amarillo1"} tenue={futura} grande={grande} />}
       </span>
+      {mentoria && (
+        <span title={`Cómo le fue en la mentoría: ${mentoria}`}>
+          <PastillaEstado texto={mentoria} color={COLOR_MENTORIA[tonoDelResultadoAlumno(mentoria)]} grande={grande} />
+        </span>
+      )}
     </span>
   );
 }
+
+const COLOR_MENTORIA = { ok: "verde1", malo: "rojo1", aviso: "naranja1" } as const;
 
 export function PasoA({ ver }: { ver: EstadoVisible }) {
   const e = useEstado();

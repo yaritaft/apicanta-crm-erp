@@ -8,7 +8,7 @@ import { useToast } from "@/components/ui/Toast";
 import { acciones, useEstado } from "@/lib/store";
 import { diaDeNegocio } from "@/lib/dia-negocio";
 import { fechaLarga, money } from "@/lib/format";
-import { alternarEstadoResell, esDeTestimonio, ESTADO_NO_SE_PRESENTO, estadosDeResell, RESELL_DE_TESTIMONIO, resellNoSePresento, testimonioDeLaLlamada, testimonioNormal, type FilaResell } from "@/lib/clientes-cs";
+import { alternarEstadoResell, esDeTestimonio, RESULTADOS_ALUMNO, resultadoDelAlumno, type ResultadoAlumno, ESTADO_NO_SE_PRESENTO, estadosDeResell, RESELL_DE_TESTIMONIO, resellNoSePresento, testimonioDeLaLlamada, testimonioNormal, type FilaResell } from "@/lib/clientes-cs";
 import { sinTildes } from "@/lib/crm";
 import { leerMontoCs } from "@/lib/importar-cs";
 import type { Resell, Testimonio } from "@/lib/types";
@@ -22,8 +22,14 @@ import type { Resell, Testimonio } from "@/lib/types";
    ================================================================== */
 
 type Resultado = "si" | "activo" | "outboarding" | "seguimiento" | "no-se-presento";
-type PasoId = "testimonio" | "link" | "resell" | "compro" | "pitch";
-const TITULOS: Record<PasoId, string> = { testimonio: "Testimonio", link: "Grabación", resell: "Resell", compro: "Qué compró", pitch: "Pitch" };
+type PasoId = "testimonio" | "link" | "resell" | "compro" | "mentoria" | "pitch";
+const TITULOS: Record<PasoId, string> = { testimonio: "Testimonio", link: "Grabación", resell: "Resell", compro: "Qué compró", mentoria: "Mentoría", pitch: "Pitch" };
+/* Santi, 04/12: para analizar quién renueva según cómo le fue. */
+const SUB_MENTORIA: Record<ResultadoAlumno, string> = {
+  "Caso de éxito": "Consiguió el resultado (trabajo, aumento, cliente)",
+  "No logró resultado": "Hizo la mentoría pero todavía no consiguió el resultado",
+  "No hizo la mentoría": "No la cursó o la dejó al principio",
+};
 
 const RESULTADOS: { valor: Resultado; nombre: string; sub: string }[] = [
   { valor: "si", nombre: "Sí, compró", sub: "Renovó o subió de programa" },
@@ -65,6 +71,7 @@ export function CerrarLlamada({ fila, onCerrar, onListo }: { fila: FilaResell; o
   const [programa, setPrograma] = useState(estadosDeResell(r.estado).includes("Renueva") ? "Renueva" : PROGRAMAS[0]);
   const [cash, setCash] = useState(r.cashCollect === null ? "" : String(r.cashCollect));
   const [pitch, setPitch] = useState(r.linkPitch ?? "");
+  const [mentoria, setMentoria] = useState<ResultadoAlumno | "">(resultadoDelAlumno(r));
   const [i, setI] = useState(0);
   const nombre = fila.alumno?.nombre || r.nombre || "el alumno";
   const primero = nombre.split(" ")[0];
@@ -76,6 +83,7 @@ export function CerrarLlamada({ fila, onCerrar, onListo }: { fila: FilaResell; o
     ...(testimonio === "Grabó" ? (["link"] as const) : []),
     ...(corta ? [] : (["resell"] as const)),
     ...(!corta && resultado === "si" ? (["compro"] as const) : []),
+    ...(corta || resultado === "no-se-presento" ? [] : (["mentoria"] as const)),
     ...(corta || resultado === "no-se-presento" ? [] : (["pitch"] as const)),
   ];
   const pasos = ids.map((id) => ({ id, titulo: TITULOS[id] }));
@@ -88,6 +96,7 @@ export function CerrarLlamada({ fila, onCerrar, onListo }: { fila: FilaResell; o
     : id === "link" ? (linkValido ? null : "Pegá el link de la grabación (empieza con https://).")
       : id === "resell" ? (resultado ? null : "Elegí si compró.")
         : id === "compro" ? (cashValido ? null : "El cash collect tiene que ser un monto.")
+          : id === "mentoria" ? (mentoria ? null : "Elegí cómo le fue en la mentoría.")
           : id === "pitch" ? (pitchValido ? null : "El link del pitch tiene que empezar con https://.")
             : null;
 
@@ -106,6 +115,8 @@ export function CerrarLlamada({ fila, onCerrar, onListo }: { fila: FilaResell; o
     acciones.guardarResell({
       ...r, estado, cashCollect, testimonio: resultadoT, casoDeExito: !noEra && (r.casoDeExito || Boolean(resultadoT)),
       linkTestimonio: testimonio === "Grabó" ? link.trim() : r.linkTestimonio ?? "", linkPitch: pitch.trim(),
+      /* Lo que ya decía se respeta si no se llegó a preguntar (no se presentó, se reagenda). */
+      resultadoAlumno: noVino || reagenda ? r.resultadoAlumno ?? "" : mentoria,
     });
     /* Lo del testimonio pasa solo a la ficha del alumno (su Testimonio) en la base, lo cierre quien lo cierre
        (supabase/resells-testimonio.sql): Mariano y el director no editan alumnos. Si el alumno ya tiene su testimonio y esta
@@ -173,6 +184,17 @@ export function CerrarLlamada({ fila, onCerrar, onListo }: { fila: FilaResell; o
           <div className="hk-field" style={{ maxWidth: 260 }}>
             <label className="hk-label">Cash collect (USD)</label>
             <Input value={cash} onChange={(ev) => setCash(ev.target.value)} placeholder="1.200" inputMode="decimal" aria-label="Cash collect" />
+          </div>
+        </>
+      )}
+      {id === "mentoria" && (
+        <>
+          <Pregunta texto={`¿Cómo le fue a ${primero} en la mentoría?`} sub="Para analizar quién renueva según cómo le fue." />
+          <div className="opciones opciones--lista">
+            {RESULTADOS_ALUMNO.map((m, k) => (
+              <Opcion key={m} tecla={String(k + 1)} nombre={m} sub={SUB_MENTORIA[m]} activo={mentoria === m}
+                onClick={() => { setMentoria(m); window.setTimeout(() => setI(actual + 1), 220); }} />
+            ))}
           </div>
         </>
       )}

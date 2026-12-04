@@ -67,7 +67,7 @@ export interface AgendaDeResell {
 }
 
 /** Lo que Customer Success lleva en cada resell: no lo escribe Calendly nunca, y una reprogramación lo hereda. */
-const DE_CUSTOMER_SUCCESS = ["estado", "cashCollect", "casoDeExito", "notas", "testimonio", "linkTestimonio", "linkPitch"] as const;
+const DE_CUSTOMER_SUCCESS = ["estado", "cashCollect", "casoDeExito", "notas", "testimonio", "linkTestimonio", "linkPitch", "resultadoAlumno"] as const;
 
 /**
  * Guarda la agenda de un resell. Sólo escribe lo que viene de Calendly (cuándo, quién, el contacto y si se canceló): lo que

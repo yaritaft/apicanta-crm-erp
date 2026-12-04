@@ -78,3 +78,35 @@ test("toda <BadgeResell> de la app recibe la clase de estadoVisible", () => {
   const sin = archivos.flatMap((p) => (readFileSync(p, "utf8").match(/<BadgeResell\b[^>]*>/g) ?? []).filter((m) => !/clase=/.test(m)).map((m) => `${p}: ${m}`));
   assert.deepEqual(sin, []);
 });
+
+/* ---------- Santi, 04/12 (16:41): «caso de éxito, no logró resultado, no hizo la mentoría… para analizar eso también» ---------- */
+import { COLUMNAS_RESELLS, RESULTADOS_ALUMNO, resellNormal, resultadoDelAlumno } from "@/lib/clientes-cs";
+
+test("cómo le fue en la mentoría: lo cargado manda; la de testimonio se lee caso de éxito; lo inválido queda vacío", () => {
+  assert.equal(resultadoDelAlumno({ resultadoAlumno: "No hizo la mentoría", casoDeExito: true }), "No hizo la mentoría");
+  assert.equal(resultadoDelAlumno({ casoDeExito: true }), "Caso de éxito");
+  assert.equal(resultadoDelAlumno({ casoDeExito: false }), "");
+  assert.equal(resellNormal({ id: "r1", resultadoAlumno: "Cualquiera" as never }).resultadoAlumno, "");
+  assert.equal(resellNormal({ id: "r1", resultadoAlumno: "No logró resultado" }).resultadoAlumno, "No logró resultado");
+});
+
+test("la solapa Resell tiene la columna para filtrar, y la lista es la misma que el CHECK de la base", () => {
+  const col = COLUMNAS_RESELLS.find((c) => c.clave === "mentoria");
+  assert.ok(col);
+  assert.deepEqual(col!.valores({ resell: resell({ sesionId: "x" }) } as never), ["Caso de éxito"]);
+  assert.deepEqual(col!.valores({ resell: resell({ sesionId: "x", casoDeExito: false }) } as never), ["Sin cargar"]);
+  const sql = readFileSync("supabase/resells-resultado-alumno-04-12.sql", "utf8");
+  for (const v of RESULTADOS_ALUMNO) assert.ok(sql.includes(`'${v}'`), `el CHECK acepta «${v}»`);
+});
+
+test("una reprogramación hereda cómo le fue (es de Customer Success, no de Calendly)", () => {
+  assert.match(readFileSync("src/lib/resells.ts", "utf8"), /DE_CUSTOMER_SUCCESS = \[[^\]]*"resultadoAlumno"/);
+});
+
+test("el botón del estado no se come los 6px de su margen negativo (Renue…)", () => {
+  const css = readFileSync("src/app/globals.css", "utf8");
+  const regla = css.match(/\n\.estado-boton \{([^}]*)\}/)?.[1] ?? "";
+  const margen = regla.match(/margin:\s*-(\d+)px/)?.[1];
+  assert.ok(margen, "la regla .estado-boton tiene margen negativo");
+  assert.match(regla, new RegExp(`max-width:\\s*calc\\(100% \\+ ${Number(margen) * 2}px\\)`), "max-width tiene que sumar el margen negativo de los dos lados");
+});

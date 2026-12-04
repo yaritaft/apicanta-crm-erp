@@ -21,7 +21,7 @@ import { puedeEditar } from "@/lib/permisos";
 import { formatoDia, hoyDelNegocio } from "@/lib/seguimiento";
 import { diaDeNegocio } from "@/lib/dia-negocio";
 import {
-  alternarEstadoResell, coincideResell, COLUMNAS_SUMADAS_RESELLS, esDeTestimonio, estadosDeResell, faltaDeLaFila, filasResells, RESULTADOS_TESTIMONIO, resellAbierto, resellNoSePresento, resellResuelto, listasCs, MOTOR_RESELLS, ORDEN_RESELLS, queFaltaDeLaLlamada, resellNormal, JUEGOS_RESELLS, type ClaveResell, type FilaResell,
+  alternarEstadoResell, coincideResell, COLUMNAS_SUMADAS_RESELLS, esDeTestimonio, estadosDeResell, faltaDeLaFila, filasResells, RESULTADOS_ALUMNO, RESULTADOS_TESTIMONIO, resellAbierto, resultadoDelAlumno, tonoDelResultadoAlumno, type ResultadoAlumno, resellNoSePresento, resellResuelto, listasCs, MOTOR_RESELLS, ORDEN_RESELLS, queFaltaDeLaLlamada, resellNormal, JUEGOS_RESELLS, type ClaveResell, type FilaResell,
 } from "@/lib/clientes-cs";
 import { CerrarLlamada } from "@/components/mi-panel/CerrarLlamada";
 import { leerMontoCs } from "@/lib/importar-cs";
@@ -51,7 +51,7 @@ const HORA = new Intl.DateTimeFormat("es-AR", { timeZone: "America/Argentina/Bue
 const DE_CALENDLY: ClaveResell[] = ["fechaHora", "nombre", "email", "telefono", "closer"];
 const EDITOR: Partial<Record<ClaveResell, "texto" | "largo" | "opciones" | "si-no">> = {
   nombre: "texto", email: "texto", telefono: "texto", closer: "texto", estado: "opciones", cash: "texto", caso: "si-no", grabacion: "texto", notas: "largo",
-  testimonio: "opciones", linkTestimonio: "texto", linkPitch: "texto",
+  testimonio: "opciones", linkTestimonio: "texto", linkPitch: "texto", mentoria: "opciones",
 };
 const esLink = (v: string) => !v || /^https?:\/\/\S+\.\S+/.test(v);
 
@@ -146,6 +146,10 @@ export function ResellsCs() {
       case "linkPitch":
         if (!esLink(v)) { toast("El link tiene que empezar con https://", "err"); return; }
         return guardar(r, { [clave]: v } as Partial<Resell>, titulo, v ? "cargado" : "vacío");
+      case "mentoria": {
+        const m = (RESULTADOS_ALUMNO as readonly string[]).includes(v) ? (v as ResultadoAlumno) : "";
+        return guardar(r, { resultadoAlumno: m }, titulo, m || "vacío");
+      }
       case "notas": return guardar(r, { notas: valor }, titulo, v ? "con texto" : "");
       case "nombre": return guardar(r, { nombre: v }, titulo, v);
       case "email":
@@ -166,6 +170,10 @@ export function ResellsCs() {
       case "falta": {
         const falta = faltaDeLaFila(f);
         return falta.length ? <span className="cs-pastillas">{falta.map((x) => <Pastilla key={x.clave} texto={x.corto} tono="aviso" title={`Falta ${x.largo}`} />)}</span> : NADA;
+      }
+      case "mentoria": {
+        const m = resultadoDelAlumno(r);
+        return m ? <Pastilla texto={m} tono={tonoDelResultadoAlumno(m)} title={r.resultadoAlumno ? undefined : "Es de testimonio: Customer Success la marcó caso de éxito"} /> : NADA;
       }
       case "cash": return r.cashCollect === null ? NADA : <span className="t-num">{montoCs(r.cashCollect)}</span>;
       case "caso": return <Pastilla texto={r.casoDeExito ? "Sí" : "No"} tono={r.casoDeExito ? "ok" : "neutra"} />;
@@ -195,6 +203,7 @@ export function ResellsCs() {
       case "grabacion": return f.grabacion;
       case "notas": return r.notas;
       case "testimonio": return r.testimonio ?? "";
+      case "mentoria": return resultadoDelAlumno(r);
       case "linkTestimonio": return r.linkTestimonio ?? "";
       case "linkPitch": return r.linkPitch ?? "";
       case "nombre": return r.nombre;
@@ -263,7 +272,7 @@ export function ResellsCs() {
       <CeldaEditable
         editor={editor} valor={valorEditable(clave, f)} titulo={titulo} abierta={abierta}
         onAbrir={() => setEditando({ id: f.id, clave })} onCerrar={() => setEditando((x) => (x?.id === f.id && x.clave === clave ? null : x))}
-        onGuardar={(v) => guardarCelda(f, clave, v)} opciones={clave === "estado" ? opciones(listas.estadosResell) : clave === "testimonio" ? opciones([...RESULTADOS_TESTIMONIO]) : undefined} vaciable multiple={clave === "estado"}
+        onGuardar={(v) => guardarCelda(f, clave, v)} opciones={clave === "estado" ? opciones(listas.estadosResell) : clave === "testimonio" ? opciones([...RESULTADOS_TESTIMONIO]) : clave === "mentoria" ? opciones([...RESULTADOS_ALUMNO]) : undefined} vaciable multiple={clave === "estado"}
       >
         {contenido(clave, f)}
       </CeldaEditable>

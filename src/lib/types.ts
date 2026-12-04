@@ -503,6 +503,9 @@ export interface Resell {
   testimonio?: "" | "Grabó" | "Se reagenda" | "No quiso grabar";
   linkTestimonio?: string;
   linkPitch?: string;
+  /* Cómo le fue al alumno en la mentoría (Santi, 04/12: «para analizar»): caso de éxito, no logró resultado o no hizo la mentoría.
+     Vacío: sin cargar (una de testimonio se lee como caso de éxito: lib/clientes-cs.ts, resultadoDelAlumno). */
+  resultadoAlumno?: "" | "Caso de éxito" | "No logró resultado" | "No hizo la mentoría";
   cancelada: boolean;
   origen: "calendly" | "manual" | "importado";
   /* Cuándo se reservó (la reserva original si después se reprogramó): lo pone la base (supabase/resells-agendado-en.sql).

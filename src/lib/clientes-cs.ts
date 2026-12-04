@@ -252,6 +252,7 @@ export function resellNormal(r: Partial<Resell> & Pick<Resell, "id">): Resell {
     notas: typeof r.notas === "string" ? r.notas : "", grabacion: textoLimpio(r.grabacion), cancelada: aBool(r.cancelada),
     testimonio: RESULTADOS_TESTIMONIO.includes(r.testimonio as (typeof RESULTADOS_TESTIMONIO)[number]) ? r.testimonio : "",
     linkTestimonio: textoLimpio(r.linkTestimonio), linkPitch: textoLimpio(r.linkPitch),
+    resultadoAlumno: RESULTADOS_ALUMNO.includes(r.resultadoAlumno as (typeof RESULTADOS_ALUMNO)[number]) ? r.resultadoAlumno : "",
     origen: r.origen === "calendly" || r.origen === "importado" ? r.origen : "manual",
     /* Sólo si lo trae: sin el dato no se manda, y guardar la agenda no lo borra en la base. */
     ...(typeof r.agendadoEn === "string" && r.agendadoEn ? { agendadoEn: r.agendadoEn } : {}),
@@ -1033,6 +1034,18 @@ export const DIAS_PARA_CERRAR_RESELL = 7;
    el pitch para renovar. Una agenda es de testimonio si está marcada «Caso de éxito» (el evento «Testimonio» de Yari la marca sola).
    Desde octubre (antes no se pedía) no se cierra hasta que se carga si grabó y, si grabó, el link. */
 export const RESULTADOS_TESTIMONIO = ["Grabó", "Se reagenda", "No quiso grabar"] as const;
+
+/** Cómo le fue al alumno en la mentoría (Santi, 04/12), para analizar los resells: quién renueva según cómo le fue. Igual que el CHECK de
+    supabase/resells-resultado-alumno-04-12.sql. */
+export const RESULTADOS_ALUMNO = ["Caso de éxito", "No logró resultado", "No hizo la mentoría"] as const;
+export type ResultadoAlumno = (typeof RESULTADOS_ALUMNO)[number];
+
+/** Lo cargado y, si no se cargó, «Caso de éxito» para la de testimonio (Customer Success ya la marcó así). Vacío: sin cargar. */
+export const resultadoDelAlumno = (r: Partial<Pick<Resell, "resultadoAlumno" | "casoDeExito">>): ResultadoAlumno | "" =>
+  r.resultadoAlumno || (r.casoDeExito ? "Caso de éxito" : "");
+
+/** El tono de la pastilla: verde el caso de éxito, rojo el que no logró resultado, ámbar el que no hizo la mentoría. */
+export const tonoDelResultadoAlumno = (x: string): "ok" | "malo" | "aviso" => (x === "Caso de éxito" ? "ok" : x === "No logró resultado" ? "malo" : "aviso");
 export const TESTIMONIO_DESDE = "2026-10-01";
 /** Desde cuándo se reclama completar un testimonio grabado (faltaDelTestimonio, y recordar_testimonio en la base). */
 export const TESTIMONIO_A_COMPLETAR_DESDE = "2026-09-01";
@@ -1147,7 +1160,7 @@ export function filasResells(e: Pick<EstadoApp, "resells" | "alumnos"> & Partial
   });
 }
 
-export type ClaveResell = "fechaHora" | "agendado" | "nombre" | "email" | "telefono" | "closer" | "estado" | "falta" | "cash" | "caso" | "grabacion" | "notas"
+export type ClaveResell = "fechaHora" | "agendado" | "nombre" | "email" | "telefono" | "closer" | "estado" | "mentoria" | "falta" | "cash" | "caso" | "grabacion" | "notas"
   | "testimonio" | "linkTestimonio" | "linkPitch";
 
 /** Lo que le falta a la llamada de una fila, si ya pasó y no se canceló (la columna «Falta»). */
@@ -1164,6 +1177,10 @@ export const COLUMNAS_RESELLS: ColumnaCs<FilaResell, ClaveResell>[] = [
   { clave: "telefono", titulo: "Teléfono", grupo: "Agenda", valores: (f) => uno(f.resell.telefono), ancho: 150 },
   { clave: "closer", titulo: "Closer", grupo: "Agenda", valores: (f) => uno(f.resell.closer), ancho: 140 },
   { clave: "estado", titulo: "Estado", grupo: "Resultado", valores: (f) => estadosDeResell(f.estado), ancho: 220 },
+  /* Santi, 04/12: «caso de éxito, no logró resultado, no hizo la mentoría… para analizar eso también». */
+  { clave: "mentoria", titulo: "Cómo le fue en la mentoría", corto: "Mentoría", grupo: "Resultado",
+    ayuda: "Caso de éxito, no logró resultado o no hizo la mentoría. Filtrala junto con el Estado para ver quién renueva según cómo le fue.",
+    valores: (f) => [resultadoDelAlumno(f.resell) || "Sin cargar"], ancho: 180 },
   /* Qué le falta para cerrarse (Mariano, 20/11): la misma regla que «Incompletos» (resellAbierto), a la vista en cada fila. */
   { clave: "falta", titulo: "Falta para cerrarla", corto: "Falta", grupo: "Resultado",
     ayuda: "Lo que hay que cargar para que la llamada deje de estar incompleta. Tocalo para completarlo.",
@@ -1190,11 +1207,12 @@ export const COLUMNAS_SUMADAS_RESELLS: { id: string; despuesDe: string; claves: 
   { id: "testimonio-2410", despuesDe: "grabacion", claves: ["testimonio", "linkTestimonio", "linkPitch"] },
   { id: "agendado-2610", despuesDe: "fechaHora", claves: ["agendado"] },
   { id: "falta-2011", despuesDe: "estado", claves: ["falta"] },
+  { id: "mentoria-0412", despuesDe: "estado", claves: ["mentoria"] },
 ];
 
 export const VISIBLES_RESELLS: ClaveResell[] = COLUMNAS_RESELLS.map((c) => c.clave);
 export const JUEGOS_RESELLS: { id: string; nombre: string; claves: readonly ClaveResell[] }[] = [
-  { id: "agenda", nombre: "Agenda", claves: ["fechaHora", "nombre", "closer", "estado", "falta", "cash", "telefono"] },
+  { id: "agenda", nombre: "Agenda", claves: ["fechaHora", "nombre", "closer", "estado", "mentoria", "falta", "cash", "telefono"] },
   { id: "testimonio", nombre: "Testimonio", claves: ["fechaHora", "nombre", "caso", "testimonio", "linkTestimonio", "linkPitch", "falta", "grabacion"] },
   { id: "todas", nombre: "Todas", claves: VISIBLES_RESELLS },
 ];
