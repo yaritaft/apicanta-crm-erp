@@ -1,6 +1,7 @@
 "use client";
 
 import { BadgeResell } from "@/components/ui/BadgeResell";
+import { ETIQUETA_CLASE, type ClaseDeLlamada } from "@/lib/clase-de-llamada";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, ArrowRightLeft, CalendarDays, Check, Download, ExternalLink, Link2, Pencil, Plus, Search, Star, Trash2, UserRound, X } from "lucide-react";
 import { Ayuda, Badge, Button, Card, Empty, Field, IconButton, Input, Select, Textarea } from "@/components/ui/ui";
@@ -60,7 +61,7 @@ const DOW = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
      Q&A: lib/agendas-webinar.ts, igual que en la ficha del webinar), o "sin"
    - via: por qué link agendó, sin importar de qué webinar: webinar · clase0 · qa
      (la charla de Nahuel y el Q&A) · sin (VSL, setter, a mano: viaDeLink)
-   - canal: webinar · vsl · setter · otro · sin (Calendly sin canal) · manual
+   - canal: webinar · vsl · setter · resell · testimonio · 1a1 · otro · sin (Calendly sin canal) · manual
    - fuente: de dónde vino dentro del canal, con un solo nombre aunque el link
      lo escriba distinto (youtube junta YT, YouTube y la landing con medium YT:
      fuenteDeUtm en lib/utm-estandar.ts), o "sin"
@@ -88,10 +89,16 @@ const VIAS: OpcionFiltro[] = [
 ];
 
 /* De dónde vino: el canal de Calendly o, si se cargó a mano, eso. Son
-   excluyentes, así que van en un solo desplegable. */
-const canalDe = (s: Sesion) => (s.origen === "manual" ? "manual" : s.canal ?? SIN);
+   excluyentes, así que van en un solo desplegable.
+   Las que no son de venta (resell, testimonio, 1 a 1) van por su clase y no
+   por el canal de Calendly, que las tiraba a «Otro» (Santi, 04/12;
+   lib/clase-de-llamada.ts). */
+const canalDe = (s: Sesion, clase?: ClaseDeLlamada) =>
+  clase && clase !== "venta" ? clase : s.origen === "manual" ? "manual" : s.canal ?? SIN;
 const CANALES: OpcionFiltro[] = [
-  ...(Object.keys(ETIQUETA_CANAL) as CanalOrigen[]).map((k) => ({ valor: k, texto: ETIQUETA_CANAL[k] })),
+  ...(Object.keys(ETIQUETA_CANAL) as CanalOrigen[]).filter((k) => k !== "otro").map((k) => ({ valor: k, texto: ETIQUETA_CANAL[k] })),
+  ...(["resell", "testimonio", "1a1"] as const).map((k) => ({ valor: k, texto: ETIQUETA_CLASE[k] })),
+  { valor: "otro", texto: ETIQUETA_CANAL.otro },
   { valor: SIN, texto: "Calendly, sin canal" },
   { valor: "manual", texto: "Cargada a mano" },
 ];
@@ -101,10 +108,9 @@ const CANALES: OpcionFiltro[] = [
 type PersonaDeAgenda = Parameters<typeof evaluarAgenda>[1];
 
 /* El estado y el webinar salen de toda la app: ver `valor` más abajo. */
-const valorDe: Record<Exclude<Faceta, "estado" | "webinar" | "momento">, (s: Sesion, persona?: PersonaDeAgenda) => string> = {
+const valorDe: Record<Exclude<Faceta, "estado" | "webinar" | "momento" | "canal">, (s: Sesion, persona?: PersonaDeAgenda) => string> = {
   tipo: (s) => s.tipo?.trim() || SIN,
   anfitrion: (s) => s.anfitrion?.trim() || SIN,
-  canal: canalDe,
   via: (s) => viaDeLink(s.utm) ?? SIN,
   fuente: (s) => fuenteDeUtm(s.utm)?.valor ?? SIN,
   calificada: (s, persona) => (evaluarAgenda(s, persona).calificada ? "si" : "no"),
@@ -244,7 +250,7 @@ export default function Agenda() {
   }, [e, ahora]);
   const valor = useMemo(
     () => (k: Faceta, s: Sesion) => (k === "estado" ? estadoDeSesion(s).texto : k === "webinar" ? webinarDelFiltro(s) ?? SIN
-      : k === "momento" ? momentoDe.get(s.id)?.id ?? SIN : valorDe[k](s, personaDe(s))),
+      : k === "momento" ? momentoDe.get(s.id)?.id ?? SIN : k === "canal" ? canalDe(s, estadoDeSesion(s).clase) : valorDe[k](s, personaDe(s))),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [estadoDeSesion, personaDe, webinarDe, momentoDe],
   );
@@ -268,7 +274,7 @@ export default function Agenda() {
       { valor: SIN, texto: "Sin webinar (VSL, setter…)" }],
     tipo: opcionesDe(e.sesiones.map((s) => valorDe.tipo(s)), (t) => t, "Sin tipo"),
     anfitrion: opcionesDe(e.sesiones.map((s) => valorDe.anfitrion(s)), (a) => a, "Sin anfitrión"),
-    canal: CANALES.filter((c) => e.sesiones.some((s) => canalDe(s) === c.valor)),
+    canal: CANALES.filter((c) => e.sesiones.some((s) => canalDe(s, estadoDeSesion(s).clase) === c.valor)),
     fuente: opcionesDe(e.sesiones.map((s) => valorDe.fuente(s)), (v) => textoDeFuente.get(v) ?? v, "Sin fuente"),
     calificada: CALIFICACION,
     };
@@ -559,7 +565,7 @@ export default function Agenda() {
                           <span className="truncate t-sm t-subtle" style={{ display: "block" }}>{s.tipo} · {s.duracionMin} min</span>
                         </span>
                         <span className="agenda-item__cola">
-                          <BadgeResell s={s} />
+                          <BadgeResell s={s} clase={ver.clase} />
                           <BadgeEmbudo s={s} />
                           <BadgePre m={momentoDe.get(s.id)} />
                           {/* Todas entran por Calendly: se avisa la que no. */}

@@ -3,6 +3,7 @@ import { entraEnTabla, esCompra, estadoAutomatico, filasCrm, opcionesDe, reprogr
 import { estadosDeResell, resellNoSePresento, resellResuelto } from "./resell-estado";
 import { esLlamadaDeResell } from "./resells";
 import { tonoDeResell } from "./resell-tono";
+import { claseDeLlamada, type ClaseDeLlamada } from "./clase-de-llamada";
 
 /* ==================================================================
    Los estados de una llamada de venta: una sola fuente.
@@ -208,6 +209,12 @@ export interface EstadoVisible {
   resell?: Resell;
   /* Se reprogramó: la agenda que hoy vale en su lugar (la última, si se movió más de una vez). */
   pasoA?: Sesion;
+  /* Venta, resell, testimonio o 1 a 1 (lib/clase-de-llamada.ts): la pone estadoVisible. */
+  clase?: ClaseDeLlamada;
+  /* De resell o de testimonio, por separado (Santi, 04/12: en la ficha se leía «Grabó · Alumno vige…» y no se veía el estado):
+     `testimonio` es si grabó y `estadoResell` el estado de la llamada (lo de Resell), cada uno en su casillero. */
+  testimonio?: string;
+  estadoResell?: string;
 }
 
 /* Una llamada de resell cuya fila de Resell esta cuenta no ve (el setter, o un closer con la de otro): no se sabe si se cargó, así que no
@@ -215,6 +222,12 @@ export interface EstadoVisible {
 export const EN_RESELL = "Se carga en Resell";
 
 const COLOR_DE_RESELL: Record<ReturnType<typeof tonoDeResell>, ColorCrm> = { ok: "verde2", malo: "rojo1", aviso: "amarillo2", neutra: "gris1" };
+
+/** El color de lo que se cargó en Resell: verde si algo salió bien, rojo si salió mal, si no ámbar. */
+export function colorDeResell(dice: readonly string[]): ColorCrm {
+  const tonos = dice.map(tonoDeResell);
+  return COLOR_DE_RESELL[tonos.includes("ok") ? "ok" : tonos.includes("malo") ? "malo" : "aviso"];
+}
 
 /* El color de los avisos (no son opciones: no tienen el suyo). */
 export const COLOR_AVISO: Record<string, ColorCrm> = {
@@ -315,13 +328,14 @@ export function estadoVisible(e: EstadoParaLlamadas, s: Sesion, ahora = Date.now
 
   /* De resell o de testimonio: manda lo que se cargó en Resell (varios estados y, si grabó, el testimonio). */
   const r = c.deResell.get(s.id);
+  const clase = claseDeLlamada(s, r);
   if (r) {
-    const dice = [...(r.testimonio ? [r.testimonio] : []), ...estadosDeResell(r.estado)];
-    if (!dice.length) return { ...ver, resell: r };
-    const tonos = dice.map(tonoDeResell);
-    const tono = tonos.includes("ok") ? "ok" : tonos.includes("malo") ? "malo" : "aviso";
+    const estados = estadosDeResell(r.estado);
+    const dice = [...(r.testimonio ? [r.testimonio] : []), ...estados];
+    const partes = { clase, testimonio: r.testimonio || undefined, estadoResell: estados.join(" · ") || undefined };
+    if (!dice.length) return { ...ver, ...partes, resell: r };
     return {
-      ...ver, resell: r, texto: dice.join(" · "), opcion: undefined, color: COLOR_DE_RESELL[tono], auto: false, vacio: false,
+      ...ver, ...partes, resell: r, texto: dice.join(" · "), opcion: undefined, color: colorDeResell(dice), auto: false, vacio: false,
       sinCargar: false, desenlace: desenlaceDeResell(r, ver.desenlace),
     };
   }
@@ -331,12 +345,12 @@ export function estadoVisible(e: EstadoParaLlamadas, s: Sesion, ahora = Date.now
   if (reprogramada(s, c.siguiente)) {
     const pasoA = ultimaDe(s.id, c.siguiente);
     return s.estadoLlamada
-      ? { ...ver, pasoA }
-      : { ...ver, pasoA, texto: REPROGRAMO, opcion: undefined, color: COLOR_AVISO[REPROGRAMO], auto: true, vacio: true, sinCargar: false };
+      ? { ...ver, clase, pasoA }
+      : { ...ver, clase, pasoA, texto: REPROGRAMO, opcion: undefined, color: COLOR_AVISO[REPROGRAMO], auto: true, vacio: true, sinCargar: false };
   }
 
-  if (ver.sinCargar && esLlamadaDeResell(s)) return { ...ver, texto: EN_RESELL, color: "gris1", sinCargar: false };
-  return ver;
+  if (ver.sinCargar && esLlamadaDeResell(s)) return { ...ver, clase, texto: EN_RESELL, color: "gris1", sinCargar: false };
+  return { ...ver, clase };
 }
 
 /* ==================================================================

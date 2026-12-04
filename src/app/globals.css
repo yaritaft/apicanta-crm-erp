@@ -3815,6 +3815,9 @@ span.kpis__etiqueta:hover { color: var(--ink); text-decoration: none; }
 .estado--tenue .crm-chip { opacity: .78; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--t) 22%, transparent); }
 .estado__vacio { display: inline-flex; align-items: center; height: 20px; padding: 0 9px; border-radius: 999px; border: 1px dashed var(--border-strong); color: var(--ink-subtle); font-size: 12px; white-space: nowrap; }
 .estado-fijo { display: inline-flex; min-width: 0; max-width: 100%; }
+/* Testimonio: si grabó y el estado de la llamada, cada uno en su casillero (Santi, 04/12). */
+.estados-resell { display: inline-flex; align-items: center; gap: 4px; flex-wrap: nowrap; }
+@media (max-width: 720px) { .estados-resell { flex-wrap: wrap; min-width: 0; max-width: 100%; } }
 .estado-boton {
   display: inline-flex; align-items: center; min-width: 0; max-width: 100%; padding: 3px; margin: -3px; border: 0; border-radius: var(--radius-full);
   background: none; font: inherit; cursor: pointer;
@@ -4036,6 +4039,8 @@ span.kpis__etiqueta:hover { color: var(--ink); text-decoration: none; }
 .ficha-ll__cabeza { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
 /* Los dos estados de la llamada, a la derecha de su cabecera. */
 .ficha-ll__estados { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--space-2); min-width: 0; }
+/* La fecha y el closer se achican antes que los estados: los dos casilleros del testimonio (si grabó y el estado) van uno al lado del otro (04/12). */
+.ficha-ll__cabeza > .ficha-ll__estados { flex-shrink: 0; max-width: 62%; margin-left: auto; }
 .ficha-ll__detalle { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--space-2) var(--space-4); margin: 0; }
 
 /* Las cuotas por cobrar de un closer, en su ficha de Equipo (components/equipo/CuotasDelCloser) */

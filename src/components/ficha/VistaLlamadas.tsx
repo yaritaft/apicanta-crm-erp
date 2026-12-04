@@ -109,7 +109,7 @@ function OtraLlamada({ s, ver, grabaciones, marcada, refLlamada }: {
         <span className="stack-1" style={{ minWidth: 0 }}>
           <span className="t-strong t-num row-wrap" style={{ gap: 8, alignItems: "center" }}>
             {textoFecha(diaDeNegocio(s.inicia))} · {HORA.format(new Date(s.inicia))} hs
-            <BadgeResell s={s} />
+            <BadgeResell s={s} clase={ver.clase} />
           </span>
           <span className="t-sm t-subtle truncate">{[s.anfitrion, s.tipo].filter(Boolean).join(" · ")}</span>
         </span>
@@ -156,7 +156,7 @@ function Llamada({ f, ver, marcada, refLlamada, grabaciones, onCargar, onPasar, 
         <span className="stack-1" style={{ minWidth: 0 }}>
           <span className="t-strong t-num row-wrap" style={{ gap: 8, alignItems: "center" }}>
             {textoFecha(f.dia)} · {HORA.format(new Date(f.llamada))} hs
-            <BadgeResell s={f.sesion} />
+            <BadgeResell s={f.sesion} clase={ver.clase} />
           </span>
           <span className="t-sm t-subtle truncate">{[f.closer, f.via].filter(Boolean).join(" · ")}</span>
         </span>
