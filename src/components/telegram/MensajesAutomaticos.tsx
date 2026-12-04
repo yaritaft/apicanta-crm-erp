@@ -11,7 +11,7 @@ import { useSesion } from "@/lib/auth";
 import { puedeEditar } from "@/lib/permisos";
 import { relativo } from "@/lib/format";
 import {
-  completarTexto, cuandoEs, cuandoSale, DIAS_EN_ORDEN, enArgentina, HORA_VALIDA, idNuevoProgramado, NOMBRE_DIA, problemaDe,
+  completarTexto, cuandoEs, cuandoSale, DIAS_EN_ORDEN, enArgentina, HORA_VALIDA, horasDe, idNuevoProgramado, NOMBRE_DIA, problemaDe,
   proximoEnvio, VARIABLES, type EnvioProgramado, type EstadoEnvio, type MensajeProgramado, type Variables,
 } from "@/lib/telegram-programados";
 import { borrarProgramado, cambiarProgramado, guardarProgramado, mandarYa, useMensajesProgramados, type GrupoTg } from "./mensajes-nube";
@@ -81,7 +81,7 @@ export function MensajesAutomaticos() {
         <span className="t-sm t-subtle">Salen solos a su hora (Argentina) desde el bot de Apicanta. Si alguno no sale, te llega un aviso a la campanita.</span>
         <span className="spacer" />
         {puede && (
-          <Button variante="primary" icono={<Plus size={16} />} onClick={() => setEditar({ nuevo: true, p: { id: idNuevoProgramado(), nombre: "", texto: "", grupos: [], dias: [], hora: "10:00", activo: true, saltear: [], orden: (d.programados.at(-1)?.orden ?? 0) + 10 } })}>
+          <Button variante="primary" icono={<Plus size={16} />} onClick={() => setEditar({ nuevo: true, p: { id: idNuevoProgramado(), nombre: "", texto: "", grupos: [], dias: [], hora: "10:00", horas: ["10:00"], activo: true, saltear: [], orden: (d.programados.at(-1)?.orden ?? 0) + 10 } })}>
             Nuevo mensaje
           </Button>
         )}
@@ -107,7 +107,7 @@ export function MensajesAutomaticos() {
       ) : (
         <div className="tgp-semana">
           {DIAS_EN_ORDEN.map((dia) => {
-            const delDia = d.programados.filter((p) => p.dias.includes(dia)).sort((a, b) => a.hora.localeCompare(b.hora) || a.orden - b.orden);
+            const delDia = d.programados.filter((p) => p.dias.includes(dia)).sort((a, b) => horasDe(a)[0].localeCompare(horasDe(b)[0]) || a.orden - b.orden);
             if (!delDia.length) return null;
             return (
               <section key={dia} className="tgp-dia">
@@ -115,7 +115,7 @@ export function MensajesAutomaticos() {
                 {delDia.map((p) => (
                   <Tarjeta key={`${dia}-${p.id}`} p={p} titulo={titulo} variables={variables} ultimos={ultimos.get(p.id) ?? []} ahora={ahora} puede={puede}
                     onEditar={() => setEditar({ p, nuevo: false })}
-                    onActivo={(v) => void accion(() => cambiarProgramado(p.id, { activo: v }, quien), v ? "Listo: vuelve a salir." : "Pausado: no sale hasta que lo prendas.")}
+                    onActivo={(v) => void accion(() => cambiarProgramado(p.id, { activo: v }, quien), v ? "On: vuelve a salir solo." : "Off: no sale hasta que lo prendas.")}
                     onSaltear={(f) => void accion(() => cambiarProgramado(p.id, { saltear: [...p.saltear, f] }, quien), "Listo: esa vez no sale.")}
                     onMandar={() => setMandar(p)} />
                 ))}
@@ -155,18 +155,18 @@ function Tarjeta({ p, titulo, variables, ultimos, ahora, puede, onEditar, onActi
   return (
     <article className={`tgp-item${p.activo ? "" : " tgp-item--pausado"}`}>
       <div className="tgp-item__cab">
-        <span className="tgp-hora"><Clock size={13} aria-hidden />{p.hora}</span>
+        <span className="tgp-horas">{horasDe(p).map((h) => <span key={h} className="tgp-hora"><Clock size={13} aria-hidden />{h}</span>)}</span>
         <div className="tgp-item__quien">
           <span className="tgp-item__nombre">{p.nombre || "Sin nombre"}</span>
           <span className="t-sm t-subtle">{cuandoSale(p)} · {p.grupos.map(titulo).join(", ") || "sin grupos"}</span>
         </div>
-        {puede && <Switch checked={p.activo} onChange={onActivo} etiqueta={p.activo ? "Pausar este mensaje" : "Volver a mandarlo"} />}
+        {puede ? <OnOff activo={p.activo} onChange={onActivo} /> : <Badge variante={p.activo ? "success" : "neutral"}>{p.activo ? "On" : "Off"}</Badge>}
       </div>
       <div className="tgp-burbuja">{completarTexto(p.texto, variables)}</div>
       <div className="tgp-item__pie">
         {p.activo
           ? (prox ? <span className="t-sm">Próximo: <b>{cuandoEs(prox, ahora)}</b></span> : <span className="t-sm t-subtle">Sin próximo envío</span>)
-          : <Badge variante="neutral">Pausado</Badge>}
+          : <span className="t-sm t-subtle">Apagado: no sale hasta que lo pongas en On</span>}
         {peor && <Badge variante={ESTADO[peor.estado].variante}>{`${ESTADO[peor.estado].texto} ${cuandoEs(Date.parse(peor.debiaSalir), ahora)}`}</Badge>}
         <span className="spacer" />
         {puede && p.activo && prox && (
@@ -177,6 +177,16 @@ function Tarjeta({ p, titulo, variables, ultimos, ahora, puede, onEditar, onActi
         {puede && <Button sm variante="secondary" icono={<Pencil size={14} />} onClick={onEditar}>Editar</Button>}
       </div>
     </article>
+  );
+}
+
+/* On/Off: el interruptor con la palabra al lado, para que se lea de un vistazo si sale o no. */
+function OnOff({ activo, onChange, grande }: { activo: boolean; onChange: (v: boolean) => void; grande?: boolean }) {
+  return (
+    <label className={`tgp-onoff${activo ? " tgp-onoff--on" : ""}${grande ? " tgp-onoff--grande" : ""}`}>
+      <Switch checked={activo} onChange={onChange} etiqueta={activo ? "Apagar este mensaje" : "Prender este mensaje"} />
+      <span className="tgp-onoff__texto">{activo ? "On" : "Off"}</span>
+    </label>
   );
 }
 
@@ -222,10 +232,10 @@ function Editor({ inicial, nuevo, grupos, variables, onCerrar, onGuardar, onBorr
   inicial: MensajeProgramado; nuevo: boolean; grupos: GrupoTg[]; variables: Partial<Variables>;
   onCerrar: () => void; onGuardar: (p: MensajeProgramado) => Promise<void>; onBorrar?: () => Promise<void>;
 }) {
-  const [p, setP] = useState<MensajeProgramado>(inicial);
+  const [p, setP] = useState<MensajeProgramado>({ ...inicial, horas: horasDe(inicial) });
   const [paso, setPaso] = useState(0);
   const [borrar, setBorrar] = useState(false);
-  const [otraHora, setOtraHora] = useState(!HORAS_RAPIDAS.some((h) => h.hora === inicial.hora));
+  const [otra, setOtra] = useState("");
   const area = React.useRef<HTMLTextAreaElement>(null);
   const cambiar = (c: Partial<MensajeProgramado>) => setP((x) => ({ ...x, ...c }));
   const alternar = <T,>(l: T[], v: T) => (l.includes(v) ? l.filter((x) => x !== v) : [...l, v]);
@@ -239,6 +249,11 @@ function Editor({ inicial, nuevo, grupos, variables, onCerrar, onGuardar, onBorr
   const hoy = enArgentina(Date.now()).fecha;
   const saltear = p.saltear.filter((f) => f >= hoy).sort();
   const vista = completarTexto(p.texto, variables);
+  const horas = p.horas ?? [];
+  const ponerHoras = (l: string[]) => { const h = [...new Set(l)].filter((x) => HORA_VALIDA.test(x)).sort(); cambiar({ horas: h, hora: h[0] ?? "" }); };
+  const agregarOtra = () => { if (HORA_VALIDA.test(otra)) { ponerHoras([...horas, otra]); setOtra(""); } };
+  const otras = horas.filter((h) => !HORAS_RAPIDAS.some((r) => r.hora === h));
+  const todos = grupos.length > 0 && grupos.every((g) => p.grupos.includes(g.chatId));
   const final = { ...p, nombre: p.nombre.trim() || nombreSugerido(p), texto: p.texto.trim() };
 
   const pasos = [
@@ -249,10 +264,10 @@ function Editor({ inicial, nuevo, grupos, variables, onCerrar, onGuardar, onBorr
     { id: "repaso", titulo: "Repaso" },
   ];
   /* Lo que falta para seguir en cada paso (problemaDe valida todo junto al guardar). */
-  const problema = paso === 0 ? (!p.texto.trim() ? "Escribí el mensaje." : problemaDe({ ...p, grupos: ["x"], dias: [1], hora: "10:00" }, variables))
+  const problema = paso === 0 ? (!p.texto.trim() ? "Escribí el mensaje." : problemaDe({ ...p, grupos: ["x"], dias: [1], hora: "10:00", horas: ["10:00"] }, variables))
     : paso === 1 ? (p.grupos.length ? null : "Elegí al menos un grupo.")
       : paso === 2 ? (p.dias.length ? null : "Elegí al menos un día.")
-        : paso === 3 ? (HORA_VALIDA.test(p.hora) ? null : "Elegí la hora.")
+        : paso === 3 ? (horas.length ? null : "Elegí al menos una hora.")
           : problemaDe(final, variables);
 
   return (
@@ -281,10 +296,12 @@ function Editor({ inicial, nuevo, grupos, variables, onCerrar, onGuardar, onBorr
 
         {paso === 1 && (
           <>
-            <Pregunta texto="¿A qué grupos va?" sub="Podés elegir varios: tocalos o apretá su número." />
+            <Pregunta texto="¿A qué grupos va?" sub={`Podés elegir varios: tocalos o apretá su número.${p.grupos.length ? ` Elegiste ${p.grupos.length === 1 ? "1 grupo" : `${p.grupos.length} grupos`}.` : ""}`} />
             <div className="opciones opciones--lista">
+              <Opcion tecla="1" nombre="Todos los grupos" sub={`Los ${grupos.length} grupos donde está el bot`} activo={todos}
+                onClick={() => cambiar({ grupos: todos ? [] : grupos.map((g) => g.chatId) })} />
               {grupos.map((g, i) => (
-                <Opcion key={g.chatId} tecla={i < 9 ? String(i + 1) : undefined} nombre={g.titulo} activo={p.grupos.includes(g.chatId)}
+                <Opcion key={g.chatId} tecla={i < 8 ? String(i + 2) : undefined} nombre={g.titulo} activo={p.grupos.includes(g.chatId)}
                   sub={g.botEsAdmin ? undefined : "El bot no es admin acá: puede que no lo deje escribir"}
                   onClick={() => cambiar({ grupos: alternar(p.grupos, g.chatId) })} />
               ))}
@@ -306,17 +323,22 @@ function Editor({ inicial, nuevo, grupos, variables, onCerrar, onGuardar, onBorr
 
         {paso === 3 && (
           <>
-            <Pregunta texto="¿A qué hora?" sub="Hora de Argentina. Las clases son a las 18." />
+            <Pregunta texto="¿A qué horas sale?" sub="Hora de Argentina. Podés elegir varias: sale a cada una (las clases son a las 18)." />
             <div className="opciones opciones--lista">
               {HORAS_RAPIDAS.map((h, i) => (
-                <Opcion key={h.hora} tecla={String(i + 1)} nombre={h.hora} sub={h.sub} activo={!otraHora && p.hora === h.hora}
-                  onClick={() => { setOtraHora(false); cambiar({ hora: h.hora }); setPaso(4); }} />
+                <Opcion key={h.hora} tecla={String(i + 1)} nombre={h.hora} sub={h.sub} activo={horas.includes(h.hora)}
+                  onClick={() => ponerHoras(alternar(horas, h.hora))} />
               ))}
-              <Opcion tecla={String(HORAS_RAPIDAS.length + 1)} nombre="Otra hora" activo={otraHora} onClick={() => setOtraHora(true)} />
+              {otras.map((h, i) => (
+                <Opcion key={h} tecla={HORAS_RAPIDAS.length + i < 9 ? String(HORAS_RAPIDAS.length + i + 1) : undefined} nombre={h} sub="Tocala para sacarla" activo onClick={() => ponerHoras(horas.filter((x) => x !== h))} />
+              ))}
             </div>
-            {otraHora && (
-              <Input type="time" value={p.hora} onChange={(e) => cambiar({ hora: e.target.value.slice(0, 5) })} style={{ width: 140 }} aria-label="Otra hora" />
-            )}
+            <div className="tgp-otra-hora">
+              <span className="hk-label">Otra hora</span>
+              <Input type="time" value={otra} onChange={(e) => setOtra(e.target.value.slice(0, 5))} style={{ width: 140 }} aria-label="Otra hora"
+                onKeyDown={(e) => { if (e.key === "Enter" && otra) { e.preventDefault(); e.stopPropagation(); agregarOtra(); } }} />
+              <Button variante="secondary" icono={<Plus size={14} />} disabled={!HORA_VALIDA.test(otra)} onClick={agregarOtra}>Sumar</Button>
+            </div>
           </>
         )}
 
@@ -327,9 +349,9 @@ function Editor({ inicial, nuevo, grupos, variables, onCerrar, onGuardar, onBorr
             <Field label="Nombre (para reconocerlo en la lista)">
               <Input value={p.nombre} onChange={(e) => cambiar({ nombre: e.target.value })} placeholder={nombreSugerido(p)} />
             </Field>
-            <div className="opciones">
-              <Opcion tecla="1" nombre="Prendido" sub="Sale solo cada semana" activo={p.activo} onClick={() => cambiar({ activo: true })} />
-              <Opcion tecla="2" nombre="Pausado" sub="No sale hasta que lo prendas" activo={!p.activo} onClick={() => cambiar({ activo: false })} />
+            <div className="tgp-onoff-fila">
+              <OnOff grande activo={p.activo} onChange={(v) => cambiar({ activo: v })} />
+              <span className="t-sm t-subtle">{p.activo ? "Sale solo cada semana." : "No sale hasta que lo pongas en On."}</span>
             </div>
             {saltear.length > 0 && (
               <Field label="No sale estos días (tocá uno para que vuelva a salir)">

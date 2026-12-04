@@ -142,5 +142,36 @@ insert into public.telegram_programados (id, nombre, texto, grupos, dias, hora, 
    array['-1004338558206', '-1004439139014'], array[4]::smallint[], '18:00', 100, 'Lili (pedido del 03/12)')
 on conflict (id) do nothing;
 
+-- ---------- Varias horas por mensaje (Juan Cruz, 04/12) ----------
+-- `horas`: todas las horas a las que sale. `hora` queda como la primera (la mantiene el disparador): así la app de antes, que
+-- sólo conoce `hora`, sigue andando, y un mensaje cargado con sólo `hora` sale a esa hora.
+alter table public.telegram_programados add column if not exists horas text[] not null default '{}';
+
+create or replace function public.telegram_programado_horas()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  if coalesce(cardinality(new.horas), 0) = 0 then
+    new.horas := array[new.hora];
+  elsif tg_op = 'UPDATE' and new.hora is distinct from old.hora and new.horas is not distinct from old.horas then
+    new.horas := array[new.hora];  -- la app de antes cambia sólo `hora`
+  end if;
+  new.horas := array(select distinct h from unnest(new.horas) as h order by h);
+  new.hora := new.horas[1];
+  return new;
+end;
+$$;
+drop trigger if exists telegram_programados_horas on public.telegram_programados;
+create trigger telegram_programados_horas before insert or update on public.telegram_programados
+  for each row execute function public.telegram_programado_horas();
+
+update public.telegram_programados set horas = array[hora] where cardinality(horas) = 0;
+alter table public.telegram_programados drop constraint if exists telegram_programados_horas;
+alter table public.telegram_programados add constraint telegram_programados_horas check (
+  cardinality(horas) between 1 and 24
+  and array_to_string(horas, ',') ~ '^([01][0-9]|2[0-3]):[0-5][0-9](,([01][0-9]|2[0-3]):[0-5][0-9])*$');
+
 -- ---------- Diagnóstico ----------
-select id, hora, dias, array_length(grupos, 1) as grupos, activo from public.telegram_programados order by orden;
+select id, horas, dias, array_length(grupos, 1) as grupos, activo from public.telegram_programados order by orden;

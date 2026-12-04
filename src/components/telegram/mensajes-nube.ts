@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { nube } from "@/lib/supabase";
 import { cabeceras } from "@/components/webinars/useYoutube";
-import type { EnvioProgramado, MensajeProgramado, Variables } from "@/lib/telegram-programados";
+import { horasDe, type EnvioProgramado, type MensajeProgramado, type Variables } from "@/lib/telegram-programados";
 
 /* ==================================================================
    Servicio → Mensajes automáticos desde el navegador. Los mensajes y sus
@@ -67,7 +67,8 @@ function deLaBase(msj: string): string {
 
 export async function guardarProgramado(p: MensajeProgramado, nuevo: boolean, quien: string): Promise<void> {
   if (!nube) throw new Error("Sin conexión a la base: es la app de ejemplo.");
-  const fila = { ...p, actualizadoPor: quien || null, ...(nuevo ? { creadoPor: quien || null } : {}) };
+  const horas = horasDe(p);
+  const fila = { ...p, horas, hora: horas[0], actualizadoPor: quien || null, ...(nuevo ? { creadoPor: quien || null } : {}) };
   delete (fila as Partial<MensajeProgramado>).creadoEn;
   delete (fila as Partial<MensajeProgramado>).actualizadoEn;
   const r = nuevo ? await nube.from("telegram_programados").insert(fila) : await nube.from("telegram_programados").update(fila).eq("id", p.id);
@@ -115,7 +116,7 @@ function ejemplo(): Pick<DatosMensajes, "programados" | "envios" | "info"> {
     ]),
   ];
   return {
-    programados,
+    programados: programados.map((p) => ({ ...p, horas: [p.hora] })),
     envios: [],
     info: {
       bot: true,

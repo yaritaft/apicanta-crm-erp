@@ -37,7 +37,7 @@ test("sale a su hora, a cada grupo, y no antes ni pasada la ventana", () => {
 
 test("lo que ya salió o se está mandando no se repite; lo que falló se reintenta hasta el tope", () => {
   const p = [msj()];
-  const A = idDeEnvio("tgp_lun", "2026-12-07", "-100A"), B = idDeEnvio("tgp_lun", "2026-12-07", "-100B");
+  const A = idDeEnvio("tgp_lun", "2026-12-07", "10:00", "-100A"), B = idDeEnvio("tgp_lun", "2026-12-07", "10:00", "-100B");
   const env = new Map([[A, { estado: "enviado" as const, intentos: 1 }], [B, { estado: "enviando" as const, intentos: 1 }]]);
   assert.equal(pendientesAhora(p, env, LUNES_10 + MIN).length, 0);
   assert.equal(pendientesAhora(p, new Map([[A, { estado: "error" as const, intentos: 2 }]]), LUNES_10 + 2 * MIN).length, 2, "el que falló vuelve");
@@ -55,7 +55,7 @@ test("pasada la ventana sin salir, queda para avisar; lo creado después de su h
   const p = [msj()];
   assert.equal(noSalieron(p, new Map(), LUNES_10 + 10 * MIN).length, 0, "todavía está en la ventana");
   assert.equal(noSalieron(p, new Map(), LUNES_10 + 20 * MIN).length, 2);
-  const A = idDeEnvio("tgp_lun", "2026-12-07", "-100A");
+  const A = idDeEnvio("tgp_lun", "2026-12-07", "10:00", "-100A");
   assert.equal(noSalieron(p, new Map([[A, { estado: "enviado" as const }]]), LUNES_10 + 20 * MIN).length, 1);
   assert.equal(noSalieron([msj({ creadoEn: "2026-12-07T13:30:00.000Z" })], new Map(), LUNES_10 + 40 * MIN).length, 0, "lo crearon a las 10:30");
   assert.equal(noSalieron(p, new Map(), LUNES_10 + 3 * 86_400_000).length, 0, "más de dos días atrás ya no se mira");
@@ -82,6 +82,19 @@ test("los links se completan solos y se frena lo que no se podría completar", (
   assert.match(problemaDe({ texto: "Hola", grupos: [], dias: [2], hora: "10:00" }) ?? "", /grupo/);
   assert.match(problemaDe({ texto: "Hola", grupos: ["x"], dias: [2], hora: "25:00" }) ?? "", /hora/);
   assert.equal(problemaDe({ texto: "Hola", grupos: ["x"], dias: [2], hora: "10:00" }), null);
+});
+
+test("varias horas: sale a cada una, una vez por hora y grupo", () => {
+  const p = [msj({ horas: ["18:00", "10:00"], hora: "10:00" })];
+  assert.equal(pendientesAhora(p, new Map(), LUNES_10).length, 2, "a las 10 a los dos grupos");
+  const A10 = idDeEnvio("tgp_lun", "2026-12-07", "10:00", "-100A"), B10 = idDeEnvio("tgp_lun", "2026-12-07", "10:00", "-100B");
+  const ya = new Map([[A10, { estado: "enviado" as const, intentos: 1 }], [B10, { estado: "enviado" as const, intentos: 1 }]]);
+  assert.equal(pendientesAhora(p, ya, LUNES_10 + 8 * 60 * MIN).length, 2, "a las 18 de nuevo, aunque a las 10 ya salió");
+  assert.equal(proximoEnvio(p[0], LUNES_10), LUNES_10 + 8 * 60 * MIN, "el próximo es el de las 18 del mismo día");
+  assert.equal(cuandoSale({ dias: [2, 3, 4], hora: "17:45", horas: ["18:00", "17:45"] }), "Martes, miércoles y jueves a las 17:45 y 18:00");
+  assert.equal(noSalieron(p, ya, LUNES_10 + 9 * 60 * MIN).length, 2, "lo de las 18 que no salió se avisa; lo de las 10 no");
+  assert.match(problemaDe({ texto: "Hola", grupos: ["x"], dias: [2], hora: "", horas: [] }) ?? "", /hora/);
+  assert.equal(problemaDe({ texto: "Hola", grupos: ["x"], dias: [2], hora: "10:00", horas: ["10:00", "18:00"] }), null);
 });
 
 /* ---------- La pasada entera, con una base de mentira y un Telegram de mentira ---------- */
@@ -218,6 +231,14 @@ test("el SQL corre dos veces, trae los 10 recordatorios de Lili y sólo quien ed
   assert.ok(closer.ok && closer.rows.length === 0, "el closer no los ve");
   assert.equal((await b.intentar("dueno@x.com", `update public.telegram_programados set hora = '25:00' where id = 'tgp_lun_reporte'`)).ok, false);
   assert.equal((await b.intentar("dueno@x.com", `insert into public.telegram_programados_envios (id, "programadoId", fecha, "chatId", "debiaSalir", estado) values ('x', 'y', '2026-12-07', 'z', now(), 'enviado')`)).ok, false, "los envíos los escribe sólo el servidor");
+  const varias = await b.intentar("dueno@x.com", `update public.telegram_programados set horas = '{18:00,10:00,10:00}' where id = 'tgp_lun_reporte'`);
+  assert.ok(varias.ok);
+  const [vh] = await b.servicio<{ hora: string; horas: string[] }>(`select hora, horas from public.telegram_programados where id = 'tgp_lun_reporte'`);
+  assert.deepEqual([vh.hora, vh.horas], ["10:00", ["10:00", "18:00"]], "ordenadas, sin repetir, y hora = la primera");
+  await b.intentar("dueno@x.com", `update public.telegram_programados set hora = '09:30' where id = 'tgp_lun_reporte'`);
+  const [vieja] = await b.servicio<{ horas: string[] }>(`select horas from public.telegram_programados where id = 'tgp_lun_reporte'`);
+  assert.deepEqual(vieja.horas, ["09:30"], "la app de antes cambia sólo la hora y se respeta");
+  assert.equal((await b.intentar("dueno@x.com", `update public.telegram_programados set horas = '{10:00,99:00}' where id = 'tgp_lun_reporte'`)).ok, false);
   await db.exec(sqlDe("telegram-programados.sql"));
   const otra = await b.servicio<{ texto: string }>(`select texto from public.telegram_programados where id = 'tgp_lun_reporte'`);
   assert.equal(otra[0].texto, "Otro", "volver a correr el SQL no pisa lo que editó Lili");

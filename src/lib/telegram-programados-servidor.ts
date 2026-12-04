@@ -50,7 +50,7 @@ async function quienesSeEnteran(db: SupabaseClient): Promise<string[]> {
 /** Un aviso por envío y persona (el mismo id si ya se avisó a los tres intentos: no llegan dos por el mismo mensaje). */
 async function avisar(db: SupabaseClient, para: string[], p: Pendiente, grupo: string, error: string | null): Promise<void> {
   if (!para.length) return;
-  const { titulo, cuerpo } = textoDelAviso(p.programado, grupo, p.fecha, error);
+  const { titulo, cuerpo } = textoDelAviso(p.programado, p.hora, grupo, p.fecha, error);
   const base = createHash("sha1").update(p.id).digest("hex").slice(0, 12);
   const filas = para.map((email) => ({
     id: `av_tgp_${base}_${createHash("sha1").update(email).digest("hex").slice(0, 10)}`,

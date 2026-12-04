@@ -25,3 +25,12 @@
 .tgp-historial__cuando { min-width: 170px; color: var(--ink-subtle); }
 .tgp-historial__que { flex: 1; min-width: 200px; color: var(--ink); }
 .tgp-historial__error { flex-basis: 100%; font-size: 13px; color: var(--danger, #d33); }
+
+/* Varias horas por mensaje y el interruptor On/Off (04/12). */
+.tgp-horas { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.tgp-otra-hora { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.tgp-onoff { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; user-select: none; }
+.tgp-onoff__texto { min-width: 26px; font-size: 13px; font-weight: 700; letter-spacing: .02em; color: var(--ink-muted, var(--ink)); }
+.tgp-onoff--on .tgp-onoff__texto { color: var(--success, #1a7f4b); }
+.tgp-onoff--grande .tgp-onoff__texto { font-size: 16px; }
+.tgp-onoff-fila { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border: 1px solid var(--border, var(--surface-300)); border-radius: var(--radius-lg); }
