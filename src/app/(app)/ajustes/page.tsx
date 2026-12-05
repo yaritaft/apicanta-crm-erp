@@ -31,6 +31,7 @@ import { marcarRecargaPropia } from "@/components/shell/AvisoVersion";
 import { hayNube } from "@/lib/supabase";
 import { useParamsURL } from "@/lib/useParamsURL";
 import { Fila } from "@/components/ajustes/Fila";
+import { ArchivoExterno } from "@/components/ajustes/ArchivoExterno";
 import "@/components/ajustes/ajustes.css";
 
 /* ==================================================================
@@ -106,7 +107,7 @@ const MENU: { grupo?: string; items: ItemMenu[] }[] = [
     grupo: "Avanzado",
     items: [
       { valor: "campos", texto: "Campos propios", icono: <ListPlus size={16} />, sub: "Datos de más en las fichas." },
-      { valor: "datos", texto: "Datos", icono: <Database size={16} />, sub: "Qué hay cargado y el respaldo.", soloDuenos: true },
+      { valor: "datos", texto: "Datos", icono: <Database size={16} />, sub: "Qué hay cargado, el respaldo y el archivo del Airtable.", soloDuenos: true },
     ],
   },
 ];
@@ -637,6 +638,8 @@ function Datos() {
           </Fila>
         </div>
       </Card>
+
+      {hayNube && <ArchivoExterno />}
 
       <Plegable titulo={<span className="aj-riesgo"><ShieldAlert size={15} aria-hidden /> Zona de riesgo</span>} resumen={hayNube ? "Restaurar un respaldo" : "Restaurar, ejemplo y vaciar"}>
         <div className="aj-filas">

@@ -527,3 +527,58 @@ test("el CSV del Airtable: las casillas de contacto entran como fecha, el ingres
   assert.equal(ana3.contactoInicial, "2026-09-02");
   assert.equal(ana3.ultimoContacto, "2026-10-05", "lo que el archivo dice con fecha, «pisar» lo deja como en el archivo");
 });
+
+/* ---------- Al cerrar el Airtable (05/12/2026) ---------- */
+
+test("completar no vuelve a dar un acceso que la app sacó, ni toca el inicio del egreso si el egreso no cambia", () => {
+  const cols = AIRTABLE_CLIENTES.join(",");
+  const fila = AIRTABLE_CLIENTES.map((c) => ({ Alumno: "Ana López", "Email Cliente": "ana@mail.com", "Fecha de Ingreso": "8/31/2026", "Fecha de Finalización": "2/28/2027", "Acceso a Wpp": "checked", "Invitación Zoom": "checked", "Habilitar Wisboo": "checked", Stack: "React" } as Record<string, string>)[c] ?? "").join(",");
+  const e = estado({
+    seguimientos: [{ alumnoId: "a1", accesoWhatsapp: false, accesoZoom: false, accesoWibo: false, fechaEgreso: "2027-03-15", egresoDelInicio: null, stack: "" }] as never,
+  });
+  const p = planificarImportacionCs(e, [tabla("Clientes-Todos los Alumnos", `${cols}\n${fila}`)], OP);
+  const s = p.seguimientos.find((x) => x.alumnoId === "a1");
+  assert.ok(s, "la ficha se completa (el stack estaba vacío)");
+  assert.equal(s.stack, "React");
+  assert.equal(s.accesoWhatsapp, false, "Lili le sacó el WhatsApp: un «no» es un dato");
+  assert.equal(s.accesoZoom, false);
+  assert.equal(s.accesoWibo, false);
+  assert.equal(s.fechaEgreso, "2027-03-15", "el egreso de la app manda");
+  assert.ok(!s.egresoDelInicio, "y su inicio no se llena con el del Airtable");
+});
+
+test("un resell sin mail del Airtable se reconoce por el teléfono (aunque se haya movido un día) o por el nombre ese mismo día", () => {
+  const cal = (id: string, fechaHora: string, nombre: string, telefono: string) => ({ id, sesionId: id, fechaHora, nombre, email: `${id}@mail.com`, telefono, closer: "Mariano", estado: "", cashCollect: null, casoDeExito: false, notas: "", cancelada: false, origen: "calendly", creadoEn: "2026-10-01T10:00:00.000Z", actualizadoEn: "2026-10-01T10:00:00.000Z", actualizadoPor: "" });
+  const e = estado({
+    resells: [
+      cal("rs_marcos", "2026-10-15T18:00:00.000Z", "Marcos Aguilo", "+54 9 11 4444 5555"),
+      cal("rs_juan", "2026-10-20T15:00:00.000Z", "Juan David Gaviria Correa", "+57 300 111 2222"),
+      cal("rs_otro", "2026-10-21T15:00:00.000Z", "Juan Pérez", ""),
+      cal("rs_otro2", "2026-10-21T17:00:00.000Z", "Juan Gómez", ""),
+    ] as never,
+  });
+  const csv = [
+    COLS_RESELLS,
+    "14/10/2026 15:00,Marcos,,11 4444 5555,,upgrade a hackear ia,,,",
+    "20/10/2026 12:00,Juan Gaviria,,,,upgrade a hackear ia,,,",
+    "21/10/2026 12:00,Juan,,,,upgrade a hackear ia,,,",
+  ].join("\n");
+  const p = planificarImportacionCs(e, [tabla("Agenda de resells", csv)], OP);
+  const ids = p.resells.map((r) => r.id);
+  assert.ok(ids.includes("rs_marcos"), "mismo teléfono, un día antes: es la misma");
+  assert.ok(ids.includes("rs_juan"), "«Juan Gaviria» es «Juan David Gaviria Correa» ese día");
+  assert.equal(p.porTabla.resells.nuevas, 1, "«Juan» solo ese día coincide con dos: no se adivina y entra como nueva");
+});
+
+test("el testimonio que Lili cargó a mano en la app se completa, no se repite; una segunda fila del mismo alumno sí es otro", () => {
+  const e = estado({
+    testimonios: [{ id: "tes_app_1", alumnoId: "a1", followUp: "", fechaGrabacion: "2026-10-01", conQuien: "", resell: "", estadoVideo: "", link: "", tecnologias: "", situacionPrevia: "", situacionActual: "", notas: "", creadoEn: "2026-10-01T10:00:00.000Z" }] as never,
+  });
+  const fila = (link: string) => AIRTABLE_TESTIMONIOS.map((c) => ({ Alumno: "Ana López", "🎥 Video de testimonio": link } as Record<string, string>)[c] ?? "").join(",");
+  const p = planificarImportacionCs(e, [tabla("Testimonios-TESTIMONIOS", [AIRTABLE_TESTIMONIOS.join(","), fila("https://v.example/1"), fila("https://v.example/2")].join("\n"))], OP);
+  const delApp = p.testimonios.find((x) => x.id === "tes_app_1");
+  assert.equal(delApp?.link, "https://v.example/1", "la primera fila completa el que ya estaba");
+  assert.equal(delApp?.fechaGrabacion, "2026-10-01", "sin pisar lo que la app ya tenía");
+  assert.equal(p.porTabla.testimonios.nuevas, 1, "la segunda fila es un testimonio más");
+  assert.equal(p.testimonios.length, 2);
+});

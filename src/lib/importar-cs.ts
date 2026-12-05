@@ -601,15 +601,22 @@ export function planificarImportacionCs(e: EstadoApp, tablas: readonly TablaImpo
 
       /* La ficha: en «completar», sólo los campos que todavía están vacíos. */
       const base = segDe(alumno.id);
+      /* Un alumno sin ficha todavía: la ficha entera sale del archivo. */
+      const sinFicha = !segs.has(alumno.id);
+      /* Un «no» de la app es un dato, no un vacío: Lili saca el WhatsApp, el Zoom o el Wisboo a quien se da de baja, y en
+         «completar» el Airtable viejo (que decía «sí») se los volvía a poner (05/12, al cerrar el Airtable: 28 fichas). */
       const vacioEn = (k: keyof SeguimientoAlumno) => {
         const x = base[k];
-        return x === null || x === "" || x === undefined || (Array.isArray(x) && x.length === 0) || (typeof x === "boolean" && !x);
+        return x === null || x === "" || x === undefined || (Array.isArray(x) && x.length === 0);
       };
       const aplicar: Partial<SeguimientoAlumno> = {};
       for (const [k, x] of Object.entries(campos) as [keyof SeguimientoAlumno, unknown][]) {
         if (x === null || x === undefined) continue;
-        if (eraNuevo || vacioEn(k) || (op.modo === "pisar" && !deducidos.has(k))) (aplicar as Record<string, unknown>)[k] = x;
+        if (eraNuevo || sinFicha || vacioEn(k) || (op.modo === "pisar" && !deducidos.has(k))) (aplicar as Record<string, unknown>)[k] = x;
       }
+      /* El inicio al que corresponde el egreso va con el egreso: si la fecha de egreso de la app no se toca, tampoco su
+         inicio (05/12: se llenaba en 292 fichas que ya tenían su egreso, con el inicio del Airtable). */
+      if (!("fechaEgreso" in aplicar)) delete aplicar.egresoDelInicio;
       /* El N.º: si ya lo tiene otro alumno, no se repite. */
       if (aplicar.numero != null && numeros.has(aplicar.numero) && numeros.get(aplicar.numero) !== alumno.id) {
         plan.avisos.push(`Clientes, fila ${n}: el N.º ${aplicar.numero} ya lo tiene otro alumno; «${nombre}» queda con el siguiente libre.`);
@@ -648,6 +655,7 @@ export function planificarImportacionCs(e: EstadoApp, tablas: readonly TablaImpo
 
   /* ---------- Testimonios ---------- */
   const vistosDeAlumno = new Map<ID, number>();
+  const tomados = new Set<ID>();
   for (const t of tablas.filter((x) => x.tipo === "testimonios")) {
     const orden = ordenDe(t);
     t.filas.forEach((fila, i) => {
@@ -669,10 +677,18 @@ export function planificarImportacionCs(e: EstadoApp, tablas: readonly TablaImpo
         estadoVideo: valorDeLista(v("estadoVideo"), listas.estadosVideo), link: v("link"), tecnologias: tec,
         situacionPrevia: v("situacionPrevia"), situacionActual: v("situacionActual"), notas: v("notas"), creadoEn: op.ahora,
       };
-      const ya = (e.testimonios ?? []).find((x) => x.id === id);
+      /* El que ya tiene el alumno aunque se haya cargado en la app (otro id): el primero suyo que ninguna otra fila tomó,
+         por orden de alta (los del importador los toma su propia fila, por el id). Antes se
+         buscaba sólo por el id del importador y a quien Lili le había cargado el testimonio a mano se le hacía otro
+         (05/12: 5 repetidos). */
+      const ya = (e.testimonios ?? []).find((x) => x.id === id)
+        ?? (e.testimonios ?? [])
+          .filter((x) => x.alumnoId === alumno.id && !tomados.has(x.id) && !x.id.startsWith(`tes_cs_${alumno.id}_`))
+          .sort((a, b) => String(a.creadoEn).localeCompare(String(b.creadoEn)))[0];
+      if (ya) tomados.add(ya.id);
       const resultado = ya && op.modo === "completar"
-        ? { ...nuevo, ...Object.fromEntries(Object.entries(ya).filter(([kk, vv]) => vv !== "" && vv !== null && vv !== undefined && kk !== "creadoEn" && kk !== "estado" && kk !== "fecha")), creadoEn: ya.creadoEn } as Testimonio
-        : { ...nuevo, creadoEn: ya?.creadoEn ?? nuevo.creadoEn };
+        ? { ...nuevo, id: ya.id, ...Object.fromEntries(Object.entries(ya).filter(([kk, vv]) => vv !== "" && vv !== null && vv !== undefined && kk !== "creadoEn" && kk !== "estado" && kk !== "fecha")), creadoEn: ya.creadoEn } as Testimonio
+        : { ...nuevo, id: ya?.id ?? id, creadoEn: ya?.creadoEn ?? nuevo.creadoEn };
       if (ya && mismoObjeto(resultado, testimonioNormal(ya))) {
         plan.porTabla.testimonios.iguales++;
       } else {
@@ -706,8 +722,24 @@ export function planificarImportacionCs(e: EstadoApp, tablas: readonly TablaImpo
       const dia = diaDeNegocio(fechaHora);
       /* La que ya trajo Calendly (el mismo mail ese mismo día) se completa; si no, es una nueva, siempre con el mismo id. */
       const idImportado = `rs_imp_${hashCorto(`${claveEmail(mail) || sinAcentos(v("nombre"))}|${fechaHora}`)}`;
+      /* Sin mail (el Airtable de resells casi nunca lo traía), la de ese mismo día con el mismo teléfono o con el nombre:
+         «Juan Gaviria» es «Juan David Gaviria Correa» de Calendly. Antes se creaba otra y quedaba repetida (05/12: 7). */
+      const telK = claveTelefono(v("telefono"));
+      const mias = palabras(v("nombre"));
+      const mismoNombre = (n: string) => {
+        const suyas = palabras(n);
+        const comunes = [...mias].filter((x) => suyas.has(x)).length;
+        return comunes >= 2 || (comunes >= 1 && (mias.size === 1 || suyas.size === 1));
+      };
+      const delDia = resellsActuales.filter((r) => diaDeNegocio(r.fechaHora) === dia);
+      /* Con el mismo mail o teléfono vale hasta dos días antes o después: la que se reprogramó (Marcos Aguilo, del 14/10
+         en el Airtable al 15/10 en Calendly). Por el nombre, sólo el mismo día. */
+      const cerca = resellsActuales.filter((r) => Math.abs(Date.parse(`${diaDeNegocio(r.fechaHora)}T12:00:00Z`) - Date.parse(`${dia}T12:00:00Z`)) <= 2 * 86_400_000);
+      const masCerca = (c: Resell[]) => c.sort((a, b) => Math.abs(Date.parse(a.fechaHora) - Date.parse(fechaHora)) - Math.abs(Date.parse(b.fechaHora) - Date.parse(fechaHora)))[0];
       const existente = resellsActuales.find((r) => r.id === idImportado)
-        ?? (mail ? resellsActuales.find((r) => claveEmail(r.email) === claveEmail(mail) && diaDeNegocio(r.fechaHora) === dia) : undefined);
+        ?? (mail ? masCerca(cerca.filter((r) => claveEmail(r.email) === claveEmail(mail))) : undefined)
+        ?? (telK ? masCerca(cerca.filter((r) => claveTelefono(r.telefono ?? "") === telK)) : undefined)
+        ?? (mias.size ? (() => { const c = delDia.filter((r) => mismoNombre(r.nombre)); return c.length === 1 ? c[0] : undefined; })() : undefined);
       const id = existente?.id ?? idImportado;
       const cash = v("cash") ? leerMontoCs(v("cash")) : null;
       if (v("cash") && cash === null) plan.avisos.push(`Resells, fila ${n}: «${v("cash")}» no se entendió como monto; se ignoró.`);
