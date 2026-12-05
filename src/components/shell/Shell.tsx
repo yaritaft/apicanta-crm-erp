@@ -216,10 +216,10 @@ export function Shell({ children }: { children: React.ReactNode }) {
   /* Los gastos fijos que ya le tocaba pagar y nadie aprobó, y los retiros de
      Hotmart a los que les falta cargar la comisión (lote E). Se cuentan sólo
      cuando cambian los gastos, las plantillas o los movimientos entre cuentas. */
-  const { gastos, gastosRecurrentes, traspasos } = estado;
+  const { gastos, gastosRecurrentes, traspasos, equipo, honorarios } = estado;
   const fijosPorAprobar = useMemo(
-    () => cuantosFaltan({ gastos, gastosRecurrentes }, new Date().toISOString()),
-    [gastos, gastosRecurrentes],
+    () => cuantosFaltan({ gastos, gastosRecurrentes, equipo, honorarios }, new Date().toISOString()),
+    [gastos, gastosRecurrentes, equipo, honorarios],
   );
   /* Sólo los del mes en curso: lo de meses anteriores se resuelve en el cierre de ese mes (Aldana, 17/10). */
   const delMesEnCurso = useMemo(() => ({ desde: `${hoy.slice(0, 7)}-01`, hasta: hoy }), [hoy]);

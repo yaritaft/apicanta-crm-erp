@@ -16,7 +16,7 @@ import { puedeEditar } from "@/lib/permisos";
 import { money } from "@/lib/format";
 import { categoriaDe, categoriasDisponibles, escribirMonto, leerMonto } from "@/lib/gastos";
 import {
-  cuantosFaltan, diaDe, mesDe, nombreDelMes, plantillasDesdeGastos, propuestas, type Propuesta,
+  cuantosFaltan, diaDe, loPagaLaLiquidacion, mesDe, nombreDelMes, plantillasDesdeGastos, propuestas, type Propuesta,
 } from "@/lib/gastos-recurrentes";
 import type { EstadoApp, GastoRecurrente } from "@/lib/types";
 
@@ -161,7 +161,11 @@ export function GastosFijos({ e }: { e: EstadoApp }) {
             { clave: "monto", titulo: "Habitual", tipo: "num", orden: (t) => t.monto, celda: (t) => M(t.monto, t.moneda) },
             {
               clave: "estado", titulo: "Estado", orden: (t) => (t.activo ? 1 : 0),
-              celda: (t) => (t.activo ? <Badge variante="success">Se propone</Badge> : <Badge variante="neutral">Pausado</Badge>),
+              celda: (t) => {
+                const quien = loPagaLaLiquidacion(e, t);
+                if (quien && t.activo) return <span title={`${quien.nombre} cobra por la liquidación: como gasto fijo su sueldo contaría dos veces. Pausalo o borralo.`}><Badge variante="warning">Lo paga la liquidación</Badge></span>;
+                return t.activo ? <Badge variante="success">Se propone</Badge> : <Badge variante="neutral">Pausado</Badge>;
+              },
             },
           ]}
           acciones={puede ? (t) => (
@@ -221,10 +225,12 @@ function FormGastoFijo({ e, fijo, onCerrar, onListo }: {
   const categorias = categoriasDisponibles(e);
   const montoNum = leerMonto(monto);
   const diaNum = Math.round(Number(dia));
+  const yaLoPaga = loPagaLaLiquidacion(e, { concepto, proveedor, categoria });
   const problema = !concepto.trim() ? "Poné qué es"
     : !categoria ? "Elegí la categoría"
       : !(montoNum > 0) ? "Poné el monto habitual"
-        : !(diaNum >= 1 && diaNum <= 28) ? "El día tiene que ser del 1 al 28" : null;
+        : !(diaNum >= 1 && diaNum <= 28) ? "El día tiene que ser del 1 al 28"
+          : yaLoPaga && (fijo?.activo ?? true) ? `Esto ya lo paga la liquidación de ${yaLoPaga.nombre} (Equipo y honorarios): como gasto fijo su sueldo contaría dos veces` : null;
 
   function guardar() {
     if (problema) return;

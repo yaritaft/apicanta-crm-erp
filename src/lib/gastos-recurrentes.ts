@@ -1,5 +1,6 @@
-import type { EstadoApp, Gasto, GastoRecurrente, ID } from "./types";
+import type { EstadoApp, Gasto, GastoRecurrente, ID, MiembroEquipo } from "./types";
 import { fueraDelResultado, normalizar } from "./gastos";
+import { coincideConNombre } from "./pagos-equipo";
 
 /* ==================================================================
    Gastos que se repiten todos los meses (software, abonos).
@@ -69,6 +70,25 @@ export function montoDelMesAnterior(e: Pick<EstadoApp, "gastos">, t: GastoRecurr
   return previos[0] ? { monto: previos[0].monto, mes: mesDe(previos[0].fecha) } : { monto: t.monto };
 }
 
+/* ---------- Lo que ya paga la liquidación ---------- */
+
+/** La persona del equipo a la que ya le paga la liquidación lo que dice este gasto fijo: tiene lo que cobra cargado
+    (Equipo y honorarios), su nombre está en el gasto y el gasto cae en «Equipo…» o en la categoría de su sueldo.
+    Un gasto fijo así cuenta su sueldo dos veces (Liliana, 05/12: 1.750 por el fijo + 1.750 por la liquidación),
+    así que no se propone ni se deja crear. */
+export function loPagaLaLiquidacion(
+  e: Pick<EstadoApp, "equipo" | "honorarios">, t: Pick<GastoRecurrente, "concepto" | "proveedor" | "categoria">,
+): MiembroEquipo | undefined {
+  const texto = `${t.proveedor ?? ""} ${t.concepto}`;
+  for (const h of e.honorarios ?? []) {
+    if (h.conceptos.length === 0) continue;
+    if (!t.categoria.startsWith("Equipo") && t.categoria !== h.categoriaGasto) continue;
+    const m = (e.equipo ?? []).find((x) => x.id === h.miembroId);
+    if (m && coincideConNombre(texto, m.nombre)) return m;
+  }
+  return undefined;
+}
+
 /* ---------- Lo que hay para aprobar ---------- */
 
 export interface Propuesta {
@@ -89,11 +109,12 @@ export interface Propuesta {
 /** Lo que falta aprobar de todos los gastos fijos: este mes y los que se
     quedaron sin aprobar de los últimos meses. Del más viejo al más nuevo y,
     en el mismo mes, por día. */
-export function propuestas(e: Pick<EstadoApp, "gastos" | "gastosRecurrentes">, hoyIso: string): Propuesta[] {
+export function propuestas(e: Pick<EstadoApp, "gastos" | "gastosRecurrentes"> & Partial<Pick<EstadoApp, "equipo" | "honorarios">>, hoyIso: string): Propuesta[] {
   const hoy = mesDe(hoyIso);
   const out: Propuesta[] = [];
+  const equipo = { equipo: e.equipo ?? [], honorarios: e.honorarios ?? [] };
   for (const t of e.gastosRecurrentes ?? []) {
-    if (!t.activo) continue;
+    if (!t.activo || loPagaLaLiquidacion(equipo, t)) continue;
     let mes = t.desde > sumarMeses(hoy, -MESES_ATRAS) ? t.desde : sumarMeses(hoy, -MESES_ATRAS);
     for (; mes <= hoy; mes = sumarMeses(mes, 1)) {
       if (t.salteados.includes(mes) || cargadoEnElMes(e, t, mes)) continue;
@@ -108,7 +129,7 @@ export function propuestas(e: Pick<EstadoApp, "gastos" | "gastosRecurrentes">, h
 
 /** Cuántos gastos fijos ya le tocaba pagar y nadie aprobó ni salteó: el
     número del aviso en el menú. */
-export const cuantosFaltan = (e: Pick<EstadoApp, "gastos" | "gastosRecurrentes">, hoyIso: string): number =>
+export const cuantosFaltan = (e: Pick<EstadoApp, "gastos" | "gastosRecurrentes"> & Partial<Pick<EstadoApp, "equipo" | "honorarios">>, hoyIso: string): number =>
   propuestas(e, hoyIso).filter((p) => p.leToca).length;
 
 /* ---------- Aprobar ---------- */
@@ -145,14 +166,16 @@ export function gastoAprobado(t: GastoRecurrente, mes: string, monto: number, ah
     ya tienen plantilla no se repiten. Empiezan a proponerse desde el mes que
     sigue al último gasto cargado. */
 export function plantillasDesdeGastos(
-  e: Pick<EstadoApp, "gastos" | "gastosRecurrentes" | "ajustes">, hoyIso: string, nuevoId: () => ID,
+  e: Pick<EstadoApp, "gastos" | "gastosRecurrentes" | "ajustes"> & Partial<Pick<EstadoApp, "equipo" | "honorarios">>, hoyIso: string, nuevoId: () => ID,
 ): GastoRecurrente[] {
+  const equipo = { equipo: e.equipo ?? [], honorarios: e.honorarios ?? [] };
   const hoy = mesDe(hoyIso);
   const ya = new Set((e.gastosRecurrentes ?? []).map((t) => normalizar(t.concepto)));
   const porConcepto = new Map<string, Gasto>();
   for (const g of e.gastos) {
     if (!g.recurrente || g.extra?.traspasoId || g.extra?.liquidacionId || g.grupo === "dueno" || fueraDelResultado(g.grupo)) continue;
     if (!g.concepto.trim() || !(g.monto > 0) || mesDe(g.fecha) < sumarMeses(hoy, -MESES_VIGENCIA)) continue;
+    if (g.extra?.pagoDeEquipo || loPagaLaLiquidacion(equipo, g)) continue;
     const k = normalizar(g.concepto);
     if (ya.has(k)) continue;
     const previo = porConcepto.get(k);

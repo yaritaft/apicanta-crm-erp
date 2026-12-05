@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  cargadoEnElMes, cuantosFaltan, fechaDelGastoFijo, gastoAprobado, mesDe, montoDelMesAnterior, plantillasDesdeGastos,
+  cargadoEnElMes, cuantosFaltan, fechaDelGastoFijo, gastoAprobado, loPagaLaLiquidacion, mesDe, montoDelMesAnterior, plantillasDesdeGastos,
   propuestas, sumarMeses,
 } from "@/lib/gastos-recurrentes";
 import { construirSemilla } from "@/lib/seed";
@@ -142,4 +142,42 @@ test("armar las plantillas con los gastos «Fijo» ya cargados", () => {
   assert.equal(f.monto, 150, "el monto del último");
   assert.equal(f.diaDelMes, 16);
   assert.equal(f.desde, "2026-10", "propone desde el mes que sigue al último cargado");
+});
+
+/* Liliana, 05/12: su sueldo (1.750) estaba como gasto fijo y además lo paga la liquidación → contaba dos veces. */
+const lili = { id: "eq_lili", nombre: "Liliana Riveros", rol: "otro", comisionRate: 0 } as unknown as EstadoApp["equipo"][number];
+const esquemaLili = {
+  id: "hon_lili", miembroId: "eq_lili", categoriaGasto: "Equipo / Salarios", actualizadoEn: "2026-10-01T12:00:00.000Z",
+  conceptos: [{ id: "sueldo", nombre: "Sueldo", tipo: "fijo", monto: 1350 }],
+} as unknown as EstadoApp["honorarios"][number];
+const sueldoLili = (extra: Partial<GastoRecurrente> = {}): GastoRecurrente => fathom({
+  id: "rec_lili", concepto: "Liliana Noemí Riveros López", proveedor: "Liliana Noemí Riveros López", categoria: "Equipo / Salarios",
+  monto: 1750, diaDelMes: 26, desde: "2026-09", ...extra,
+});
+const conEquipo = (gastos: Gasto[], plantillas: GastoRecurrente[], honorarios = [esquemaLili]): EstadoApp =>
+  ({ ...estado(gastos, plantillas), equipo: [lili], honorarios });
+
+test("el sueldo de quien cobra por la liquidación no se propone como gasto fijo (no cuenta dos veces)", () => {
+  const e = conEquipo([], [sueldoLili(), fathom()]);
+  assert.equal(loPagaLaLiquidacion(e, sueldoLili())?.id, "eq_lili");
+  const ps = propuestas(e, "2026-12-27T15:00:00.000Z");
+  assert.ok(ps.every((p) => p.plantilla.id !== "rec_lili"), "no propone el sueldo de Liliana");
+  assert.ok(ps.some((p) => p.plantilla.id === "rec_fathom"), "lo demás sigue");
+});
+
+test("sin lo que cobra cargado, o en otra categoría, el gasto fijo con su nombre sigue proponiéndose", () => {
+  assert.equal(loPagaLaLiquidacion(conEquipo([], [], []), sueldoLili()), undefined);
+  assert.equal(loPagaLaLiquidacion(conEquipo([], []), sueldoLili({ categoria: "Software y herramientas" })), undefined);
+  assert.equal(loPagaLaLiquidacion(conEquipo([], []), sueldoLili({ concepto: "Liliana Gómez", proveedor: undefined })), undefined);
+  const ps = propuestas(conEquipo([], [sueldoLili()], []), "2026-12-27T15:00:00.000Z");
+  assert.ok(ps.some((p) => p.plantilla.id === "rec_lili"));
+});
+
+test("no se arma una plantilla de un pago al equipo ni del sueldo de quien cobra por la liquidación", () => {
+  const e = conEquipo([
+    gasto("g1", "Liliana Noemí Riveros López", 1750, "2026-11-26T15:00:00.000Z", { categoria: "Equipo / Salarios" }),
+    gasto("g2", "Sueldo noviembre Pato", 900, "2026-11-26T15:00:00.000Z", { categoria: "Equipo / Salarios", extra: { pagoDeEquipo: true } }),
+    gasto("g3", "Fathom", 140, "2026-11-15T15:00:00.000Z"),
+  ], []);
+  assert.deepEqual(plantillasDesdeGastos(e, "2026-12-05T15:00:00.000Z", () => "x").map((t) => t.concepto), ["Fathom"]);
 });

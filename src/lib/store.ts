@@ -17,7 +17,7 @@ import { cierrePorFuera, tienePagadoPorFuera } from "./pagado-por-fuera";
 import type { EsquemaPago, EstadoSeguimientoCobro, SeguimientoCobro, EstadoTraspaso, EtapaServicio, ExtraLiquidacion, Gasto, GastoRecurrente, ID as IdMiembro, Liquidacion, MiembroEquipo, ResultadoLiquidacion, TipoCuenta, Traspaso } from "./types";
 import { alDesmarcar, gastoDelPago, type PagoARegistrar } from "./pagos-liquidacion";
 import { cobroDeLaLlegada, conciliarPuntas, esMotivoDeMovimiento, motivoDelMovimiento, paseDelCobro, paseDelDeposito, paseDesdeCobro, porQueNoEsMovimiento, rutaDe, type Punta } from "./traspasos";
-import { gastoAprobado, plantillasDesdeGastos } from "./gastos-recurrentes";
+import { gastoAprobado, loPagaLaLiquidacion, plantillasDesdeGastos } from "./gastos-recurrentes";
 import { cobrosAnulados, NOTA_ANULADO } from "./mercury";
 import { MOTIVO_ANULADO } from "./motivos";
 import { categoriaDe } from "./gastos";
@@ -3104,7 +3104,8 @@ export const acciones = {
     const yaHay = new Set(e.gastos.map((g) => g.id));
     for (const it of items) {
       const t = plantillas.get(it.id);
-      if (!t || !(it.monto > 0)) continue;
+      /* El sueldo de alguien que cobra por la liquidación no se carga también como fijo: contaría dos veces. */
+      if (!t || !(it.monto > 0) || loPagaLaLiquidacion(e, t)) continue;
       const g = gastoAprobado(t, it.mes, it.monto, ahoraIso, e.ajustes.responsable || undefined);
       if (yaHay.has(g.id)) continue;
       yaHay.add(g.id);
