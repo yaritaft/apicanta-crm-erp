@@ -175,7 +175,9 @@ export function plantillasDesdeGastos(
   for (const g of e.gastos) {
     if (!g.recurrente || g.extra?.traspasoId || g.extra?.liquidacionId || g.grupo === "dueno" || fueraDelResultado(g.grupo)) continue;
     if (!g.concepto.trim() || !(g.monto > 0) || mesDe(g.fecha) < sumarMeses(hoy, -MESES_VIGENCIA)) continue;
-    if (g.extra?.pagoDeEquipo || loPagaLaLiquidacion(equipo, g)) continue;
+    /* Los sueldos van por la liquidación: de un pago al equipo o de un gasto «Equipo…» (la planilla vieja los resumía
+       como «Equipo / Salarios (No comercial)») no se arma un fijo, que los contaría dos veces. */
+    if (g.extra?.pagoDeEquipo || g.categoria.startsWith("Equipo") || loPagaLaLiquidacion(equipo, g)) continue;
     const k = normalizar(g.concepto);
     if (ya.has(k)) continue;
     const previo = porConcepto.get(k);

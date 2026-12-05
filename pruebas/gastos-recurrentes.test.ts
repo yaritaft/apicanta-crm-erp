@@ -178,6 +178,7 @@ test("no se arma una plantilla de un pago al equipo ni del sueldo de quien cobra
     gasto("g1", "Liliana Noemí Riveros López", 1750, "2026-11-26T15:00:00.000Z", { categoria: "Equipo / Salarios" }),
     gasto("g2", "Sueldo noviembre Pato", 900, "2026-11-26T15:00:00.000Z", { categoria: "Equipo / Salarios", extra: { pagoDeEquipo: true } }),
     gasto("g3", "Fathom", 140, "2026-11-15T15:00:00.000Z"),
+    gasto("g4", "Equipo / Salarios (No comercial)", 8645, "2026-11-01T15:00:00.000Z", { categoria: "Equipo / Salarios" }),
   ], []);
   assert.deepEqual(plantillasDesdeGastos(e, "2026-12-05T15:00:00.000Z", () => "x").map((t) => t.concepto), ["Fathom"]);
 });
