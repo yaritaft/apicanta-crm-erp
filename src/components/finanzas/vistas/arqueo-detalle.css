@@ -17,3 +17,12 @@
 
 /* Lo que ya viene sumado a «Tendría que haber» de una cuenta: cobros que entraron sin venta cargada y el cambio de las monedas. */
 .arqueo-ajuste { display: block; font-size: 11px; line-height: 13px; font-weight: 400; cursor: help; text-wrap: balance; }
+
+/* Lo que los bancos muestran y la app no tiene (05/12): mismo cuadro que «¿Hay plata en camino?», ámbar porque explica lo que no da. */
+.arqueo-bancos {
+  margin: 0 0 var(--space-4); padding: var(--space-4);
+  border: 1px solid var(--warning); border-radius: var(--radius-md); background: var(--surface-100);
+}
+.arqueo-bancos:not(:has(.arqueo-bancos__lista)) { border-color: var(--border); }
+.arqueo-bancos__lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.arqueo-bancos__lista li { padding: var(--space-2) 0; border-top: 1px solid var(--border); }

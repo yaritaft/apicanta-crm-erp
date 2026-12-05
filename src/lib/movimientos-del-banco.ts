@@ -1,9 +1,11 @@
 import { AVISO_EN_DISPUTA, AVISO_GANADA, CATEGORIA_DISPUTA_GANADA, disputaDe } from "./disputas";
 import type { EstadoApp, Gasto, GrupoGasto, ID, Movimiento, Traspaso } from "./types";
 import { clasificarMercury } from "./mercury";
-import { cuentaDeContraparte, cuentaDeGasto, DESTINO_DE_RETIROS, destinoSupuesto, LLEGADA_A_MANO, SALIDA_A_MANO } from "./traspasos";
+import { cuentaDeContraparte, cuentaDeGasto, DESTINO_DE_RETIROS, destinoSupuesto, esperaLlegada, LLEGADA_A_MANO, SALIDA_A_MANO } from "./traspasos";
 import { diaDeNegocio } from "./dia-negocio";
 import { fechaDePago } from "./gastos";
+import { esPagoDeEquipo } from "./finanzas";
+import { coincideConNombre } from "./pagos-equipo";
 
 /* ==================================================================
    Qué pasó de verdad en una cuenta (Mercury, Stripe) y cuánto de eso ya está en la app.
@@ -174,6 +176,9 @@ export interface MovimientoCruzado extends MovimientoDelBanco {
   pasar?: { que: "gasto" | "devolucion"; id: ID };
   /* Sólo en «otro-monto»: el cobro y lo que se cargó de más. */
   deMas?: { pagoId: ID; monto: number };
+  /* La llegada de un pase que en la app figuraba «en camino»: el banco ya la muestra, así que llegó (Aldana, 05/12: Bank of America tenía los 5.257 de
+     Whop y los 1.146 de Stripe, y la app los seguía esperando: la cuenta marcaba 6.404 de más y el arqueo, de menos). Ver `llegadasQueVioElBanco`. */
+  llego?: { traspasoId: ID; ref: string; fecha: string };
 }
 
 const DIA = 86400000;
@@ -198,7 +203,9 @@ function paseAMano(traspasos: readonly Traspaso[], m: MovimientoDelBanco, usados
   const dias = (x: Traspaso) => Math.abs(Date.parse(sale ? x.fecha : x.fechaLlega ?? x.fecha) - t);
   return traspasos.filter((x) => {
     if (usados.has(x.id) || x.estado !== "confirmado") return false;
-    if (x.origen !== "manual" && !(llegadaSupuesta && destinoSupuesto(x))) return false;
+    /* La otra punta la vio su banco y ésta todavía no (05/12: los BofA → Mercury que vio llegar Mercury figuraban «Falta cargar» en el Bank of America). */
+    const vistoDelOtroLado = sale ? Boolean(x.llegadaRef) && !x.salidaRef : Boolean(x.salidaRef) && !x.llegadaRef;
+    if (x.origen !== "manual" && !(llegadaSupuesta && destinoSupuesto(x)) && !vistoDelOtroLado) return false;
     const [cuenta, otra, monto, moneda, ref, aMano] = sale
       ? [x.origenId, x.destinoId, x.montoSale, x.monedaSale, x.salidaRef, SALIDA_A_MANO]
       : [x.destinoId, x.origenId, x.montoLlega, x.monedaLlega, x.llegadaRef, LLEGADA_A_MANO];
@@ -304,7 +311,9 @@ export function cruzarConLaApp(
         usados.add(pase.id);
         const otra = e.procesadores.find((p) => p.id === (m.monto < 0 ? pase.destinoId : pase.origenId))?.nombre;
         const dia = diaDeNegocio(m.monto < 0 ? pase.fecha : pase.fechaLlega ?? pase.fecha);
-        return { ...m, estadoApp: "cargado", donde: `Está como movimiento entre cuentas${pase.origen === "manual" ? ", cargado a mano" : " (se dio por llegado cuando salió)"}: ${m.monto < 0 ? "a" : "desde"} ${otra ?? "otra cuenta"} (${dia.slice(8, 10)}/${dia.slice(5, 7)}).`, traspasoId: pase.id };
+        const como = pase.origen === "manual" ? ", cargado a mano" : m.monto < 0 && pase.llegadaRef && !pase.salidaRef ? ` (lo vio llegar ${otra ?? "la otra cuenta"})` : " (se dio por llegado cuando salió)";
+        const llego = m.monto > 0 && esperaLlegada(pase) ? { llego: { traspasoId: pase.id, ref: m.ref, fecha: m.fecha } } : {};
+        return { ...m, estadoApp: "cargado", donde: `Está como movimiento entre cuentas${como}: ${m.monto < 0 ? "a" : "desde"} ${otra ?? "otra cuenta"} (${dia.slice(8, 10)}/${dia.slice(5, 7)}).${llego.llego ? " Figuraba en camino: ya llegó." : ""}`, traspasoId: pase.id, ...llego };
       }
     }
     /* Una devolución cargada a mano (USDT, una transferencia) no trae la referencia del banco. */
@@ -322,6 +331,13 @@ export function cruzarConLaApp(
         if ((g.monto < 0) !== (m.monto > 0)) return false;
         return Math.abs(Date.parse(g.fecha) - t) <= DIAS_DE_MARGEN * DIA;
       });
+      /* Un pago al equipo ya cargado (desde la liquidación o a mano, con su nombre) es ése: ya resta de la caja una vez. Mostrarlo como pendiente con «Cargar
+         como gasto» invitaba a cargarlo de nuevo (Aldana, 05/12: los 13 sueldos de noviembre que salieron de Mercury; «¿se descuentan dos veces?»). */
+      if (parecido && m.monto < 0 && (esPagoDeEquipo(parecido) || coincideConNombre(m.contraparte, parecido.proveedor ?? ""))) {
+        usados.add(parecido.id);
+        const dia = diaDeNegocio(fechaDePago(parecido));
+        return { ...m, estadoApp: "cargado", gastoId: parecido.id, donde: `Está como ${esPagoDeEquipo(parecido) ? "pago al equipo" : "gasto"}: «${parecido.concepto}» (${dia.slice(8, 10)}/${dia.slice(5, 7)}). Ya resta de la caja una sola vez: no se carga de nuevo.` };
+      }
       if (parecido) { usados.add(parecido.id); return { ...m, estadoApp: "parecido", donde: `Parece ser «${parecido.concepto}» (${diaDeNegocio(parecido.fecha).slice(8, 10)}/${diaDeNegocio(parecido.fecha).slice(5, 7)}).`, gastoId: parecido.id }; }
     }
     /* Está cargado, pero la app no sabe que salió de acá: en otra cuenta, o sin cuenta. No se da por hecho (puede ser otra cosa por la misma plata): se
@@ -373,6 +389,11 @@ export function resumenDeLoQueFalta(movs: readonly MovimientoCruzado[]): { n: nu
     if (m.monto < 0) sale += -m.monto; else entra += m.monto;
   }
   return { n, sale: r2(sale), entra: r2(entra) };
+}
+
+/** Los pases que figuraban en camino y el banco ya muestra llegados: lo que hay que guardar en cada uno (la referencia y el día del banco). */
+export function llegadasQueVioElBanco(movs: readonly MovimientoCruzado[]): { id: ID; cambios: Partial<Traspaso> }[] {
+  return movs.flatMap((m) => (m.llego && !m.pendiente ? [{ id: m.llego.traspasoId, cambios: { todaviaNoLlego: false, llegadaRef: m.llego.ref, fechaLlega: m.llego.fecha } }] : []));
 }
 
 /** Las compras de la tarjeta que todavía no están. El banco no las muestra por su API (sólo el pago), así que lo que se ve es hasta qué día llegan las cargas

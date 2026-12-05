@@ -21,7 +21,8 @@ import "./arqueo-detalle.css";
 import { arqueoVivo, cuentasDelArqueo, esperadoDelArqueo } from "@/lib/arqueo";
 import { cambioDeLlegada, conLlegadasDichas, estabaEnCamino, pasesParaPreguntar, pistasDeLlegada, rutaDe, saldosEsperados } from "@/lib/traspasos";
 import { controlarSaldos, cuentaConMovimientos, quePasa, saldoParaElArqueo, textoDeLoPendiente, TOLERANCIA_DE_SALDO, type ControlDeSaldos } from "@/lib/saldos-reales";
-import { traerSaldosReales } from "@/lib/saldos-cliente";
+import { traerMovimientosDelBanco, traerSaldosReales } from "@/lib/saldos-cliente";
+import { cruzarConLaApp, llegadasQueVioElBanco, type MovimientoCruzado } from "@/lib/movimientos-del-banco";
 import { useSaldosReales, type LecturaDeSaldos } from "@/lib/useSaldosReales";
 import { SaldosVista } from "@/components/finanzas/vistas/SaldosVista";
 import { nube } from "@/lib/supabase";
@@ -419,6 +420,9 @@ function NuevoArqueo({ e, onCerrar, onListo, traerAlAbrir = false }: { e: Estado
   const [automaticos, setAutomaticos] = useState<Record<string, { fuente: string; al: string; nota?: string; ajuste?: { delBanco: number; nota: string } }>>({});
   const [leyendo, setLeyendo] = useState(false);
   const [avisos, setAvisos] = useState<string[]>([]);
+  /* Lo que movieron de verdad las cuentas que se leen solas desde el arqueo anterior (05/12: salieron US$ 25.000 de USDT Trust que nadie cargó, y el arqueo
+     sólo decía «Faltan US$ 35.368»; Aldana pensó que eran los sueldos). */
+  const [delBanco, setDelBanco] = useState<{ cuentaId: string; movs: MovimientoDelBancoLeido[] }[]>([]);
   /* Contar con lo último que hay en la base: lo que se cargó o corrigió en otra pestaña, o lo cargó otra persona, entra antes de comparar
      (Aldana, 27/11: el arqueo de una pestaña vieja todavía tenía en Stripe un cobro que ya era de Whop). Lo escrito acá no se pierde. */
   useEffect(() => { refrescarSiHaceRato(30000); }, []);
@@ -512,6 +516,16 @@ function NuevoArqueo({ e, onCerrar, onListo, traerAlAbrir = false }: { e: Estado
   );
   /* Se muestran los de los últimos días, los que ya se tocaron y los que explican justo lo que no da (aunque sean más viejos). */
   const preguntasDeLlegada = todasLasPreguntas.filter((x) => pasesRecientes.has(x.t.id) || llegadas[x.t.id] !== undefined || pistasDeCamino.some((p) => p.traspasoId === x.t.id));
+  /* Lo leído de los bancos, cruzado con lo que la app tiene: lo que falta cargar (con su cuenta) y los pagos al equipo que ya están. */
+  const cruzadosDelBanco = delBanco.map((c) => ({ cuentaId: c.cuentaId, movs: cruzarConLaApp(e, c.movs) }));
+  const faltanDelBanco = cruzadosDelBanco.flatMap((c) => c.movs.filter((m) => (m.estadoApp === "falta" || m.estadoApp === "otra-cuenta") && !(m.pendiente && !m.ref.startsWith("stripe:"))));
+  const pagosAlEquipoVistos = cruzadosDelBanco.flatMap((c) => c.movs.filter((m) => m.estadoApp === "cargado" && m.gastoId && e.gastos.find((g) => g.id === m.gastoId)?.extra?.pagoDeEquipo));
+  const llegadasDelBanco = cruzadosDelBanco.flatMap((c) => llegadasQueVioElBanco(c.movs));
+  /* Lo que figuraba en camino y el banco ya muestra llegado se anota solo (como en «Ver qué pasó en la cuenta»). */
+  useEffect(() => {
+    if (llegadasDelBanco.length) acciones.guardarLlegadas(llegadasDelBanco, `Al leer los bancos para el arqueo: ${llegadasDelBanco.length === 1 ? "1 movimiento que figuraba en camino ya llegó" : `${llegadasDelBanco.length} movimientos que figuraban en camino ya llegaron`}.`);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [llegadasDelBanco.map((l) => l.id).join()]);
   const hayPesos = cuentas.some((p) => p.moneda === "ARS");
   const faltaTc = hayPesos && saldos.some((s) => s.moneda === "ARS") && !(tipoCambio > 0);
 
@@ -546,6 +560,14 @@ function NuevoArqueo({ e, onCerrar, onListo, traerAlAbrir = false }: { e: Estado
       for (const x of r.errores) nuevos.push(`${nombre(x.cuentaId)}: ${x.mensaje}`);
       nuevos.push("La Financiera, Galicia y el efectivo no se pueden leer solos: esos los contás vos.");
       setAvisos(nuevos);
+      /* Y qué movió cada una desde el arqueo anterior: lo que falta cargar explica la diferencia con nombre y apellido. */
+      if (previo) {
+        const leidos = await Promise.all(r.saldos.filter((x) => cuentaConMovimientos(x.cuentaId)).map(async (x) => {
+          try { return { cuentaId: x.cuentaId, movs: (await traerMovimientosDelBanco(x.cuentaId, previo.fecha)).movimientos.filter((m) => Date.parse(m.fecha) > Date.parse(previo.fecha) && Date.parse(m.fecha) <= Date.parse(fecha)) }; }
+          catch { return null; }
+        }));
+        setDelBanco(leidos.filter((x): x is { cuentaId: string; movs: MovimientoDelBancoLeido[] } => x !== null));
+      }
     } catch (err) {
       setAvisos([err instanceof Error ? err.message : "No se pudieron leer los saldos."]);
     } finally {
@@ -768,6 +790,7 @@ function NuevoArqueo({ e, onCerrar, onListo, traerAlAbrir = false }: { e: Estado
         )}
       </div>
       <PlataEnCamino e={e} preguntas={preguntasDeLlegada} pistas={pistasDeCamino} onCambiar={decirLlegada} />
+      <LoQueVieronLosBancos e={e} faltan={faltanDelBanco} pagosAlEquipo={pagosAlEquipoVistos} M={M} />
       {previo && (
         <p className="t-sm t-subtle arqueo-nota">
           «Tendría que haber» es lo del último arqueo más lo que cobró la cuenta (neto de la comisión de la pasarela: una planilla que cuenta el bruto da más), más o menos los movimientos entre cuentas
@@ -875,5 +898,44 @@ function NuevoRetiro({ e, onCerrar, onListo }: { e: EstadoApp; onCerrar: () => v
         <Field label="Concepto"><Input value={concepto} onChange={(ev) => setConcepto(ev.target.value)} /></Field>
       </div>
     </ModalForm>
+  );
+}
+
+type MovimientoDelBancoLeido = Awaited<ReturnType<typeof traerMovimientosDelBanco>>["movimientos"][number];
+
+/** En el arqueo: lo que los bancos muestran y la app todavía no tiene (explica la diferencia sin adivinar), y los pagos al equipo que ya están cargados. */
+function LoQueVieronLosBancos({ e, faltan, pagosAlEquipo, M }: { e: EstadoApp; faltan: MovimientoCruzado[]; pagosAlEquipo: MovimientoCruzado[]; M: (n: number, d?: number) => string }) {
+  if (!faltan.length && !pagosAlEquipo.length) return null;
+  const nombre = (id: string) => e.procesadores.find((p) => p.id === id)?.nombre ?? id;
+  const neto = Math.round(faltan.reduce((a, m) => a + m.monto, 0) * 100) / 100;
+  const equipo = Math.round(pagosAlEquipo.reduce((a, m) => a - m.monto, 0) * 100) / 100;
+  const cuentasEquipo = [...new Set(pagosAlEquipo.map((m) => nombre(m.cuentaId)))];
+  return (
+    <div className="arqueo-bancos stack-2" role="region" aria-label="Lo que muestran los bancos">
+      {faltan.length > 0 && (
+        <>
+          <p className="t-sm" style={{ margin: 0 }}>
+            <strong>Los bancos muestran {faltan.length === 1 ? "1 movimiento" : `${faltan.length} movimientos`} que la app no tiene</strong>
+            {" "}({neto < 0 ? `salieron ${M(-neto, 2)}` : `entraron ${M(neto, 2)}`}): {neto < 0 ? "por eso faltan" : "por eso sobran"} en el arqueo. Cargalos y la diferencia se mueve sola.
+          </p>
+          <ul className="arqueo-bancos__lista">
+            {faltan.slice(0, 8).map((m) => (
+              <li key={m.ref} className="t-sm">
+                <span className="t-strong">{nombre(m.cuentaId)}</span> · {fechaLarga(m.fecha)} · {m.contraparte}
+                <span className="t-num" style={{ marginLeft: 6, color: m.monto < 0 ? "var(--warning)" : "var(--success)" }}>{m.monto < 0 ? "−" : "+"}{M(Math.abs(m.monto), 2)}</span>
+                {m.estadoApp === "otra-cuenta" && m.donde ? <span className="t-subtle"> · {m.donde}</span> : null}
+              </li>
+            ))}
+            {faltan.length > 8 && <li className="t-sm t-subtle">y {faltan.length - 8} más</li>}
+          </ul>
+          <p className="t-sm t-subtle" style={{ margin: 0 }}>Se cargan en Caja → Control de saldos → «Ver qué pasó en la cuenta»: un gasto, un retiro o un movimiento entre cuentas, según qué fue.</p>
+        </>
+      )}
+      {pagosAlEquipo.length > 0 && (
+        <p className="t-sm t-subtle" style={{ margin: 0 }}>
+          <Check size={13} style={{ verticalAlign: -2, color: "var(--success)" }} /> {pagosAlEquipo.length === 1 ? "El pago al equipo" : `Los ${pagosAlEquipo.length} pagos al equipo`} que salieron de {cuentasEquipo.join(" y ")} ({M(equipo, 2)}) ya están cargados y restan una sola vez: no hay que cargarlos de nuevo.
+        </p>
+      )}
+    </div>
   );
 }

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  borradorDesdeElBanco, comprasDeTarjetaQueFaltan, cruzarConLaApp, movimientoDeMercury, movimientoDeStripe, resumenDeLoQueFalta, type MovimientoDelBanco,
+  borradorDesdeElBanco, comprasDeTarjetaQueFaltan, cruzarConLaApp, llegadasQueVioElBanco, movimientoDeMercury, movimientoDeStripe, resumenDeLoQueFalta, type MovimientoDelBanco,
 } from "@/lib/movimientos-del-banco";
 import { borradorInicial, datosDelGasto } from "@/lib/carga-gasto";
 import { saldosEsperados } from "@/lib/traspasos";
@@ -419,4 +419,55 @@ test("un contracargo de Stripe se propone como devolución con el motivo; el que
   assert.equal(reembolsoDeContracargoStripe(d({ status: "under_review" }))!.disputa?.estado, "en-disputa");
   assert.equal(reembolsoDeContracargoStripe(d({ status: "warning_needs_response" })), null, "un aviso temprano no retiró nada");
   assert.equal(reembolsoDeContracargoStripe(d({ amount: 0 })), null);
+});
+
+/* Aldana, 05/12: arqueo con «Faltan US$ 35.368» y la duda de si los sueldos de Mercury se restaban dos veces. */
+test("un sueldo pagado desde Mercury y ya cargado como pago al equipo figura cargado, no pendiente con «Cargar como gasto»", () => {
+  const e = estadoBase();
+  e.gastos = [
+    gasto({ id: "g_nahuel", concepto: "Pago de noviembre 2026 a Nahuel Abadía", proveedor: "Nahuel Abadía", monto: 7565.67, fecha: "2026-12-02T15:00:00.000Z", extra: { cuenta: "ACH-WIRE Mercury", pagoDeEquipo: true } }),
+    gasto({ id: "g_nacho", concepto: "Pago de noviembre 2026 a Nacho", proveedor: "Nacho", monto: 129, fecha: "2026-12-02T15:00:00.000Z", extra: { cuenta: "ACH-WIRE Mercury", pagoDeEquipo: true } }),
+    /* Sin la marca, pero con el nombre de quien recibió: también es ése. */
+    gasto({ id: "g_dante", concepto: "Sueldo Dante", proveedor: "Dante Barbieri", monto: 3931.64, fecha: "2026-12-03T15:00:00.000Z" }),
+    gasto({ id: "g_cafe", concepto: "Café", monto: 7.5, fecha: "2026-12-03T15:00:00.000Z" }),
+  ];
+  const r = cruzarConLaApp(e, [
+    banco({ ref: "mercury:n", refApp: ["n"], tipo: "salida", monto: -7565.67, contraparte: "Nahuel Tomas Abadia", fecha: "2026-12-02T12:00:00.000Z" }),
+    banco({ ref: "mercury:i", refApp: ["i"], tipo: "salida", monto: -129, contraparte: "Ignacio Yungblut", fecha: "2026-12-01T12:00:00.000Z" }),
+    banco({ ref: "mercury:d", refApp: ["d"], tipo: "salida", monto: -3931.64, contraparte: "Dante Barbieri", fecha: "2026-12-03T12:00:00.000Z" }),
+    banco({ ref: "mercury:c", refApp: ["c"], monto: -7.5, contraparte: "Starbucks", fecha: "2026-12-03T12:00:00.000Z" }),
+  ]);
+  assert.deepEqual(r.map((x) => [x.estadoApp, x.gastoId]), [["cargado", "g_nahuel"], ["cargado", "g_nacho"], ["cargado", "g_dante"], ["parecido", "g_cafe"]]);
+  assert.match(r[0].donde ?? "", /pago al equipo.*una sola vez/);
+  assert.deepEqual(resumenDeLoQueFalta(r), { n: 0, sale: 0, entra: 0 });
+});
+
+test("una salida del Bank of America a Mercury que Mercury ya vio llegar es ese pase, no «Falta cargar»", () => {
+  const e = estadoBase();
+  e.traspasos = [
+    paseManual({ id: "tra_mercury_a", origen: "mercury" as Traspaso["origen"], origenId: "proc_bofa", destinoId: "proc_mercury", montoSale: 15000, montoLlega: 15000, fecha: "2026-12-04T13:35:00.000Z", llegadaRef: "mercury:x1" }),
+    paseManual({ id: "tra_mercury_b", origen: "mercury" as Traspaso["origen"], origenId: "proc_bofa", destinoId: "proc_mercury", montoSale: 20000, montoLlega: 20000, fecha: "2026-12-03T13:39:00.000Z", llegadaRef: "mercury:x2" }),
+  ];
+  const r = cruzarConLaApp(e, [
+    banco({ ref: "bofa:1", refApp: ["1"], cuentaId: "proc_bofa", tipo: "pase", monto: -15000, contraparte: "ACH transfer to APICANTA LLC", fecha: "2026-12-03T15:00:00.000Z" }),
+    banco({ ref: "bofa:2", refApp: ["2"], cuentaId: "proc_bofa", tipo: "pase", monto: -20000, contraparte: "ACH transfer to APICANTA LLC", fecha: "2026-12-02T15:00:00.000Z" }),
+  ]);
+  assert.deepEqual(r.map((x) => [x.estadoApp, x.traspasoId]), [["cargado", "tra_mercury_a"], ["cargado", "tra_mercury_b"]]);
+  assert.match(r[0].donde ?? "", /lo vio llegar ACH-WIRE Mercury/);
+});
+
+test("lo que figuraba en camino y el banco ya muestra llegado queda como llegado: el esperado del Bank of America deja de marcar de más", () => {
+  const e = estadoBase();
+  e.traspasos = [paseManual({ id: "tra_whop", origenId: "proc_whop", destinoId: "proc_bofa", montoSale: 5257.48, montoLlega: 5257.48, fecha: "2026-12-04T15:00:00.000Z", todaviaNoLlego: true })];
+  const r = cruzarConLaApp(e, [banco({ ref: "bofa:w", refApp: ["w"], cuentaId: "proc_bofa", tipo: "pase", monto: 5257.48, contraparte: "Whop Inc", fecha: "2026-12-04T18:00:00.000Z" })]);
+  assert.equal(r[0].estadoApp, "cargado");
+  assert.match(r[0].donde ?? "", /Figuraba en camino: ya llegó/);
+  const llegadas = llegadasQueVioElBanco(r);
+  assert.deepEqual(llegadas, [{ id: "tra_whop", cambios: { todaviaNoLlego: false, llegadaRef: "bofa:w", fechaLlega: "2026-12-04T18:00:00.000Z" } }]);
+  const previo = { fecha: "2026-12-01T02:59:59.999Z", saldos: [{ procesadorId: "proc_bofa", monto: 1000, moneda: "USD" as const, montoBase: 1000 }] };
+  const antes = saldosEsperados(e, previo, "2026-12-05T02:59:59.999Z").get("proc_bofa")!.esperado;
+  const ya = { ...e, traspasos: e.traspasos.map((t) => ({ ...t, ...llegadas[0].cambios })) };
+  assert.equal(saldosEsperados(ya, previo, "2026-12-05T02:59:59.999Z").get("proc_bofa")!.esperado, (antes ?? 0) + 5257.48);
+  /* Ya anotado, no se vuelve a pedir. */
+  assert.deepEqual(llegadasQueVioElBanco(cruzarConLaApp(ya, [banco({ ref: "bofa:w", refApp: ["w"], cuentaId: "proc_bofa", tipo: "pase", monto: 5257.48, contraparte: "Whop Inc", fecha: "2026-12-04T18:00:00.000Z" })])), []);
 });

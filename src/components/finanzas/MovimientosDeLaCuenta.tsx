@@ -13,7 +13,7 @@ import type { Gasto } from "@/lib/types";
 import { fechaLarga, money } from "@/lib/format";
 import { traerMovimientosDelBanco } from "@/lib/saldos-cliente";
 import {
-  borradorDesdeElBanco, comprasDeTarjetaQueFaltan, cruzarConLaApp, resumenDeLoQueFalta, TEXTO_DEL_TIPO, type EstadoEnLaApp, type MovimientoCruzado, type MovimientoDelBanco,
+  borradorDesdeElBanco, comprasDeTarjetaQueFaltan, cruzarConLaApp, llegadasQueVioElBanco, resumenDeLoQueFalta, TEXTO_DEL_TIPO, type EstadoEnLaApp, type MovimientoCruzado, type MovimientoDelBanco,
 } from "@/lib/movimientos-del-banco";
 
 /* ==================================================================
@@ -52,6 +52,14 @@ export function MovimientosDeLaCuenta({ cuentaId, desde, onCerrar }: { cuentaId:
 
   const cruzados: Fila[] = useMemo(() => cruzarConLaApp(e, estado.movs).map((m) => ({ ...m, id: m.ref })), [e, estado.movs]);
   const faltan = useMemo(() => resumenDeLoQueFalta(cruzados), [cruzados]);
+  /* Lo que figuraba en camino y el banco ya muestra llegado se anota solo: es lo que dice la cuenta, no una decisión (05/12). */
+  const llegadas = useMemo(() => llegadasQueVioElBanco(cruzados), [cruzados]);
+  useEffect(() => {
+    if (!llegadas.length) return;
+    acciones.guardarLlegadas(llegadas, `${nombre} mostró que llegó${llegadas.length === 1 ? "" : `n ${llegadas.length} movimientos`}`);
+    toast(`${nombre} ya muestra ${llegadas.length === 1 ? "1 movimiento que figuraba en camino: quedó como llegado" : `${llegadas.length} movimientos que figuraban en camino: quedaron como llegados`}.`);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [llegadas.map((l) => l.id).join()]);
   const tarjeta = useMemo(() => comprasDeTarjetaQueFaltan(e, cruzados), [e, cruzados]);
   const porCorregir = cruzados.filter((m) => m.estadoApp === "otra-cuenta" || m.estadoApp === "otro-monto");
   const pendientes = cruzados.filter((m) => m.estadoApp === "falta" || m.estadoApp === "otra-cuenta" || m.estadoApp === "otro-monto" || m.estadoApp === "parecido" || m.estadoApp === "en-disputa");
