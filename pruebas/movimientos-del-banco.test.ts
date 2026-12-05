@@ -471,3 +471,10 @@ test("lo que figuraba en camino y el banco ya muestra llegado queda como llegado
   /* Ya anotado, no se vuelve a pedir. */
   assert.deepEqual(llegadasQueVioElBanco(cruzarConLaApp(ya, [banco({ ref: "bofa:w", refApp: ["w"], cuentaId: "proc_bofa", tipo: "pase", monto: 5257.48, contraparte: "Whop Inc", fecha: "2026-12-04T18:00:00.000Z" })])), []);
 });
+
+test("un retiro de Stripe que alguien dio por llegado a mano es ése cuando el Bank of America lo muestra (los 2.044 del 1/12)", () => {
+  const e = estadoBase();
+  e.traspasos = [paseManual({ id: "tra_stripe", origen: "stripe" as Traspaso["origen"], origenId: "proc_stripe", destinoId: "proc_bofa", montoSale: 2044.36, montoLlega: 2044.36, fecha: "2026-12-01T01:02:42.000Z", salidaRef: "stripe:po_1", llegadaRef: "a-mano", fechaLlega: "2026-12-03T05:38:45.000Z", todaviaNoLlego: false })];
+  const r = cruzarConLaApp(e, [banco({ ref: "bofa:s", refApp: ["s"], cuentaId: "proc_bofa", tipo: "pase", monto: 2044.36, contraparte: "STRIPE DES:TRANSFER", fecha: "2026-12-01T15:00:00.000Z" })]);
+  assert.deepEqual([r[0].estadoApp, r[0].traspasoId, r[0].llego], ["cargado", "tra_stripe", undefined]);
+});

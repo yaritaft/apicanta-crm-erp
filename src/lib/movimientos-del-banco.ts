@@ -204,7 +204,9 @@ function paseAMano(traspasos: readonly Traspaso[], m: MovimientoDelBanco, usados
   return traspasos.filter((x) => {
     if (usados.has(x.id) || x.estado !== "confirmado") return false;
     /* La otra punta la vio su banco y ésta todavía no (05/12: los BofA → Mercury que vio llegar Mercury figuraban «Falta cargar» en el Bank of America). */
-    const vistoDelOtroLado = sale ? Boolean(x.llegadaRef) && !x.salidaRef : Boolean(x.salidaRef) && !x.llegadaRef;
+    /* «Llegó» o «salió» confirmado a mano tampoco es una referencia del banco: los 2.044 de Stripe del 1/12, que Aldana dio por llegados, seguían «Falta cargar». */
+    const [estaPunta, otraPunta, aManoAca, aManoAlla] = sale ? [x.salidaRef, x.llegadaRef, SALIDA_A_MANO, LLEGADA_A_MANO] : [x.llegadaRef, x.salidaRef, LLEGADA_A_MANO, SALIDA_A_MANO];
+    const vistoDelOtroLado = (!estaPunta || estaPunta === aManoAca) && Boolean(otraPunta) && otraPunta !== aManoAlla;
     if (x.origen !== "manual" && !(llegadaSupuesta && destinoSupuesto(x)) && !vistoDelOtroLado) return false;
     const [cuenta, otra, monto, moneda, ref, aMano] = sale
       ? [x.origenId, x.destinoId, x.montoSale, x.monedaSale, x.salidaRef, SALIDA_A_MANO]

@@ -932,8 +932,8 @@ function LoQueVieronLosBancos({ e, faltan, pagosAlEquipo, M }: { e: EstadoApp; f
         </>
       )}
       {pagosAlEquipo.length > 0 && (
-        <p className="t-sm t-subtle" style={{ margin: 0 }}>
-          <Check size={13} style={{ verticalAlign: -2, color: "var(--success)" }} /> {pagosAlEquipo.length === 1 ? "El pago al equipo" : `Los ${pagosAlEquipo.length} pagos al equipo`} que salieron de {cuentasEquipo.join(" y ")} ({M(equipo, 2)}) ya están cargados y restan una sola vez: no hay que cargarlos de nuevo.
+        <p className="t-sm t-subtle" style={{ margin: 0, display: "flex", gap: 6, alignItems: "flex-start" }}>
+          <Check size={14} style={{ flex: "none", marginTop: 2, color: "var(--success)" }} /><span>{pagosAlEquipo.length === 1 ? "El pago al equipo" : `Los ${pagosAlEquipo.length} pagos al equipo`} que salieron de {cuentasEquipo.join(" y ")} ({M(equipo, 2)}) ya están cargados y restan una sola vez: no hay que cargarlos de nuevo.</span>
         </p>
       )}
     </div>
