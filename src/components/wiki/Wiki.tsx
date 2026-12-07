@@ -6,6 +6,8 @@ import {
   AlertTriangle, BookOpen, ChevronRight, CloudOff, ExternalLink, FileText, FolderSync, HardDrive, Link2, Lock, Pencil,
   Plus, RefreshCw, Search, Trash2, X,
 } from "lucide-react";
+import type { DocNativo } from "@/lib/wiki-doc";
+import { DocumentoNativo } from "./DocNativo";
 import { Badge, Button, Input } from "@/components/ui/ui";
 import { Confirmar } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
@@ -17,7 +19,7 @@ import {
   type DocumentoWiki, type SeccionWiki,
 } from "@/lib/wiki";
 import {
-  actualizarDesdeDrive, agregarCarpeta, borrarDocumento, borrarPdf, buscarAdentro, conectarDrive, crearDocumento, desconectarDrive,
+  actualizarDesdeDrive, agregarCarpeta, borrarDocumento, borrarPdf, buscarAdentro, conectarDrive, contenidoDe, crearDocumento, desconectarDrive,
   estadoDrive, guardarDocumento, quitarCarpeta, subirPdf, urlDelPdf, useWiki, type EstadoDrive, type Resultado,
 } from "./wiki-nube";
 import "./wiki.css";
@@ -495,6 +497,23 @@ function Visor({ doc, seccion, editable, quien, onGuardado, onBorrar }: {
   const emb = useMemo(() => embebibleDe(doc.enlace), [doc.enlace]);
   const href = doc.archivoPath ? urlPdf ?? undefined : doc.enlace ?? undefined;
 
+  /* Un Google Doc se lee con la cara de la app (lo trae la pasada del Drive); si todavía no está, se ve el de Google. */
+  const esDoc = !doc.archivoPath && emb?.tipo === "documento";
+  const claveDoc = `${doc.id}|${doc.textoEn ?? ""}|${doc.driveModificado ?? ""}`;
+  const [nativo, setNativo] = useState<{ clave: string; doc: DocNativo | null } | null>(null);
+  const [verOriginal, setVerOriginal] = useState<string | null>(null);
+  useEffect(() => {
+    if (!esDoc) return;
+    let vivo = true;
+    contenidoDe(doc).then((x) => { if (vivo) setNativo({ clave: claveDoc, doc: x }); }).catch(() => { if (vivo) setNativo({ clave: claveDoc, doc: null }); });
+    return () => { vivo = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- la clave ya junta lo que cambia el contenido
+  }, [esDoc, claveDoc]);
+  const contenido = esDoc && nativo?.clave === claveDoc ? nativo.doc : undefined;
+  const cargandoDoc = esDoc && nativo?.clave !== claveDoc;
+  const original = verOriginal === doc.id;
+  const mostrarNativo = esDoc && !original && contenido;
+
   const publicar = async () => {
     try { onGuardado(await guardarDocumento(doc, { estado: "publicado" }, quien)); toast("Publicado: ya lo ve el equipo."); }
     catch (e) { toast(e instanceof Error ? e.message : "No se pudo publicar.", "err"); }
@@ -517,6 +536,12 @@ function Visor({ doc, seccion, editable, quien, onGuardado, onBorrar }: {
         </div>
         <div className="wiki-visor__acciones">
           {doc.quitadoDelDrive && <Badge variante="warning" icono={<CloudOff size={13} />}>Ya no está en el Drive</Badge>}
+          {esDoc && contenido && (
+            <div className="wiki-pastillas wiki-pastillas--vista" role="group" aria-label="Cómo ver el documento">
+              <button type="button" className={`wiki-pastilla${original ? "" : " is-on"}`} aria-pressed={!original} onClick={() => setVerOriginal(null)}>En la app</button>
+              <button type="button" className={`wiki-pastilla${original ? " is-on" : ""}`} aria-pressed={original} onClick={() => setVerOriginal(doc.id)}>Como en Google</button>
+            </div>
+          )}
           {href && (doc.archivoPath || emb?.embed) && (
             <a className="hk-btn hk-btn--secondary hk-btn--sm" href={href} target="_blank" rel="noopener noreferrer">
               <ExternalLink size={14} aria-hidden /> {doc.archivoPath ? "Abrir en otra pestaña" : "Abrir en Google"}
@@ -530,7 +555,11 @@ function Visor({ doc, seccion, editable, quien, onGuardado, onBorrar }: {
       {editando && editable && <PanelEditar doc={doc} quien={quien} onGuardado={(x) => { onGuardado(x); setEditando(false); }} onBorrar={onBorrar} />}
 
       <div className="wiki-visor__marco">
-        {doc.archivoPath ? (
+        {cargandoDoc ? (
+          <div className="wiki-lectura-cargando" aria-label="Abriendo el documento" role="status"><span /><span /><span /><span /><span /><span /></div>
+        ) : mostrarNativo ? (
+          <DocumentoNativo doc={contenido} />
+        ) : doc.archivoPath ? (
           urlPdf === undefined ? <p className="wiki-nota wiki-nota--centro">Abriendo el PDF…</p>
             : urlPdf === null ? (
               <div className="wiki-hoja__cuerpo">

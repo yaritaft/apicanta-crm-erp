@@ -119,6 +119,8 @@ create table if not exists public.wiki_documentos (
   texto            text,
   "textoEn"        timestamptz,
   "textoError"     text,
+  -- El Google Doc en bloques para verlo con la cara de la app (src/lib/wiki-doc.ts). null = se ve el de Google.
+  contenido        jsonb,
   "creadoEn"       timestamptz not null default now(),
   "creadoPor"      text,
   "actualizadoEn"  timestamptz not null default now(),
@@ -252,3 +254,7 @@ insert into public.wiki_secciones (id, nombre, descripcion, areas, orden) values
   ('wsec_servicio',  'Servicio',   'El programa: roadmap, onboarding, clases y seguimiento de alumnos.', null, 40),
   ('wsec_operaciones','Operaciones','Finanzas, procesos internos y herramientas.', null, 50)
 on conflict (id) do nothing;
+
+
+-- 07/12 (2.ª parte): el Doc con la cara de la app. Aditivo: para una base que ya tenía la tabla.
+alter table public.wiki_documentos add column if not exists contenido jsonb;

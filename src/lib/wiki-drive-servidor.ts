@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { enlaceDeDrive, idWiki, MIMES_DE_WIKI } from "./wiki";
+import { embebibleDe, enlaceDeDrive, idWiki, MIMES_DE_WIKI } from "./wiki";
+import { docDeGoogle, VERSION_DOC, type DocNativo } from "./wiki-doc";
 
 /* ==================================================================
    La wiki y el Drive de la empresa, del lado del servidor.
@@ -164,6 +165,36 @@ export async function textoDe(acceso: string, a: { id: string; mimeType: string 
   return { texto };
 }
 
+const DOC = "application/vnd.google-apps.document";
+const TOPE_HTML = 12_000_000;
+
+/** Un Google Doc en bloques para verlo con la cara de la app. null si no es un Doc. */
+export async function contenidoDe(acceso: string, a: { id: string; mimeType: string }): Promise<DocNativo | null> {
+  if (a.mimeType !== DOC) return null;
+  const r = await fetch(`${API}/files/${encodeURIComponent(a.id)}/export?mimeType=text%2Fhtml`, {
+    headers: { Authorization: `Bearer ${acceso}` }, cache: "no-store", signal: AbortSignal.timeout(ESPERA_MS),
+  }).catch(() => null);
+  const vacio = (error: string): DocNativo => ({ v: VERSION_DOC, bloques: [], error });
+  if (!r) return vacio("Google Drive no contestó a tiempo.");
+  if (!r.ok) return vacio(r.status === 403 ? "El documento es muy grande para traerlo." : `Google Drive respondió ${r.status}.`);
+  const html = await r.text();
+  if (html.length > TOPE_HTML) return vacio("El documento es muy grande para verlo acá.");
+  try { return docDeGoogle(html); } catch { return vacio("No se pudo leer el documento."); }
+}
+
+/** Trae texto (para buscar) y contenido (para verlo) de un archivo, y lo guarda en su fila. */
+async function traerUno(db: SupabaseClient, acceso: string, f: { id: string; driveId: string; driveMime: string }): Promise<boolean> {
+  const [t, contenido] = await Promise.all([textoDe(acceso, { id: f.driveId, mimeType: f.driveMime }), contenidoDe(acceso, { id: f.driveId, mimeType: f.driveMime })]);
+  const ahora = new Date().toISOString();
+  const fila: Record<string, unknown> = t === null ? { textoEn: ahora, textoError: null } : "error" in t ? { textoEn: ahora, textoError: t.error } : { texto: t.texto, textoEn: ahora, textoError: null };
+  fila.contenido = contenido;
+  const r = await db.from("wiki_documentos").update(fila).eq("id", f.id);
+  return !r.error && Boolean(t && !("error" in t));
+}
+
+/** Falta traer: nunca se trajo, cambió en Drive, o es un Doc sin su contenido (lo de antes del 07/12). */
+const FALTA_TRAER = `textoEn.is.null,and(driveMime.eq.${DOC},contenido.is.null)`;
+
 /* ---------- La pasada ---------- */
 
 export interface ResultadoPasada { carpetas: number; nuevos: number; renombrados: number; textos: number; quitados: number; errores: string[] }
@@ -254,23 +285,31 @@ export async function pasadaDrive(db: SupabaseClient, opciones: { soloCarpeta?: 
       if (r.error) res.errores.push(r.error.message); else res.quitados += idos.length;
     }
 
-    /* El texto de lo que cambió o todavía no lo tiene. */
+    /* El texto (y el Doc para verlo) de lo que cambió o todavía no lo tiene. */
     if (textosQueQuedan > 0) {
-      const sinTexto = await db.from("wiki_documentos").select('id, "driveId", "driveMime", "driveModificado"')
-        .eq("carpetaId", carpeta.id).is("textoEn", null).eq("quitadoDelDrive", false).like("driveMime", "application/vnd.google-apps.%")
+      const sinTexto = await db.from("wiki_documentos").select('id, "driveId", "driveMime"')
+        .eq("carpetaId", carpeta.id).or(FALTA_TRAER).eq("quitadoDelDrive", false).like("driveMime", "application/vnd.google-apps.%")
         .limit(textosQueQuedan);
-      for (const f of (sinTexto.data ?? []) as { id: string; driveId: string; driveMime: string; driveModificado: string | null }[]) {
+      for (const f of (sinTexto.data ?? []) as { id: string; driveId: string; driveMime: string }[]) {
         textosQueQuedan -= 1;
-        const t = await textoDe(acceso, { id: f.driveId, mimeType: f.driveMime });
-        const ahora = new Date().toISOString();
-        const fila = t === null ? { textoEn: ahora, textoError: null } : "error" in t ? { textoEn: ahora, textoError: t.error } : { texto: t.texto, textoEn: ahora, textoError: null };
-        const r = await db.from("wiki_documentos").update(fila).eq("id", f.id);
-        if (!r.error && t && !("error" in t)) res.textos += 1;
+        if (await traerUno(db, acceso, f)) res.textos += 1;
       }
     }
 
     const total = await db.from("wiki_documentos").select("id", { count: "exact", head: true }).eq("carpetaId", carpeta.id).eq("quitadoDelDrive", false);
     await db.from("wiki_carpetas").update({ ultimaPasada: new Date().toISOString(), ultimoError: null, documentos: total.count ?? 0 }).eq("id", carpeta.id);
+  }
+
+  /* Los Docs pegados a mano (sin carpeta): también se traen, si la cuenta conectada los puede leer. */
+  if (textosQueQuedan > 0 && !opciones.soloCarpeta) {
+    const sueltos = await db.from("wiki_documentos").select('id, enlace, "driveId", "driveMime"')
+      .is("carpetaId", null).is("textoEn", null).like("enlace", "https://docs.google.com/document/%").limit(textosQueQuedan);
+    for (const f of (sueltos.data ?? []) as { id: string; enlace: string; driveId: string | null; driveMime: string | null }[]) {
+      const driveId = f.driveId ?? embebibleDe(f.enlace)?.driveId ?? null;
+      if (!driveId) continue;
+      textosQueQuedan -= 1;
+      if (await traerUno(db, acceso, { id: f.id, driveId, driveMime: DOC })) res.textos += 1;
+    }
   }
   return res;
 }

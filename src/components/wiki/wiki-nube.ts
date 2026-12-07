@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { nube } from "@/lib/supabase";
 import { cabeceras } from "@/components/webinars/useYoutube";
+import { docValido, type DocNativo } from "@/lib/wiki-doc";
 import {
   COLUMNAS_WIKI, idWiki, MAX_PDF_BYTES, plano, type CarpetaWiki, type DocumentoWiki, type SeccionWiki,
 } from "@/lib/wiki";
@@ -156,7 +157,9 @@ export async function crearDocumento(
 
 export async function guardarDocumento(doc: DocumentoWiki, campos: CamposDocumento, quien: string): Promise<DocumentoWiki> {
   if (!nube) return { ...doc, ...campos, actualizadoEn: new Date().toISOString(), actualizadoPor: quien || null };
-  const r = await nube.from("wiki_documentos").update({ ...campos, actualizadoPor: quien || null }).eq("id", doc.id).select(COLUMNAS_WIKI).maybeSingle();
+  /* Si cambia el enlace, lo traído del Doc anterior ya no vale: la próxima pasada trae el nuevo. */
+  const extra = campos.enlace !== undefined && campos.enlace !== doc.enlace ? { textoEn: null, texto: null, contenido: null } : {};
+  const r = await nube.from("wiki_documentos").update({ ...campos, ...extra, actualizadoPor: quien || null }).eq("id", doc.id).select(COLUMNAS_WIKI).maybeSingle();
   if (r.error) throw new Error(mensajeDeLaBase(r.error.message));
   /* Cero filas = la RLS lo frenó (no es un error de PostgREST). */
   if (!r.data) throw new Error("No se guardó: tu cuenta no puede cambiar la documentación.");
@@ -170,6 +173,28 @@ export async function borrarDocumento(doc: DocumentoWiki): Promise<void> {
   if (!r.data?.length) throw new Error("No se quitó: tu cuenta no puede cambiar la documentación.");
   /* El archivo, después de la fila: si fuera al revés y la fila no se borrara, quedaría apuntando a la nada. */
   if (doc.archivoPath) await borrarPdf(doc.archivoPath);
+}
+
+/* ---------- El Doc con la cara de la app ---------- */
+
+const CLAVE_CONTENIDO = "apicanta.wiki.contenido.v1";
+const enMemoria = new Map<string, DocNativo | null>();
+
+/** El Google Doc en bloques (lo trae la pasada del Drive). null = todavía no está: se ve el de Google. */
+export async function contenidoDe(doc: DocumentoWiki): Promise<DocNativo | null> {
+  const clave = `${doc.id}|${doc.textoEn ?? ""}|${doc.driveModificado ?? ""}`;
+  if (enMemoria.has(clave)) return enMemoria.get(clave)!;
+  let x: unknown = null;
+  if (!nube) {
+    try { x = (JSON.parse(localStorage.getItem(CLAVE_CONTENIDO) ?? "{}") as Record<string, unknown>)[doc.id] ?? null; } catch { x = null; }
+  } else {
+    const r = await nube.from("wiki_documentos").select("contenido").eq("id", doc.id).maybeSingle();
+    if (r.error) throw new Error(mensajeDeLaBase(r.error.message));
+    x = (r.data as { contenido: unknown } | null)?.contenido ?? null;
+  }
+  const out = docValido(x) && (x.bloques.length > 0 || !x.error) ? x : null;
+  enMemoria.set(clave, out);
+  return out;
 }
 
 /* ---------- Los PDFs ---------- */
