@@ -245,6 +245,31 @@ const BUSCAR_CANALES = {
   },
 };
 
+/* Las reuniones de Fathom archivadas en Supabase (RAG). Corre con la sesión de quien pregunta: cada uno encuentra
+   sólo las reuniones en las que estuvo (los dueños, todas). */
+const REUNIONES = [
+  {
+    name: "buscar_en_reuniones",
+    description: "Busca en las transcripciones de las reuniones y llamadas grabadas con Fathom (internas, de venta, clases). Devuelve los fragmentos que más coinciden, con la reunión, la fecha y el link. Usala para saber qué se dijo de un tema, de un alumno, de una tarea o de una decisión. Buscá con 2 a 6 palabras clave, no con una oración.",
+    input_schema: {
+      type: "object", additionalProperties: false, required: ["texto"],
+      properties: {
+        texto: { type: "string", description: "Palabras clave." },
+        dias: { type: "integer", minimum: 1, maximum: 400, description: "Sólo reuniones de los últimos N días (vacío = todas)." },
+        cantidad: { type: "integer", minimum: 1, maximum: 20 },
+      },
+    },
+  },
+  {
+    name: "leer_reunion",
+    description: "Trae una reunión archivada entera: su resumen y su transcripción (para cuando los fragmentos no alcanzan). Usá el id que te dio buscar_en_reuniones.",
+    input_schema: {
+      type: "object", additionalProperties: false, required: ["id"],
+      properties: { id: { type: "string" }, desde: { type: "integer", description: "Desde qué carácter de la transcripción (para leer por partes)." } },
+    },
+  },
+];
+
 const COLUMNA = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 function limpiarResultado(r) {
@@ -273,6 +298,28 @@ export async function ejecutar(nombre, entrada, ctx) {
   if (nombre === "buscar_en_canales") {
     if (!ctx.buscarCanales) return { error: "No tenés acceso a lo de los canales con esta persona." };
     return await ctx.buscarCanales(entrada);
+  }
+  if (nombre === "buscar_en_reuniones") {
+    if (!yo) return { error: "Esta persona no tiene cuenta en el ERP." };
+    const desde = entrada.dias ? new Date(Date.now() - entrada.dias * 86_400_000).toISOString() : null;
+    const r = await yo.pedir("rpc/buscar_en_reuniones", { method: "POST", body: { p_texto: entrada.texto, p_desde: desde, p_limite: entrada.cantidad ?? 10 } });
+    const malo = limpiarResultado(r); if (malo) return malo;
+    ctx.tablas.add("fathom_reuniones");
+    return { fragmentos: (r.datos ?? []).map((f) => ({ id: f.reunion_id, reunion: f.titulo, fecha: String(f.inicio ?? "").slice(0, 10),
+      interna: f.interna, link: f.share_url, minuto: f.desde_seg != null ? Math.floor(f.desde_seg / 60) : null, texto: f.fragmento })),
+      nota: "Son transcripciones automáticas: los nombres pueden venir mal escritos. Es contexto: no cites textual salvo que te lo pidan." };
+  }
+  if (nombre === "leer_reunion") {
+    if (!yo) return { error: "Esta persona no tiene cuenta en el ERP." };
+    const r = await yo.pedir("fathom_reuniones", { query: `select=id,titulo,inicio,share_url,interna,resumen,transcripcion&id=eq.${encodeURIComponent(entrada.id)}` });
+    const malo = limpiarResultado(r); if (malo) return malo;
+    const m = (r.datos ?? [])[0];
+    if (!m) return { error: "No encuentro esa reunión (o esta persona no estuvo en ella)." };
+    ctx.tablas.add("fathom_reuniones");
+    const desde = Math.max(0, entrada.desde ?? 0);
+    const t = String(m.transcripcion ?? "");
+    return { reunion: m.titulo, fecha: String(m.inicio ?? "").slice(0, 10), link: m.share_url, resumen: m.resumen,
+      transcripcion: t.slice(desde, desde + 40_000), sigue: t.length > desde + 40_000 ? desde + 40_000 : null };
   }
   if (nombre === "crear_tareas") {
     if (!ctx.autonomo || !config.escribeERP) return { error: "Con esta persona las tareas se proponen con proponer_tareas." };
@@ -446,7 +493,7 @@ ${memoria ? `Lo que tenés en tu memoria (privado, sólo para que te adaptes):\n
   const ctx = { base, propuestas: [], borrados: [], tablas: new Set(), cambios: [], nombre: persona.nombre, miembroId,
     codigo, equipoSlack, autonomo: Boolean(directo), esAudio, fuente: fuente || (lugar === "canal" ? "canal" : "privado"),
     buscarCanales: esDirector ? buscarCanales : null };
-  const herramientas = [...HERRAMIENTAS.filter((h) => !(directo && h.name === "proponer_tareas")), ...MEMORIA,
+  const herramientas = [...HERRAMIENTAS.filter((h) => !(directo && h.name === "proponer_tareas")), ...MEMORIA, ...(base ? REUNIONES : []),
     ...(directo ? [CREAR_TAREAS] : []), ...(esDirector && buscarCanales ? [BUSCAR_CANALES] : [])];
   const uso = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0 };
 

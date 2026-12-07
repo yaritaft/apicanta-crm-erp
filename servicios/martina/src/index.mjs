@@ -12,6 +12,7 @@ import { contestarConVoz } from "./voz.mjs";
 import { crearCanales } from "./canales.mjs";
 import { crearReuniones } from "./reuniones.mjs";
 import { crearQcSlack } from "./qc-slack.mjs";
+import { crearArchivoFathom } from "./archivo-fathom.mjs";
 import { bloquesDeTarea, textoPlano, vistaEditar, leerVistaEditar, bloquesBorrar } from "./mensajes.mjs";
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
@@ -41,6 +42,7 @@ const rutinas = crearRutinas({ api, elEquipo, log });
 const canales = crearCanales({ api, elEquipo, yoId: yo.user_id, log });
 const reuniones = crearReuniones({ api, elEquipo, log });
 const qc = crearQcSlack({ api, log });
+const archivo = crearArchivoFathom({ log, alGuardar: () => reuniones.correr().catch(() => {}) });
 
 async function atenderMensaje(ev) {
   if (ev.bot_id || ev.user === yo.user_id) return;
@@ -78,10 +80,10 @@ async function atenderMensaje(ev) {
   if (!texto) return;
 
   /* Para probar las rutinas sin esperar a la mañana: «rutina ya» (sólo quien la está probando). */
-  const manual = texto.match(/^(rutina|rutinas|semanal|seguimiento|reuniones|qc)\s+(ya|ahora)\W*$/i);
+  const manual = texto.match(/^(rutina|rutinas|semanal|seguimiento|reuniones|qc|archivo)\s+(ya|ahora)\W*$/i);
   if (manual && config.soloPara.includes(autor?.mail ?? "")) {
     const que = manual[1].toLowerCase();
-    const r = que === "reuniones" ? await reuniones.correr() : que === "qc" ? await qc.correr()
+    const r = que === "reuniones" ? await reuniones.correr() : que === "qc" ? await qc.correr() : que === "archivo" ? await archivo.correr()
       : await rutinas.correr({ forzar: true, tipo: que === "semanal" ? "semanal" : que === "seguimiento" ? "tarde" : "manana" });
     await api("chat.postMessage", { channel: ev.channel, thread_ts: hilo, text: r ?? "no había nada para correr" });
     return;
@@ -252,5 +254,6 @@ rutinas.arrancar();
 canales.arrancar();
 reuniones.arrancar();
 qc.arrancar();
+archivo.arrancar();
 
 process.on("SIGTERM", () => process.exit(0));
