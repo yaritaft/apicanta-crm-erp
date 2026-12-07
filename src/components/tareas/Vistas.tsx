@@ -148,7 +148,10 @@ export function Gantt({ proyecto, verCompletadas, q }: { proyecto: Proyecto | nu
         <div style={{ position: "sticky", top: 0, zIndex: 3, background: "var(--bg-2)", borderBottom: "1px solid var(--border-subtle)", height: 58, display: "flex" }}>
           {dias.map((iso) => {
             const dow = new Date(iso + "T12:00:00Z").getUTCDay();
-            const primero = iso.endsWith("-01") || iso === desde;
+            /* El mes se rotula el día 1, y en el primer día visible sólo si al mes le quedan 4 días o más:
+               si no, «Nov 2026» y «Dic 2026» se pisaban (Gantt que arranca el 30/11). */
+            const quedan = new Date(Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7), 0)).getUTCDate() - Number(iso.slice(8)) + 1;
+            const primero = iso.endsWith("-01") || (iso === desde && quedan >= 4);
             return (
               <div key={iso} style={{ width: ANCHO_DIA, flex: "none", display: "flex", flexDirection: "column", justifyContent: "flex-end", alignItems: "center", paddingBottom: 6, fontSize: 12, lineHeight: "16px",
                 color: iso === d.hoy ? "var(--accent)" : dow === 0 || dow === 6 ? "var(--text-disabled)" : "var(--text-tertiary)", position: "relative" }}>
