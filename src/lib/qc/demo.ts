@@ -16,7 +16,51 @@ const CITAS = [
   "Prefiero esperar a fin de año", "¿Esto no es una estafa?", "Necesito pensarlo",
 ];
 
-export function qcDemo(n: number, semilla = 7): { lista: QcLlamada[]; informes: Map<string, InformeQc> } {
+/* Un informe largo inventado con la forma del de verdad (títulos, tablas, listas): para probar el panel sin datos reales. */
+function largoDemo(q: QcLlamada): string {
+  const filas = ETAPAS_QC.map((e) => `| ${e.titulo} | ${(q[COLUMNA_NOTA[e.id]] as number | null) ?? "N/A"}/10 | «Contame un poco más de cómo venís con eso, que me interesa entender bien el contexto antes de seguir» [0${e.id.length}:1${e.id.length}] |`).join("\n");
+  return `## PARTE 1 — Notas del prospecto
+- Situación laboral: desarrollador junior en una empresa local.
+- Ingreso actual: 700 dólares por mes.
+
+## PARTE 2 — Control de calidad
+
+# ${q.closer}
+### Informe de control de calidad
+**${q.prospecto} · ${q.fecha?.slice(0, 10)}**
+Duración: ${q.duracionMin} min · Resultado: ${q.resultadoSugerido}
+**¿Se presentó la mentoría y el precio?** Sí
+
+**Seguimiento del informe anterior**
+
+| Prioridad anterior | ¿La ejecutó? | Evidencia |
+|---|---|---|
+| Pedir la decisión y callarse | Parcial | «¿Arrancamos?» [41:10] |
+| Aislar antes de responder | No ejecutada | Sin evidencia en la transcripción |
+
+**Etapas (contra el guion de Apicanta)**
+
+| Etapa | Nota | Evidencia (cita del closer) |
+|---|---|---|
+${filas}
+
+**Lo que tenía que decir**
+- **Meta y brecha [08:30]:** la meta la puso el closer → «¿Cuánto querés estar cobrando en seis meses, en número?»
+- **Inversión y pedido [41:10]:** después del precio siguió hablando → «Con todo lo que me contaste, ¿arrancamos hoy?»
+
+---
+
+## Nota general de la llamada: ${q.notaGeneral ?? "—"}/10
+Una llamada correcta en la primera mitad que se cae en el cierre: no pidió la decisión y no dejó próximo paso con fecha.
+
+**Top 3 prioridades para la próxima llamada**
+1. **Pedir la decisión** — en el 41:10, decir la frase y callarse.
+2. **Meta en número** — en el 08:30, que el número lo diga el prospecto.
+3. **Aislar la objeción** — en el 44:02, «además de eso, ¿hay algo más?».`;
+}
+
+export function qcDemo(n: number, semilla = 7): { lista: QcLlamada[]; informes: Map<string, InformeQc>; largos: Map<string, string> } {
+  const largos = new Map<string, string>();
   const r = azar(semilla);
   const lista: QcLlamada[] = [];
   const informes = new Map<string, InformeQc>();
@@ -63,6 +107,8 @@ export function qcDemo(n: number, semilla = 7): { lista: QcLlamada[]; informes: 
       costoUsd: 0.21,
     };
     for (const e of ETAPAS_QC) (q as unknown as Record<string, unknown>)[COLUMNA_NOTA[e.id]] = estado === "listo" ? notas[e.id] : null;
+    /* Casi todas con informe largo; algunas todavía generándose. */
+    if (estado === "listo" && r() < 0.85) { q.informeLargoEn = fecha; largos.set(id, largoDemo(q)); }
     lista.push(q);
     informes.set(id, {
       tipoLlamada: "venta", motivoNoVenta: null, prospecto: q.prospecto ?? null, resumen: q.resumen ?? "", notaGeneral: q.notaGeneral ?? null,
@@ -74,5 +120,5 @@ export function qcDemo(n: number, semilla = 7): { lista: QcLlamada[]; informes: 
       prioridades, fortalezas: ["Usó un caso de éxito pertinente.", "Pidió confirmación seguido."], habloCloserPct: q.habloCloserPct ?? null,
     });
   }
-  return { lista, informes };
+  return { lista, informes, largos };
 }

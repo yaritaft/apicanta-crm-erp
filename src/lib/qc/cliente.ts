@@ -14,7 +14,7 @@ const CAMPOS_LISTA = [
   "id", "grabacionId", "sesionId", "closer", "prospecto", "fecha", "duracionMin", "estado", "motivoOmitida", "error",
   "notaGeneral", "notaApertura", "notaDescubrimiento", "notaMeta", "notaPresentacion", "notaInversion", "notaObjeciones", "notaCierre",
   "resultadoSugerido", "resultadoMinuto", "resultadoDetalle", "pago", "objeciones", "frasesNoCompra", "prioridades", "habloCloserPct",
-  "resumen", "costoUsd", "actualizadoEn",
+  "resumen", "costoUsd", "actualizadoEn", "informeLargoEn", "errorInforme",
 ].map((c) => (/[A-Z]/.test(c) ? `"${c}"` : c)).join(",");
 
 export interface FotoQc {
@@ -91,15 +91,18 @@ export function useQc(): FotoQc {
   return f;
 }
 
-/* El informe entero de una llamada, con caché. */
-const informes = new Map<string, InformeQc | null>();
-export async function traerInforme(id: string): Promise<InformeQc | null> {
-  if (informes.has(id)) return informes.get(id)!;
-  if (!nube) return null;
-  const { data, error } = await nube.from("qc_llamadas").select("informe").eq("id", id).maybeSingle();
+/* El informe entero de una llamada (el JSON del QC corto y el informe largo en markdown), con caché. */
+export interface InformesQc { informe: InformeQc | null; largo: string | null }
+const informes = new Map<string, InformesQc>();
+export async function traerInforme(id: string): Promise<InformesQc> {
+  const ya = informes.get(id);
+  /* Si todavía no tenía el largo, se vuelve a preguntar: se genera unos minutos después del corto. */
+  if (ya && (ya.largo || modoDemo)) return ya;
+  if (!nube) return ya ?? { informe: null, largo: null };
+  const { data, error } = await nube.from("qc_llamadas").select("informe, \"informeLargo\"").eq("id", id).maybeSingle();
   if (error) throw new Error(error.message);
-  const inf = (data?.informe as InformeQc) ?? null;
-  informes.set(id, inf);
-  return inf;
+  const r = { informe: (data?.informe as InformeQc) ?? null, largo: (data?.informeLargo as string) ?? null };
+  informes.set(id, r);
+  return r;
 }
-export function ponerInformeDePrueba(id: string, inf: InformeQc) { informes.set(id, inf); }
+export function ponerInformeDePrueba(id: string, inf: InformeQc, largo: string | null = null) { informes.set(id, { informe: inf, largo }); }

@@ -204,6 +204,9 @@ export interface QcLlamada {
   habloCloserPct?: number | null;
   resumen?: string | null;
   informe?: InformeQc | null;
+  /* El informe largo por secciones (markdown): no viene en la lista, se trae al abrir la llamada. */
+  informeLargoEn?: string | null;
+  errorInforme?: string | null;
   costoUsd?: number | null;
   creadoEn?: string;
   actualizadoEn?: string;
