@@ -29,8 +29,9 @@ export async function GET(req: Request) {
   const inicioMes = new Date();
   inicioMes.setUTCDate(1);
   inicioMes.setUTCHours(0, 0, 0, 0);
-  const { data: gastos } = await db.from("qc_llamadas").select("costoUsd").gte("actualizadoEn", inicioMes.toISOString()).not("costoUsd", "is", null);
-  const gastado = (gastos ?? []).reduce((a, g) => a + Number(g.costoUsd || 0), 0);
+  const { data: gastos } = await db.from("qc_llamadas").select("costoUsd, \"costoInformeUsd\"").gte("actualizadoEn", inicioMes.toISOString());
+  /* Suma también el informe largo (cron qc-informe): el tope es uno solo. */
+  const gastado = (gastos ?? []).reduce((a, g) => a + Number(g.costoUsd || 0) + Number(g.costoInformeUsd || 0), 0);
   if (gastado >= tope) {
     console.warn(`[cron qc] tope mensual alcanzado: US$ ${gastado.toFixed(2)} de ${tope}`);
     return NextResponse.json({ ok: true, omitido: "Tope mensual alcanzado", gastado, tope });

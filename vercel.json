@@ -72,6 +72,10 @@
     {
       "path": "/api/cron/qc",
       "schedule": "7,22,37,52 * * * *"
+    },
+    {
+      "path": "/api/cron/qc-informe",
+      "schedule": "12,27,42,57 * * * *"
     }
   ]
 }
