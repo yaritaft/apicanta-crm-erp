@@ -1,10 +1,10 @@
 "use client";
 
-import React, { useMemo } from "react";
+import React, { useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { ArrowDown, ArrowUp, X } from "lucide-react";
 import { FiltroColumna, textoFecha } from "@/components/crm-tabla/FiltroColumna";
-import { textoDeFiltro, type FiltroColumna as Filtro } from "@/lib/crm-tabla";
+import { hayFiltro, textoDeFiltro, type FiltroColumna as Filtro } from "@/lib/crm-tabla";
 import {
   filtroAURL, filtrosDeURL, MAX_ORDENES, opcionesDeColumna, ordenarFilas, ordenesAURL, ordenesDeURL, pasaFiltros,
   type ColumnasDe, type FiltrosDe, type OrdenDe,
@@ -30,6 +30,26 @@ export function useFiltrosExcel<F>(defs: ColumnasDe<F>, base: readonly F[], porD
   const cambiarFiltro = (clave: string, fc: Filtro | null) => escribir({ ...filtroAURL(clave, fc), pag: null });
   const ordenar = (os: OrdenDe[]) => escribir({ orden: ordenesAURL(os, porDefecto), pag: null });
   const limpiarFiltros = () => escribir({ ...Object.assign({}, ...Object.keys(defs).map((k) => filtroAURL(k, null))), orden: null, pag: null });
+  return {
+    filtros, ordenes, filtradas, ordenadas, cambiarFiltro, ordenar, limpiarFiltros,
+    conFiltro: Object.keys(filtros), ordenDeSiempre: ordenesAURL(ordenes, porDefecto) === null,
+  };
+}
+
+/** Lo mismo que useFiltrosExcel pero guardado en la pantalla y no en el link: para tablas que viven adentro de un
+    detalle o un modal (el detalle de una celda de QC), donde escribir la URL pisaría los filtros de la página de atrás. */
+export function useFiltrosExcelLocal<F>(defs: ColumnasDe<F>, base: readonly F[], porDefecto: OrdenDe[]) {
+  const [filtros, setFiltros] = useState<FiltrosDe>({});
+  const [ordenes, setOrdenes] = useState<OrdenDe[]>(porDefecto);
+  const filtradas = useMemo(() => base.filter((f) => pasaFiltros(defs, f, filtros)), [base, defs, filtros]);
+  const ordenadas = useMemo(() => ordenarFilas(defs, filtradas, ordenes), [defs, filtradas, ordenes]);
+  const cambiarFiltro = (clave: string, fc: Filtro | null) => setFiltros((ant) => {
+    const sig = { ...ant };
+    if (fc && hayFiltro(fc)) sig[clave] = fc; else delete sig[clave];
+    return sig;
+  });
+  const ordenar = (os: OrdenDe[]) => setOrdenes(os.length ? os : porDefecto);
+  const limpiarFiltros = () => { setFiltros({}); setOrdenes(porDefecto); };
   return {
     filtros, ordenes, filtradas, ordenadas, cambiarFiltro, ordenar, limpiarFiltros,
     conFiltro: Object.keys(filtros), ordenDeSiempre: ordenesAURL(ordenes, porDefecto) === null,

@@ -1,8 +1,12 @@
 "use client";
 
-import React, { useEffect } from "react";
+import React, { useEffect, useRef } from "react";
 import { X } from "lucide-react";
 import { IconButton } from "./ui";
+
+/* Los Drawers abiertos, en el orden en que se abrieron: el último es el de arriba. */
+const PILA: symbol[] = [];
+let cuerpoAntes = "";
 
 export function Drawer({ abierto, onCerrar, titulo, sub, children, pie, cabecera, emergente }: {
   abierto: boolean; onCerrar: () => void; titulo: string; sub?: string;
@@ -12,14 +16,30 @@ export function Drawer({ abierto, onCerrar, titulo, sub, children, pie, cabecera
      adentro queda arriba, como con el panel. */
   emergente?: boolean;
 }) {
+  /* El cierre va en una ref: muchas pantallas pasan una función nueva en cada render y, si fuera dependencia del efecto,
+     el Drawer de abajo volvería a la cima de la pila con cualquier render. */
+  const cerrarRef = useRef(onCerrar);
+  useEffect(() => { cerrarRef.current = onCerrar; });
   useEffect(() => {
     if (!abierto) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onCerrar(); };
+    /* Con dos abiertos (el detalle de una celda y, encima, el informe de una llamada) Esc cierra sólo el de arriba, y no
+       cierra nada mientras haya un calendario o menú flotante abierto (como el Modal). Antes cerraba todos de una (07/12). */
+    const yo = Symbol("drawer");
+    if (!PILA.length) cuerpoAntes = document.body.style.overflow;
+    PILA.push(yo);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || PILA[PILA.length - 1] !== yo || document.querySelector("[data-flotante-abierto]")) return;
+      cerrarRef.current();
+    };
     document.addEventListener("keydown", onKey);
-    const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    return () => { document.removeEventListener("keydown", onKey); document.body.style.overflow = prev; };
-  }, [abierto, onCerrar]);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      PILA.splice(PILA.indexOf(yo), 1);
+      /* El scroll de la página vuelve cuando se cierra el último, en el orden que sea. */
+      if (!PILA.length) document.body.style.overflow = cuerpoAntes;
+    };
+  }, [abierto]);
 
   if (!abierto) return null;
 

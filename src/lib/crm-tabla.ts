@@ -1,4 +1,5 @@
 import type { Ajustes, CampoOpcionesCrm, CampoPersonalizado, ColorCrm, Contacto, EstadoApp, ID, Lead, Pago, Sesion, Venta } from "./types";
+import { qcDeSesion, tramoQc } from "./qc/indice";
 import { filasCrm, opcionesDe, partir, sinTildes, type FilaCrm } from "./crm";
 import { diaDeNegocio } from "./dia-negocio";
 import { eventoDeUtm, fuenteDeUtm, leerUtm, NOMBRE_FUNNEL } from "./utm-estandar";
@@ -256,7 +257,7 @@ export function filasTabla(
 export type ClaveColumna =
   | "llamada" | "nombre" | "closer" | "estadoPreCall" | "estadoLlamada" | "followUp" | "preCall" | "objecion" | "oferta" | "cierre"
   | "via" | "momento" | "fuente" | "ad" | "angulo" | "campania" | "pais" | "edad" | "nacimiento" | "tecnologias" | "ingles" | "experiencia" | "formacion"
-  | "ingreso" | "inversion" | "calificada" | "grabacion" | "venta" | "producto" | "cobrado" | "comprobante" | "conciliado" | "cargo" | "chequeo" | "email" | "telefono" | "agendo" | "notas"
+  | "ingreso" | "inversion" | "calificada" | "grabacion" | "qc" | "venta" | "producto" | "cobrado" | "comprobante" | "conciliado" | "cargo" | "chequeo" | "email" | "telefono" | "agendo" | "notas"
   /* Un campo propio de las llamadas (Ajustes → Campos propios → Sesiones): «extra:» + su clave. Ver registrarCamposPropios. */
   | `extra:${string}`;
 
@@ -409,6 +410,8 @@ export const COLUMNAS: ColumnaTabla[] = [
   { clave: "ingreso", titulo: "Gana por mes", grupo: "Perfil", valores: (f) => uno(f.ingreso), ancho: 170 },
   { clave: "inversion", titulo: "Puede invertir", grupo: "Perfil", valores: (f) => uno(f.inversion), ancho: 240 },
   { clave: "calificada", titulo: "Calificada", grupo: "Perfil", valores: (f) => [f.calificada], ancho: 110 },
+  /* El QC de la llamada (lib/qc): la nota general; filtra por tramo de nota y ordena por nota. */
+  { clave: "qc", titulo: "QC", grupo: "Resultado", valores: (f) => [tramoQc(f.sesion.id)], orden: (f) => { const n = qcDeSesion(f.sesion.id)?.notaGeneral; return typeof n === "number" ? n : -1; }, ancho: 130 },
   { clave: "grabacion", titulo: "Grabación", grupo: "Resultado", valores: (f) => [f.grabacion ? "Con grabación" : "Sin grabación"], texto: (f) => f.grabacion, ancho: 120 },
   { clave: "email", titulo: "Email", grupo: "Contacto", valores: (f) => uno(f.email), ancho: 220 },
   { clave: "telefono", titulo: "Teléfono", grupo: "Contacto", valores: (f) => uno(f.telefono), ancho: 160 },
@@ -512,7 +515,7 @@ export function celdaParaCsv(c: ColumnaTabla, f: FilaTabla): string {
 export const esColumna = (k: string): k is ClaveColumna => Object.prototype.hasOwnProperty.call(COLUMNA, k);
 
 export const VISIBLES_POR_DEFECTO: ClaveColumna[] = [
-  "llamada", "nombre", "telefono", "email", "closer", "estadoPreCall", "estadoLlamada", "followUp", "objecion", "oferta", "cierre", "via", "momento", "fuente", "ad", "pais",
+  "llamada", "nombre", "telefono", "email", "closer", "estadoPreCall", "estadoLlamada", "followUp", "qc", "objecion", "oferta", "cierre", "via", "momento", "fuente", "ad", "pais",
   "tecnologias", "ingles", "ingreso", "inversion", "calificada", "grabacion", "notas", "venta", "comprobante", "conciliado",
 ];
 
@@ -529,6 +532,8 @@ export const COLUMNAS_SUMADAS: { id: string; despuesDe: string; claves: ClaveCol
   { id: "followup-0611", despuesDe: "estadoLlamada", claves: ["followUp"] },
   /* Daniel (18/11): separar a los leads «pre» (antes de que empiece el webinar) de los del webinar como tal. */
   { id: "momento-1811", despuesDe: "via", claves: ["momento"] },
+  /* QC de llamadas (07/12): la nota del análisis de la grabación, al lado de cómo terminó. */
+  { id: "qc-0712", despuesDe: "followUp", claves: ["qc"] },
 ];
 
 /* Las dos columnas que miran los cobros de la venta: sólo las ve quien puede leer los cobros. */
@@ -568,6 +573,7 @@ export const EDITOR: Partial<Record<ClaveColumna, EditorColumna>> = {
 /* Por qué no se edita cada columna que sale sola. */
 export const POR_QUE_NO: Partial<Record<ClaveColumna, string>> = {
   agendo: "Cuándo agendó, según Calendly.",
+  qc: "El análisis de la grabación: tocá la nota para abrir el informe.",
   via: "Sale del link con el que agendó.",
   momento: "Sale de cuándo entró: «Pre-webinar» si el webinar que le toca todavía no empezó, «Del webinar» si ya pasó.",
   fuente: "Sale del link con el que agendó: YT, YouTube y la landing con medium YT son YouTube.",
