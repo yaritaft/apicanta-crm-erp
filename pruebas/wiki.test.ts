@@ -114,7 +114,16 @@ import { inicioPara, navPara, RUTA_DOCUMENTACION } from "@/components/shell/nav"
 import { ACCESO_DUENO, nivelDeRuta, TIPOS_POR_DEFECTO } from "@/lib/permisos";
 
 const menuDe = (a: MiAcceso | null) => navPara(a).flatMap((g) => g.items.map((i) => i.href));
-const tipo = (areas: Record<string, string>, soloLoSuyo = false) => ({ tipo: "t", nombre: "T", areas, soloLoSuyo } as unknown as MiAcceso);
+const tipo = (areas: Record<string, string>, soloLoSuyo = false, wikiAbierta = true) => ({ tipo: "t", nombre: "T", areas, soloLoSuyo, wikiAbierta } as unknown as MiAcceso);
+
+test("en prueba: quien no está en la lista (wiki_previa) no ve Documentación, ni siendo dueño", () => {
+  for (const a of [{ ...ACCESO_DUENO, wikiAbierta: false }, { ...ACCESO_DUENO, wikiAbierta: undefined }, tipo({ panel: "ver", ajustes: "editar" }, false, false)]) {
+    assert.equal(nivelDeRuta(a, RUTA_DOCUMENTACION), 0);
+    assert.equal(nivelDeRuta(a, `${RUTA_DOCUMENTACION}?doc=x`), 0);
+    assert.ok(!menuDe(a).includes(RUTA_DOCUMENTACION));
+  }
+  assert.ok(nivelDeRuta({ ...ACCESO_DUENO, wikiAbierta: false }, "/panel") > 0, "el resto de la app no cambia");
+});
 
 test("Documentación está al final del menú de todo el que ve algo, closers incluidos, y nunca es la pantalla de inicio", () => {
   const casos: MiAcceso[] = [

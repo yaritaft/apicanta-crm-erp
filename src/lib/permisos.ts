@@ -145,9 +145,11 @@ export interface MiAcceso {
   veTodosLosLeads?: boolean;
   /* Quién es en Equipo (por su correo): con eso se sabe qué es "lo suyo". */
   miembroId?: string;
+  /* Documentación en prueba (07/12): la ve sólo quien está en `wiki_previa` (wiki_abierta() en la base; vacía = todos). */
+  wikiAbierta?: boolean;
 }
 
-export const ACCESO_DUENO: MiAcceso = { tipo: "dueno", nombre: "Dueño", areas: TODO, soloLoSuyo: false };
+export const ACCESO_DUENO: MiAcceso = { tipo: "dueno", nombre: "Dueño", areas: TODO, soloLoSuyo: false, wikiAbierta: true };
 
 export const esDueno = (a: MiAcceso | null | undefined) => a?.tipo === "dueno";
 
@@ -431,6 +433,8 @@ export function areaDeRuta(ruta: string): AreaId | "equipo" | null {
 
 /** 0: no la ve · 1: sólo mirar · 2: la usa entera. */
 export function nivelDeRuta(a: MiAcceso | null | undefined, ruta: string): 0 | 1 | 2 {
+  /* Documentación todavía en prueba: ni el menú ni la pantalla para quien no está en la lista (la base, además, no le da nada). */
+  if (/^\/documentacion(\/|\?|$)/.test(ruta) && a?.wikiAbierta !== true) return 0;
   const area = areaDeRuta(ruta);
   if (area === null) return 2;
   /* Equipo y honorarios: entera, sólo los dueños; quien tiene «Liquidación» entra a la liquidación (la página decide qué solapas). */
