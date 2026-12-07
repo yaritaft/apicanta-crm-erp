@@ -8,6 +8,7 @@ import { atender, TABLAS_DE_CANAL } from "./agente.mjs";
 import { cuentaDe, comoPersona, hayBase } from "./base.mjs";
 import * as P from "./propuestas.mjs";
 import { crearRutinas } from "./rutinas.mjs";
+import { contestarConVoz } from "./voz.mjs";
 import { bloquesDeTarea, textoPlano, vistaEditar, leerVistaEditar, bloquesBorrar } from "./mensajes.mjs";
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
@@ -94,7 +95,14 @@ async function atenderMensaje(ev) {
   const enviar = (text) => sensible
     ? api("chat.postEphemeral", { channel: ev.channel, user: ev.user, thread_ts: hilo, text })
     : api("chat.postMessage", { channel: ev.channel, thread_ts: hilo, text });
-  for (const [i, parte] of partes.entries()) {
+  /* Si le hablaron con un audio (o le piden audio), contesta con notas de voz; si no se puede, va el texto. */
+  const quiereAudio = Boolean(transcripto) || /\b(mand[aá]me|pas[aá]me|decime|respond[eé]me|contest[aá]me)\b[^.?!]*\baudio\b/i.test(texto);
+  let pendientes = partes;
+  if (quiereAudio && !sensible) {
+    if (transcripto) { await enviar(partes[0]); pendientes = partes.slice(1); }
+    if (await contestarConVoz(ev.channel, hilo, r.texto, log)) pendientes = [];
+  }
+  for (const [i, parte] of pendientes.entries()) {
     if (i) await new Promise((ok) => setTimeout(ok, Math.min(2200, 500 + parte.length * 25)));
     await enviar(parte);
   }

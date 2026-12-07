@@ -1,0 +1,56 @@
+/* Notas de voz de Martina: la respuesta escrita se pasa a cómo lo diría hablando (ESTILO_VOZ), se convierte en audio con
+   ElevenLabs (la voz de Rita) y se sube al hilo de Slack. Si algo falla, quien llama manda el texto como siempre. */
+import Anthropic from "@anthropic-ai/sdk";
+import { config } from "./config.mjs";
+import { ESTILO_VOZ } from "./personalidad.mjs";
+import { api } from "./slack.mjs";
+
+const client = new Anthropic();
+
+export const hayVoz = () => Boolean(config.elevenKey);
+
+/** De la respuesta escrita a 1–3 audios hablados. */
+export async function guionDeAudio(texto) {
+  const r = await client.messages.create({
+    model: config.modelo, max_tokens: 1200,
+    system: ESTILO_VOZ,
+    messages: [{ role: "user", content: `Respuesta escrita de Martina:\n\n${texto}` }],
+  });
+  const hablado = r.content.filter((b) => b.type === "text").map((b) => b.text).join("").trim();
+  return hablado.split(/\n\s*---\s*\n/).map((p) => p.trim()).filter(Boolean).slice(0, 3);
+}
+
+/** Texto → mp3 con la voz de Martina. */
+export async function hablar(texto) {
+  const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${config.vozId}?output_format=mp3_44100_128`, {
+    method: "POST",
+    headers: { "xi-api-key": config.elevenKey, "Content-Type": "application/json", Accept: "audio/mpeg" },
+    body: JSON.stringify({ text: texto, model_id: config.vozModelo,
+      voice_settings: { stability: 0.5, similarity_boost: 0.75, style: 0, speed: 1, use_speaker_boost: true } }),
+  });
+  if (!r.ok) throw new Error(`ElevenLabs ${r.status}: ${(await r.text()).slice(0, 200)}`);
+  return Buffer.from(await r.arrayBuffer());
+}
+
+/** Sube el audio al hilo (necesita el permiso files:write en la app de Slack). */
+export async function subirAudio(canal, hilo, bytes, nombre) {
+  const u = await api("files.getUploadURLExternal", { filename: nombre, length: String(bytes.length) }, { form: true });
+  const s = await fetch(u.upload_url, { method: "POST", body: bytes });
+  if (!s.ok) throw new Error(`subida ${s.status}`);
+  await api("files.completeUploadExternal", { files: [{ id: u.file_id, title: "nota de voz" }], channel_id: canal, ...(hilo ? { thread_ts: hilo } : {}) });
+}
+
+/** Contesta en audios. Devuelve false si no pudo, para que se mande el texto. */
+export async function contestarConVoz(canal, hilo, texto, log = console.log) {
+  if (!hayVoz()) return false;
+  try {
+    const partes = await guionDeAudio(texto);
+    if (!partes.length) return false;
+    const audios = await Promise.all(partes.map(hablar));
+    for (const [i, a] of audios.entries()) await subirAudio(canal, hilo, a, `martina-${Date.now()}-${i + 1}.mp3`);
+    return true;
+  } catch (e) {
+    log(`Voz: ${e.message}`);
+    return false;
+  }
+}

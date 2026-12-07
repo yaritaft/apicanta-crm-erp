@@ -50,6 +50,10 @@ export const config = {
   whisperModelo: env.MARTINA_WHISPER || (process.platform === "darwin" ? "mlx-community/whisper-large-v3-turbo" : "onnx-community/whisper-large-v3-turbo"),
   zona: "America/Argentina/Buenos_Aires",
   /* Rutinas (rutinas.mjs): a qué hora de Argentina arrancan, con la sesión de quién leen el ERP, quién es el COO y a cuántos empuja como mucho. */
+  /* Notas de voz con ElevenLabs. Voz elegida por Juan el 07/12: Rita (rioplatense, joven); ajustes como los de NEOS ART. */
+  elevenKey: env.ELEVENLABS_API_KEY || "",
+  vozId: env.MARTINA_VOZ || "klD8ai7tOs4cUL3kcChn",
+  vozModelo: env.MARTINA_VOZ_MODELO || "eleven_v4",
   rutinaHora: Number(env.MARTINA_RUTINA_HORA || 9),
   rutinaComo: (env.MARTINA_RUTINA_COMO || "").toLowerCase(),
   cooMail: (env.MARTINA_COO || "").toLowerCase(),
