@@ -1,0 +1,20 @@
+[Unit]
+Description=Embebedor del segundo cerebro de Martina (e5-large)
+After=network-online.target
+
+[Service]
+User=martina
+Group=martina
+WorkingDirectory=/opt/apicanta-martina/embed
+Environment=EMBED_CACHE=/opt/apicanta-martina/embed/cache
+Environment=HOME=/opt/apicanta-martina/embed/cache
+Environment=HF_HOME=/opt/apicanta-martina/embed/cache/hf
+Environment=OMP_NUM_THREADS=2
+ExecStart=/opt/apicanta-martina/embed/venv/bin/python /opt/apicanta-martina/embed/embebedor.py
+Nice=10
+MemoryMax=3G
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

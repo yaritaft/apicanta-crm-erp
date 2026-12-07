@@ -13,6 +13,7 @@ import { crearCanales } from "./canales.mjs";
 import { crearReuniones } from "./reuniones.mjs";
 import { crearQcSlack } from "./qc-slack.mjs";
 import { crearArchivoFathom } from "./archivo-fathom.mjs";
+import { crearCerebro } from "./cerebro.mjs";
 import { bloquesDeTarea, textoPlano, vistaEditar, leerVistaEditar, bloquesBorrar } from "./mensajes.mjs";
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
@@ -42,6 +43,7 @@ const rutinas = crearRutinas({ api, elEquipo, log });
 const canales = crearCanales({ api, elEquipo, yoId: yo.user_id, log });
 const reuniones = crearReuniones({ api, elEquipo, log });
 const qc = crearQcSlack({ api, log });
+const cerebro = crearCerebro({ log, canales });
 const archivo = crearArchivoFathom({ log, alGuardar: () => reuniones.correr().catch(() => {}) });
 
 async function atenderMensaje(ev) {
@@ -80,10 +82,10 @@ async function atenderMensaje(ev) {
   if (!texto) return;
 
   /* Para probar las rutinas sin esperar a la mañana: «rutina ya» (sólo quien la está probando). */
-  const manual = texto.match(/^(rutina|rutinas|semanal|seguimiento|reuniones|qc|archivo)\s+(ya|ahora)\W*$/i);
+  const manual = texto.match(/^(rutina|rutinas|semanal|seguimiento|reuniones|qc|archivo|cerebro)\s+(ya|ahora)\W*$/i);
   if (manual && config.soloPara.includes(autor?.mail ?? "")) {
     const que = manual[1].toLowerCase();
-    const r = que === "reuniones" ? await reuniones.correr() : que === "qc" ? await qc.correr() : que === "archivo" ? await archivo.correr()
+    const r = que === "reuniones" ? await reuniones.correr() : que === "qc" ? await qc.correr() : que === "archivo" ? await archivo.correr() : que === "cerebro" ? await cerebro.correr()
       : await rutinas.correr({ forzar: true, tipo: que === "semanal" ? "semanal" : que === "seguimiento" ? "tarde" : "manana" });
     await api("chat.postMessage", { channel: ev.channel, thread_ts: hilo, text: r ?? "no había nada para correr" });
     return;
@@ -95,7 +97,7 @@ async function atenderMensaje(ev) {
   const r = await atender({
     clave: `${ev.channel}:${hilo}`, texto, esAudio: Boolean(transcripto), lugar, hoy: hoyAR(), equipoSlack: gente,
     slackId: ev.user, autonomo: enLista(config.autonomos, autor), esDirector: enLista(config.directores, autor),
-    buscarCanales: (q) => canales.buscar(ev.user, q),
+    buscarCanales: (q) => canales.buscar(ev.user, q), cerebro,
     persona: { nombre: autor?.nombre ?? "alguien del equipo", mail: autor?.mail ?? "", cuenta },
   });
   log(`Mensaje de ${autor?.nombre ?? ev.user} (${lugar}): ${r.propuestas.length} propuesta(s), tablas [${r.tablas.join(", ")}]${r.cambios.length ? `, ${r.cambios.join(", ")}` : ""}. Tokens: ${r.uso.input_tokens} entrada (${r.uso.cache_read_input_tokens} de caché), ${r.uso.output_tokens} salida.`);
@@ -255,5 +257,6 @@ canales.arrancar();
 reuniones.arrancar();
 qc.arrancar();
 archivo.arrancar();
+cerebro.arrancar();
 
 process.on("SIGTERM", () => process.exit(0));

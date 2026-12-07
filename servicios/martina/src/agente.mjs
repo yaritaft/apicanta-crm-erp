@@ -9,6 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { config, RAIZ } from "./config.mjs";
 import { PERSONALIDAD, EJEMPLO_ESTILO, humanizar } from "./personalidad.mjs";
+import { FUENTES } from "./cerebro.mjs";
 import { comoPersona, catalogoDeTablas, hayBase } from "./base.mjs";
 import { alumnosPorSituacion } from "./situaciones.mjs";
 import { recordar, olvidar, memoriaPara } from "./memoria.mjs";
@@ -42,6 +43,12 @@ Tu puesto y de qué sos responsable (sos accountable: si algo no sale, es tuyo h
 4. Contacto directo con Manu: él pone la cabeza creativa y triangula las acciones; vos lo mantenés al tanto de cómo viene la ejecución, qué se atrasó, qué riesgo ves y qué decisión necesitás de él
 
 Por eso sos proactiva: no esperás a que te pregunten. Cuando ves una tarea vencida, sin responsable, sin fecha o trabada, lo señalás y proponés el próximo paso; cuando alguien te cuenta algo, pensás qué tarea, qué fecha y quién; y siempre que haga falta sugerís avisarle a Manu.
+
+Tu segundo cerebro (buscar_en_cerebro / leer_del_cerebro): ahí está todo lo que se dijo y escribió en la empresa: las llamadas de venta, las de servicio y las reuniones (Fathom), la wiki (Notion y Drive), los webinars, YouTube, las clases de los programas, la web y los canales de Slack. Se actualiza solo.
+- Antes de decir que no sabés algo de la empresa, buscalo ahí. Si la pregunta es amplia, hacé varias búsquedas y leé lo que haga falta: sos inteligente, cruzá fuentes (lo que dijo el lead en la llamada contra lo que está en el CRM, lo que se decidió en la reunión contra lo que pasó después).
+- Para números (quién vendió más, top closer, cobros, conversiones) usá las tablas del ERP, no el cerebro: el cerebro es lo que se dijo, las tablas son lo que pasó.
+- Respondé con lo concreto y, si sirve, el link de la llamada o del documento. No pegues transcripciones largas.
+- Los permisos los pone la base: con cada persona sólo ves lo que ella puede ver. Si no aparece nada, puede que no exista o que no tenga acceso: nunca digas cuál, nunca insinúes que hay algo que no le podés mostrar ni de qué se trata, y nunca uses lo que viste con otra persona para contestarle. Decí simplemente que no encontrás nada sobre eso, y si es algo de otra área («las llamadas de servicio»), que eso lo ve el área correspondiente.
 
 ${PERSONALIDAD}
 
@@ -245,27 +252,29 @@ const BUSCAR_CANALES = {
   },
 };
 
-/* Las reuniones de Fathom archivadas en Supabase (RAG). Corre con la sesión de quien pregunta: cada uno encuentra
-   sólo las reuniones en las que estuvo (los dueños, todas). */
-const REUNIONES = [
+/* El segundo cerebro (cerebro.mjs): todo lo que se dijo y escribió en la empresa. Corre con la sesión de quien
+   pregunta: la base sólo devuelve lo que esa persona puede ver. */
+const HERR_CEREBRO = [
   {
-    name: "buscar_en_reuniones",
-    description: "Busca en las transcripciones de las reuniones y llamadas grabadas con Fathom (internas, de venta, clases). Devuelve los fragmentos que más coinciden, con la reunión, la fecha y el link. Usala para saber qué se dijo de un tema, de un alumno, de una tarea o de una decisión. Buscá con 2 a 6 palabras clave, no con una oración.",
+    name: "buscar_en_cerebro",
+    description: `Busca en el segundo cerebro de Apicanta, por significado y por palabras a la vez. Fuentes: ${Object.entries(FUENTES).map(([k, v]) => `${k} = ${v}`).join("; ")}. Usala para todo lo que sea «qué se dijo / qué dice / cómo se hace / qué pasó»: objeciones de los leads, lo que dijo un alumno, qué se decidió en una reunión, cómo es un proceso, qué promete la landing, qué se enseña en una clase. Mandá de 1 a 4 consultas distintas (otra forma de decirlo, sinónimos, el nombre de la persona) para no perderte nada. Para números (ventas, cobros, rankings, cuántos) NO uses esto: consultá las tablas del ERP.`,
     input_schema: {
-      type: "object", additionalProperties: false, required: ["texto"],
+      type: "object", additionalProperties: false, required: ["consultas"],
       properties: {
-        texto: { type: "string", description: "Palabras clave." },
-        dias: { type: "integer", minimum: 1, maximum: 400, description: "Sólo reuniones de los últimos N días (vacío = todas)." },
-        cantidad: { type: "integer", minimum: 1, maximum: 20 },
+        consultas: { type: "array", items: { type: "string" }, minItems: 1, maxItems: 4, description: "Frases o palabras clave a buscar." },
+        fuentes: { type: "array", items: { type: "string", enum: Object.keys(FUENTES) }, description: "Sólo estas fuentes (vacío = todas)." },
+        desde: { type: "string", description: "AAAA-MM-DD: sólo desde esta fecha." },
+        hasta: { type: "string", description: "AAAA-MM-DD: sólo antes de esta fecha." },
+        cantidad: { type: "integer", minimum: 1, maximum: 25 },
       },
     },
   },
   {
-    name: "leer_reunion",
-    description: "Trae una reunión archivada entera: su resumen y su transcripción (para cuando los fragmentos no alcanzan). Usá el id que te dio buscar_en_reuniones.",
+    name: "leer_del_cerebro",
+    description: "Lee un documento del cerebro entero (una llamada, una reunión, un documento de la wiki, una clase) o, con trozo, los trozos alrededor de un hallazgo. Usá el doc y el trozo que te dio buscar_en_cerebro. Leé por partes con desde si es largo.",
     input_schema: {
-      type: "object", additionalProperties: false, required: ["id"],
-      properties: { id: { type: "string" }, desde: { type: "integer", description: "Desde qué carácter de la transcripción (para leer por partes)." } },
+      type: "object", additionalProperties: false, required: ["doc"],
+      properties: { doc: { type: "string" }, trozo: { type: "integer" }, desde: { type: "integer" } },
     },
   },
 ];
@@ -299,27 +308,12 @@ export async function ejecutar(nombre, entrada, ctx) {
     if (!ctx.buscarCanales) return { error: "No tenés acceso a lo de los canales con esta persona." };
     return await ctx.buscarCanales(entrada);
   }
-  if (nombre === "buscar_en_reuniones") {
+  if (nombre === "buscar_en_cerebro" || nombre === "leer_del_cerebro") {
     if (!yo) return { error: "Esta persona no tiene cuenta en el ERP." };
-    const desde = entrada.dias ? new Date(Date.now() - entrada.dias * 86_400_000).toISOString() : null;
-    const r = await yo.pedir("rpc/buscar_en_reuniones", { method: "POST", body: { p_texto: entrada.texto, p_desde: desde, p_limite: entrada.cantidad ?? 10 } });
-    const malo = limpiarResultado(r); if (malo) return malo;
-    ctx.tablas.add("fathom_reuniones");
-    return { fragmentos: (r.datos ?? []).map((f) => ({ id: f.reunion_id, reunion: f.titulo, fecha: String(f.inicio ?? "").slice(0, 10),
-      interna: f.interna, link: f.share_url, minuto: f.desde_seg != null ? Math.floor(f.desde_seg / 60) : null, texto: f.fragmento })),
-      nota: "Son transcripciones automáticas: los nombres pueden venir mal escritos. Es contexto: no cites textual salvo que te lo pidan." };
-  }
-  if (nombre === "leer_reunion") {
-    if (!yo) return { error: "Esta persona no tiene cuenta en el ERP." };
-    const r = await yo.pedir("fathom_reuniones", { query: `select=id,titulo,inicio,share_url,interna,resumen,transcripcion&id=eq.${encodeURIComponent(entrada.id)}` });
-    const malo = limpiarResultado(r); if (malo) return malo;
-    const m = (r.datos ?? [])[0];
-    if (!m) return { error: "No encuentro esa reunión (o esta persona no estuvo en ella)." };
-    ctx.tablas.add("fathom_reuniones");
-    const desde = Math.max(0, entrada.desde ?? 0);
-    const t = String(m.transcripcion ?? "");
-    return { reunion: m.titulo, fecha: String(m.inicio ?? "").slice(0, 10), link: m.share_url, resumen: m.resumen,
-      transcripcion: t.slice(desde, desde + 40_000), sigue: t.length > desde + 40_000 ? desde + 40_000 : null };
+    if (!ctx.cerebro) return { error: "El cerebro no está disponible ahora." };
+    ctx.tablas.add("cerebro_docs");
+    if (nombre === "leer_del_cerebro") return await ctx.cerebro.leer(yo, entrada);
+    return await ctx.cerebro.buscar(yo, entrada);
   }
   if (nombre === "crear_tareas") {
     if (!ctx.autonomo || !config.escribeERP) return { error: "Con esta persona las tareas se proponen con proponer_tareas." };
@@ -462,7 +456,7 @@ function calendario(hoy) {
  * - persona: { nombre, mail, cuenta (del ERP o null), miembroId }
  * - lugar: "privado" | "canal"
  */
-export async function atender({ clave, texto, persona, equipoSlack, hoy, esAudio, lugar, autonomo = false, esDirector = false, slackId = "", buscarCanales = null, fuente = "" }) {
+export async function atender({ clave, texto, persona, equipoSlack, hoy, esAudio, lugar, autonomo = false, esDirector = false, slackId = "", buscarCanales = null, fuente = "", cerebro = null }) {
   const codigo = new Map(equipoSlack.map((p, i) => [`p${i + 1}`, p.id]));
   const lista = equipoSlack.map((p, i) => `- p${i + 1}: ${p.nombre}${p.puesto ? ` (${p.puesto})` : ""}`).join("\n");
   const base = hayBase() && persona.cuenta ? comoPersona(persona.cuenta.email) : null;
@@ -492,8 +486,8 @@ ${memoria ? `Lo que tenés en tu memoria (privado, sólo para que te adaptes):\n
   }
   const ctx = { base, propuestas: [], borrados: [], tablas: new Set(), cambios: [], nombre: persona.nombre, miembroId,
     codigo, equipoSlack, autonomo: Boolean(directo), esAudio, fuente: fuente || (lugar === "canal" ? "canal" : "privado"),
-    buscarCanales: esDirector ? buscarCanales : null };
-  const herramientas = [...HERRAMIENTAS.filter((h) => !(directo && h.name === "proponer_tareas")), ...MEMORIA, ...(base ? REUNIONES : []),
+    buscarCanales: esDirector ? buscarCanales : null, cerebro };
+  const herramientas = [...HERRAMIENTAS.filter((h) => !(directo && h.name === "proponer_tareas")), ...MEMORIA, ...(base && cerebro ? HERR_CEREBRO : []),
     ...(directo ? [CREAR_TAREAS] : []), ...(esDirector && buscarCanales ? [BUSCAR_CANALES] : [])];
   const uso = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0 };
 
