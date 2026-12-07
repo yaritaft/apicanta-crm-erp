@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { linkDeTelegramSirve, salioDelGrupo } from "@/lib/telegram-links";
 import { CalendarX2, ClipboardCheck, Copy, GraduationCap, KeyRound, RefreshCcw, RotateCcw, Send, UserMinus, Video } from "lucide-react";
 import { Badge, Button, Field, Select, Switch, type VarianteBadge } from "@/components/ui/ui";
 import { Confirmar, ModalForm } from "@/components/ui/Modal";
@@ -67,6 +68,8 @@ function FilaPlataforma({ icono, rotulo, children }: { icono: React.ReactNode; r
 /* El estado de un acceso: un link de Telegram que todavía no se usó es ámbar (falta que entre). */
 function estadoDe(x: Acceso): { texto: string; variante: VarianteBadge } {
   if (x.plataforma === "telegram" && x.estado === "dado") return { texto: "Falta que entre", variante: "warning" };
+  /* Entró y después se fue o lo sacaron (Ramiro, 07/12): ya no está, aunque su acceso siga vigente. */
+  if (x.plataforma === "telegram" && salioDelGrupo(x)) return { texto: "Salió del grupo", variante: "warning" };
   if (x.plataforma === "telegram" && x.estado === "entro") return { texto: "Está en el grupo", variante: "success" };
   if (x.plataforma === "zoom" && x.estado === "dado") return { texto: "Inscripto", variante: "success" };
   return ESTADO[x.estado];
@@ -77,7 +80,21 @@ function detalleDe(x: Acceso): string {
   const corte = x.venceEn && (x.estado === "dado" || x.estado === "entro") ? `Se corta solo el ${fecha(x.venceEn)}` : "";
   /* Lo habían sacado a mano del grupo y la app le levantó el bloqueo para que el link le ande (Lili, 02/12). */
   const bloqueo = x.estado === "dado" && typeof x.externo.desbloqueadoEn === "string" ? `Le levantamos el bloqueo del grupo ${relativo(x.externo.desbloqueadoEn)}` : "";
-  return [detalleBase(x), bloqueo, corte].filter(Boolean).join(" · ");
+  return [detalleBase(x), bloqueo, detalleDelLink(x), corte].filter(Boolean).join(" · ");
+}
+
+/* El link de Telegram (Lili, 07/12): dura 30 días y es de un uso. Si venció o ya lo usó y salió del grupo, la app le da uno nuevo sola cuando
+   se copian sus links o él abre su página de bienvenida: acá se dice para que nadie le pase uno viejo a mano. */
+function detalleDelLink(x: Acceso): string {
+  if (x.plataforma !== "telegram") return "";
+  if (salioDelGrupo(x)) return "Al copiar sus links le damos uno nuevo";
+  if (x.estado !== "dado" || typeof x.externo.link !== "string") return "";
+  if (!linkDeTelegramSirve(x)) return "El link venció: al copiar sus links le damos uno nuevo";
+  if (typeof x.externo.renovadoEn === "string") {
+    const porque = x.externo.renovadoPor === "salio" ? "había salido del grupo" : "el anterior había vencido";
+    return `Link nuevo ${relativo(x.externo.renovadoEn)} (${porque})`;
+  }
+  return "";
 }
 
 /** Lo que se suma al aviso de «Dar accesos» si a alguna cuenta suya la habían sacado a mano de un grupo y se le levantó el bloqueo. */
@@ -89,6 +106,7 @@ function textoDesbloqueados(n: unknown): string {
 function detalleBase(x: Acceso): string {
   if (x.estado === "fallo") return x.error ?? "No se pudo dar";
   if (x.estado === "quitado" && x.quitadoEn) return `Quitado ${relativo(x.quitadoEn)}`;
+  if (salioDelGrupo(x)) return `Salió ${relativo(String(x.externo.salioEn))}${typeof x.externo.telegramUsuario === "string" ? ` (@${x.externo.telegramUsuario})` : ""}`;
   if (x.estado === "entro") return `Entró${typeof x.externo.telegramUsuario === "string" ? ` como @${x.externo.telegramUsuario}` : ""}`;
   if (!x.dadoEn) return "";
   return `${x.plataforma === "telegram" ? "Link generado" : x.plataforma === "zoom" ? "Inscripto" : "Dado"} ${relativo(x.dadoEn)}${x.origen === "manual" ? " a mano" : " al firmar"}`;
@@ -100,6 +118,7 @@ function resumen(xs: Acceso[], plataforma: Plataforma): { texto: string; variant
   const vigentes = xs.filter((x) => x.estado !== "quitado");
   if (vigentes.length === 0) return { texto: "Quitado", variante: "neutral" };
   if (plataforma === "telegram") {
+    if (vigentes.some(salioDelGrupo)) return { texto: "Salió del grupo", variante: "warning" };
     return vigentes.every((x) => x.estado === "entro")
       ? { texto: "Está en el grupo", variante: "success" }
       : { texto: "Link listo, falta que entre", variante: "warning" };
@@ -193,7 +212,8 @@ export function AccesosAlumno({ alumno, venta, manual, outboarding, afuera, form
     const ids = new Set(cuotas.map((q) => q.id));
     return pedidoDeReanudar({ followUp: seg?.followUp, estadoAlumno: alumno.estado, venta, cuotas, pagos: (e.pagos ?? []).filter((p) => ids.has(p.cuotaId)), fin: afuera.fin, ahora: new Date() });
   }, [afuera, venta, e.cuotas, e.pagos, seg?.followUp, alumno.estado]);
-  const linksTelegram = lista.filter((x) => x.plataforma === "telegram" && x.estado === "dado" && typeof x.externo.link === "string");
+  /* Los grupos de Telegram que hay que pasarle: los que tienen link y los que dejó (le damos uno nuevo al copiar). */
+  const linksTelegram = lista.filter((x) => x.plataforma === "telegram" && ((x.estado === "dado" && typeof x.externo.link === "string") || salioDelGrupo(x)));
   const linksZoom = lista.filter((x) => x.plataforma === "zoom" && x.estado === "dado" && typeof x.externo.joinUrl === "string");
 
   async function correr(clave: string, cuerpo: Record<string, unknown>, ok: (j: Record<string, unknown>) => string, copiado = "Copié el mensaje de bienvenida con los links: pegáselo por WhatsApp.") {
@@ -233,19 +253,28 @@ export function AccesosAlumno({ alumno, venta, manual, outboarding, afuera, form
 
   async function copiarMensaje() {
     const programa = programas.find((p) => p.id === (linksTelegram[0] ?? linksZoom[0])?.programa)?.nombre ?? "tu programa";
+    /* ANTES de copiar, que los links de Telegram le sirvan (Lili, 02/12 y 07/12): si lo sacaron a mano se le levanta la prohibición, y si el link
+       venció o ya lo usó y salió del grupo, se le da uno nuevo. Se copian los que devuelve el servidor; si no contesta, los que había. */
+    let telegram = linksTelegram.filter((x) => x.estado === "dado").map((x) => ({ nombre: x.recursoNombre, url: String(x.externo.link) }));
+    let aviso = "";
+    if (linksTelegram.length) {
+      setTrabajando("copiar");
+      const j = await pedir({ alumnoId: alumno.id, accion: "destrabar" }).catch(() => null);
+      setTrabajando(null);
+      if (Array.isArray(j?.links)) telegram = (j.links as { nombre: string; url: string }[]).map((l) => ({ nombre: l.nombre, url: l.url }));
+      const n = Number(j?.desbloqueados ?? 0), k = Number(j?.renovados ?? 0);
+      aviso = [
+        k ? `le di ${k === 1 ? "un link nuevo" : `${k} links nuevos`} de Telegram (el que tenía ya no le servía)` : "",
+        n ? `le levanté el bloqueo de ${n === 1 ? "un grupo" : `${n} grupos`} (lo habían sacado a mano)` : "",
+      ].filter(Boolean).join(" y ");
+      if (k || n) void leer();
+    }
     const texto = mensajeDeBienvenida(alumno.nombre, programa, [
-      ...linksTelegram.map((x) => ({ plataforma: "telegram" as const, nombre: x.recursoNombre, url: String(x.externo.link) })),
+      ...telegram.map((x) => ({ plataforma: "telegram" as const, nombre: x.nombre, url: x.url })),
       ...linksZoom.map((x) => ({ plataforma: "zoom" as const, nombre: x.recursoNombre, url: String(x.externo.joinUrl) })),
     ]);
-    try { await navigator.clipboard.writeText(texto); toast("Mensaje con los links copiado."); }
+    try { await navigator.clipboard.writeText(texto); toast(aviso ? `Mensaje copiado: ${aviso}.` : "Mensaje con los links copiado."); }
     catch { window.prompt("Copiá el mensaje:", texto); }
-    /* Si lo sacaron a mano de un grupo, Telegram le dice «expiró» a cualquier link: el servidor le levanta esa prohibición (Lili, 02/12).
-       Va después de copiar, para no perder el permiso del portapapeles esperando. */
-    if (linksTelegram.length) {
-      const j = await pedir({ alumnoId: alumno.id, accion: "destrabar" }).catch(() => null);
-      const n = Number(j?.desbloqueados ?? 0);
-      if (n) toast(`Lo habían sacado a mano de ${n === 1 ? "un grupo" : `${n} grupos`}: ya le levantamos el bloqueo, el link le va a andar.`);
-    }
   }
 
   const delPrograma = programaDeProducto(programas, venta?.productoId);
@@ -328,7 +357,7 @@ export function AccesosAlumno({ alumno, venta, manual, outboarding, afuera, form
             {acciona && afuera && !noSeReanuda && !pagoDeVuelta && (
               <Button sm variante="secondary" icono={<RefreshCcw size={14} />} cargando={trabajando === "reanudar"} onClick={abrirReanudar}>Reanudar accesos</Button>
             )}
-            {linksTelegram.length + linksZoom.length > 0 && <Button sm variante="ghost" icono={<Copy size={14} />} onClick={() => void copiarMensaje()}>Copiar mensaje con links</Button>}
+            {linksTelegram.length + linksZoom.length > 0 && <Button sm variante="ghost" icono={<Copy size={14} />} cargando={trabajando === "copiar"} onClick={() => void copiarMensaje()}>Copiar mensaje con links</Button>}
             {acciona && vigentes.length > 0 && (
               <Button sm variante="ghost" icono={<UserMinus size={14} />} onClick={() => setQuitar({ texto: "Se le saca el acceso a todos sus cursos de Wisboo, se lo saca de los grupos de Telegram y se cancela su inscripción a las reuniones de Zoom.", wisboo: true })}>Quitar todo</Button>
             )}
@@ -446,7 +475,7 @@ export function AccesosAlumno({ alumno, venta, manual, outboarding, afuera, form
         <span className="t-label">Accesos</span>
         {prendidos && (
           <div className="row-wrap" style={{ gap: 6 }}>
-            {linksTelegram.length + linksZoom.length > 0 && <Button sm variante="ghost" icono={<Copy size={14} />} onClick={() => void copiarMensaje()}>Copiar mensaje con links</Button>}
+            {linksTelegram.length + linksZoom.length > 0 && <Button sm variante="ghost" icono={<Copy size={14} />} cargando={trabajando === "copiar"} onClick={() => void copiarMensaje()}>Copiar mensaje con links</Button>}
             {acciona && <Button sm variante="secondary" icono={<KeyRound size={14} />} onClick={() => setDar(programaSugerido)}>Dar accesos</Button>}
             {acciona && vigentes.length > 0 && (
               <Button sm variante="ghost" icono={<UserMinus size={14} />} onClick={() => setQuitar({ texto: "Se le saca el acceso a todos sus cursos de Wisboo, se lo saca de los grupos de Telegram y se cancela su inscripción a las reuniones de Zoom.", wisboo: true })}>Quitar todo</Button>

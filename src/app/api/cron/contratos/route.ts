@@ -12,7 +12,7 @@ import { pasarReanudaciones } from "@/lib/reanudar-accesos-servidor";
 import { pasarBajasDeVentas } from "@/lib/contratos-de-baja-servidor";
 import { pasarCortes } from "@/lib/accesos-vencimientos-servidor";
 import { avisarFinesDeBaja } from "@/lib/baja-a-downsell-servidor";
-import { completarNombresDeCuentas, destrabarLinksPendientes } from "@/lib/telegram-identidades-servidor";
+import { completarNombresDeCuentas, destrabarLinksPendientes, revisarQuienSigueEnLosGrupos } from "@/lib/telegram-identidades-servidor";
 
 /* ==================================================================
    La red de seguridad del aviso de PandaDoc: cada hora se le pregunta el
@@ -46,6 +46,8 @@ export async function GET(req: Request) {
   const cuentas = hayTelegram() ? await completarNombresDeCuentas(db, telegram).catch((e) => `no se pudo: ${e instanceof Error ? e.message : String(e)}`) : "sin bot";
   /* Links de la app que no andan porque a la persona la sacaron a mano del grupo (le queda la entrada prohibida y Telegram le dice «expiró»). */
   const desbloqueados = hayTelegram() ? await destrabarLinksPendientes(db, telegram).catch((e) => `no se pudo: ${e instanceof Error ? e.message : String(e)}`) : "sin bot";
+  /* Quién de los que entraron ya no está en el grupo (si el aviso de Telegram no llegó): se anota en su acceso (Ramiro, 07/12). */
+  const salieron = hayTelegram() ? await revisarQuienSigueEnLosGrupos(db, telegram).catch((e) => `no se pudo: ${e instanceof Error ? e.message : String(e)}`) : "sin bot";
   const desde = new Date(Date.now() - 90 * 24 * 3600 * 1000).toISOString();
   const r = await db.from("contratos").select("*")
     .gte("creadoEn", desde).not("documentoId", "is", null)
@@ -83,7 +85,7 @@ export async function GET(req: Request) {
   const cortes = await pasarCortes(db).catch((e) => ({ error: e instanceof Error ? e.message : String(e) }));
   /* Quien pasó a Downsell por falta de pago con accesos que no dio la app: el día que termina, Customer Success saca el contenido a mano. */
   const finesDeBaja = await avisarFinesDeBaja(db).catch((e) => ({ error: e instanceof Error ? e.message : String(e) }));
-  return NextResponse.json({ ok: true, aviso, bot, grupos, cuentas, desbloqueados, revisados: lista.length, cambiaron, fallaron, reintentos, ventasDeBaja, outboarding, bajas, reanudar, cortes, finesDeBaja, ...(sueltos.error ? { sueltos: sueltos.error.message } : {}) });
+  return NextResponse.json({ ok: true, aviso, bot, grupos, cuentas, desbloqueados, salieron, revisados: lista.length, cambiaron, fallaron, reintentos, ventasDeBaja, outboarding, bajas, reanudar, cortes, finesDeBaja, ...(sueltos.error ? { sueltos: sueltos.error.message } : {}) });
 }
 
 /* El aviso de PandaDoc de producción se conecta solo la primera vez (Juan Cruz, 20/10: «dejalo listo»): la clave

@@ -4,7 +4,7 @@ import { nubeServidor } from "@/lib/servidor";
 import {
   anotarGrupoDeTelegram, esAdministradorDelGrupo, mudarGrupoDeTelegram, telegram, type ChatTelegram as Chat, type MiembroTelegram as Miembro,
 } from "@/lib/accesos-servidor";
-import { anotarEntradaPorLink, atenderPrivado, verPersona, type MensajeDelBot, type UsuarioTelegram } from "@/lib/telegram-identidades-servidor";
+import { anotarEntradaPorLink, anotarSalidaDelGrupo, atenderPrivado, verPersona, type MensajeDelBot, type UsuarioTelegram } from "@/lib/telegram-identidades-servidor";
 
 /* ==================================================================
    POST /api/telegram/webhook — los avisos del bot de los accesos.
@@ -100,7 +100,12 @@ export async function POST(peticion: Request) {
       const estado = cm.new_chat_member.status;
       const usuario = cm.new_chat_member.user;
       const chatId = String(cm.chat.id);
-      if (estado === "left" || estado === "kicked") await verPersona(db, telegram, usuario, { chatId, adentro: false });
+      const salio = estado === "left" || estado === "kicked";
+      /* Si la app le había dado este grupo, que su acceso diga que salió (o que volvió): la ficha decía «Está en el grupo» de quien ya no
+         estaba, y nadie le daba un link nuevo (Ramiro, 07/12). */
+      await anotarSalidaDelGrupo(db, usuario.id, chatId, !salio).catch((e) =>
+        console.error("[telegram] no se anotó la salida", e instanceof Error ? e.message : String(e)));
+      if (salio) await verPersona(db, telegram, usuario, { chatId, adentro: false });
       /* Entró con un link de los accesos: ya quedó atada arriba. Con cualquier otro, queda anotada para identificarla. */
       else if (!entroConSuLink) await verPersona(db, telegram, usuario, { chatId, adentro: true, entroPor: "otro", esAdmin: estado === "administrator" || estado === "creator" });
     }

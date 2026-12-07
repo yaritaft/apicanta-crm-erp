@@ -162,7 +162,8 @@ test("renovó a Principals: lo de Hackear AI pasa a Principals, no se repite, y 
       const url = String(entrada);
       if (url.includes("/getChatMember")) {
         const chat = String(JSON.parse(String(init?.body ?? "{}")).chat_id);
-        const json = { ok: true, result: { status: chat === GENERAL ? "member" : "left" } };
+        /* Está en General (lo ve la app) y en Principals (entró antes): en los otros, no. */
+        const json = { ok: true, result: { status: chat === GENERAL || chat === GRUPO_PRINCIPALS ? "member" : "left" } };
         return new Response(JSON.stringify(json), { status: 200, headers: { "Content-Type": "application/json" } });
       }
       if (url.includes("/createChatInviteLink")) links.push(String(JSON.parse(String(init?.body ?? "{}")).chat_id));

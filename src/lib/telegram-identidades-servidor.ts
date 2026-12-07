@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { idDeAcceso, levantarProhibicion, telegram as telegramReal } from "./accesos-servidor";
+import { idDeAcceso, levantarProhibicion, linksDeTelegramAlDia, telegram as telegramReal, type ResultadoLinksAlDia } from "./accesos-servidor";
 import { programasGuardados } from "./contratos-servidor";
 import { programaDeProducto, type Programa } from "./programas";
 import { alumnoDeCodigo, codigoDeAlumno } from "./reporte-servidor";
@@ -185,14 +185,18 @@ export async function atarPersona(
     }
   }
 
-  /* Quien se identifica DESPUÉS de recibir los links (Lili, 02/12): si lo habían sacado a mano de esos grupos, el link le decía «expiró». */
-  const desbloqueados = await destrabarLinksDeLaCuenta(db, tg, { personaId: persona.id, alumnoId: alumno.id, ahora, salvo: dentro.map((g) => g.chatId) });
-
   const r = await db.from("telegram_personas").update({
     alumnoId: alumno.id, vinculo: a.vinculo, posibles: [], equipo: false, grupos: dondeEsta, vinculadoEn: iso(ahora), vinculadoPor: a.quien,
   }).eq("id", persona.id);
   if (r.error) throw new Error(`telegram_personas: ${r.error.message}`);
-  return { grupos: dentro, desbloqueados };
+
+  /* Quien se identifica DESPUÉS de recibir los links (Lili, 02/12 y 07/12): si lo habían sacado a mano, si su link venció o si lo había usado y ya
+     no está, el link le decía «expiró». Se le deja andando. Si falla, la cuenta igual quedó atada. */
+  const alDia = await linksAlDiaSiCorresponde(db, tg, alumno.id, ahora, [persona.id]).catch((e) => {
+    console.error("[telegram] no se pusieron al día los links", alumno.id, e instanceof Error ? e.message : String(e));
+    return null;
+  });
+  return { grupos: dentro, desbloqueados: alDia?.desbloqueados ?? [] };
 }
 
 /** Los links de Telegram que la app le dio a un alumno y todavía no usó: si a esta cuenta suya la habían sacado a mano de ese grupo, tiene la entrada
@@ -219,6 +223,64 @@ export async function destrabarLinksDeLaCuenta(
     await db.from("accesos_alumno").update({ externo: { ...(fila.externo ?? {}), desbloqueadoEn: iso(ahora) }, actualizadoEn: iso(ahora) }).eq("id", fila.id);
   }
   return hechos;
+}
+
+const SIN_CAMBIOS: ResultadoLinksAlDia = { renovados: [], desbloqueados: [], links: [] };
+
+/** `linksDeTelegramAlDia` (renovar el link vencido o gastado, levantar la prohibición) sólo si el alumno NO está de baja: a quien se lo sacó por
+    baja, la app nunca le abre la puerta (Liliana, 02/12). Lo usan la página de bienvenida, el bot y «Copiar mensaje con links» de la ficha. */
+export async function linksAlDiaSiCorresponde(
+  db: SupabaseClient, tg: LlamarTelegram, alumnoId: string, ahora = new Date(), cuentas: readonly string[] = [],
+): Promise<ResultadoLinksAlDia> {
+  if (await estaDeBaja(db, alumnoId)) return SIN_CAMBIOS;
+  return linksDeTelegramAlDia(db, alumnoId, { tg, ahora, cuentas });
+}
+
+/** El aviso de Telegram vio a una cuenta salir de un grupo (se fue o la sacaron), o volver a entrar: se anota en el acceso que la app le dio
+    (`externo.salioEn`). Así la ficha no dice «Está en el grupo» de alguien que ya no está (Ramiro, 07/12) y la próxima vez que se le pasen los
+    links se le da uno nuevo (el que usó era de un solo uso). No le abre la puerta a nadie: eso pasa sólo cuando alguien le da el acceso. */
+export async function anotarSalidaDelGrupo(db: SupabaseClient, usuarioId: number | string, chatId: string, adentro: boolean, ahora = new Date()): Promise<number> {
+  const filas = ((await db.from("accesos_alumno").select("id, estado, externo").eq("plataforma", "telegram").eq("recurso", chatId).eq("estado", "entro")).data ?? []) as {
+    id: string; estado: string; externo: Record<string, unknown> | null;
+  }[];
+  let n = 0;
+  for (const f of filas) {
+    if (String(f.externo?.telegramUserId ?? "") !== String(usuarioId)) continue;
+    const yaSalio = typeof f.externo?.salioEn === "string";
+    if (adentro === !yaSalio) continue;
+    const externo = { ...(f.externo ?? {}) };
+    if (adentro) delete externo.salioEn; else externo.salioEn = iso(ahora);
+    await db.from("accesos_alumno").update({ externo, actualizadoEn: iso(ahora) }).eq("id", f.id);
+    n++;
+  }
+  return n;
+}
+
+/** La red de seguridad de cada hora (cron/contratos): el aviso de Telegram a veces no llega (o la salida fue antes de que existiera esto). Se le
+    pregunta a Telegram por los accesos «entró» que hace más tiempo no se revisan, hasta `limite` por pasada (todos dan la vuelta en un día), y se
+    anota quién ya no está. Devuelve cuántos salieron. */
+export async function revisarQuienSigueEnLosGrupos(db: SupabaseClient, tg: LlamarTelegram, o: { limite?: number; ahora?: Date } = {}): Promise<number> {
+  const ahora = o.ahora ?? new Date();
+  const filas = ((await db.from("accesos_alumno").select("id, recurso, externo").eq("plataforma", "telegram").eq("estado", "entro")).data ?? []) as {
+    id: string; recurso: string; externo: Record<string, unknown> | null;
+  }[];
+  const revisado = (f: { externo: Record<string, unknown> | null }) => (typeof f.externo?.revisadoEn === "string" ? f.externo.revisadoEn : "");
+  const turno = filas
+    .filter((f) => typeof f.externo?.telegramUserId === "number" || typeof f.externo?.telegramUserId === "string")
+    .sort((x, y) => revisado(x).localeCompare(revisado(y)))
+    .slice(0, o.limite ?? 120);
+  let salieron = 0;
+  for (const f of turno) {
+    const r = await tg("getChatMember", { chat_id: f.recurso, user_id: Number(f.externo!.telegramUserId) }).catch(() => null);
+    if (!r?.ok) continue;
+    const estado = (r.result as { status?: string } | undefined)?.status ?? "";
+    const externo: Record<string, unknown> = { ...(f.externo ?? {}), revisadoEn: iso(ahora) };
+    if (estado === "left" || estado === "kicked") {
+      if (typeof externo.salioEn !== "string") { externo.salioEn = iso(ahora); salieron++; }
+    } else delete externo.salioEn;
+    await db.from("accesos_alumno").update({ externo }).eq("id", f.id);
+  }
+  return salieron;
 }
 
 /** Si el alumno está dado de baja (Outboarding en el Follow Up, baja marcada en la ficha, o su venta cancelada o reembolsada: la misma regla
@@ -366,8 +428,10 @@ export async function atenderPrivado(
       const alumno = await alumnoDeCodigo(db, inicio.codigo).catch(() => null);
       if (alumno) {
         if (persona?.alumnoId === alumno.id) {
-          /* Ya estaba verificada, pero vuelve a tocar su link porque el de un grupo le dice «expiró»: se le levanta la prohibición de entrar. */
-          await destrabarLinksDeLaCuenta(db, tg, { personaId: id, alumnoId: alumno.id, ahora });
+          /* Ya estaba verificada, pero vuelve a tocar su link porque el de un grupo le dice «expiró»: se le levanta la prohibición de entrar y, si
+             el link venció o ya lo había usado, se le da uno nuevo (lo ve en su página de bienvenida o se lo pasa soporte). */
+          await linksAlDiaSiCorresponde(db, tg, alumno.id, ahora, [id]).catch((e) =>
+            console.error("[telegram] no se pusieron al día los links", alumno.id, e instanceof Error ? e.message : String(e)));
           await responder(TEXTOS_DEL_BOT.yaEstaba(alumno.nombre), "quitar");
           return "ya";
         }

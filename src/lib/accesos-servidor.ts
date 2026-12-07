@@ -4,6 +4,7 @@ import { PRODUCTOS_WISBOO } from "./accesos-alumnos";
 import { PROGRAMAS_DOWNSELL, cambiarGrupoEnProgramas, esProgramaDownsell, mesesDeCorte, sumarMeses, type Programa } from "./programas";
 import { marcaDeBaja } from "./baja-a-downsell";
 import { idSeguimiento } from "./seguimiento";
+import { DIAS_DEL_LINK_DE_TELEGRAM, necesitaLinkNuevo } from "./telegram-links";
 
 /* ==================================================================
    El onboarding y el outboarding del Loom de Yari, del lado del servidor.
@@ -262,6 +263,114 @@ async function destrabarEnElGrupo(chat: string, cuentas: readonly { id: string }
     catch (e) { console.error("[accesos] no se levantó la prohibición", chat, cuenta.id, e instanceof Error ? e.message : String(e)); }
   }
   return alguna;
+}
+
+type LlamarTelegramA = (metodo: string, cuerpo?: Record<string, unknown>) => Promise<{ ok: boolean; result?: unknown; description?: string }>;
+const ADENTRO = new Set(["member", "restricted", "administrator", "creator"]);
+
+export type ResultadoLinksAlDia = {
+  /** Grupos donde se le dio un link nuevo y por qué (el anterior venció, no tenía, o había salido del grupo). */
+  renovados: { recurso: string; motivo: "salio" | "vencido" | "sin-link" }[];
+  /** Grupos donde se le levantó la prohibición de entrar (lo habían sacado a mano). */
+  desbloqueados: string[];
+  /** Los links de Telegram que hoy le sirven, para pasárselos. */
+  links: { recurso: string; nombre: string; url: string }[];
+};
+
+/** Un link de un solo uso que dura 30 días, con el nombre del alumno (se ve en Telegram, en «Links de invitación»). */
+async function crearLinkDeTelegram(tg: LlamarTelegramA, chat: string, nombre: string): Promise<string> {
+  const r = await tg("createChatInviteLink", {
+    chat_id: chat, name: nombreDeLink(nombre), member_limit: 1,
+    expire_date: Math.floor(Date.now() / 1000) + DIAS_DEL_LINK_DE_TELEGRAM * 24 * 3600,
+  });
+  const link = (r.result as { invite_link?: string } | undefined)?.invite_link;
+  if (!r.ok || !link) throw new ErrorAcceso(`Telegram no dio el link: ${r.description ?? "sin motivo"}. ¿El bot es administrador del grupo con permiso para invitar?`);
+  return link;
+}
+
+/** Deja los links de Telegram de un alumno en condiciones de usarse, ANTES de mostrárselos o copiarlos (Lili, 07/12: Ramiro y David).
+    Por cada grupo que la app le dio:
+    - si alguna de sus cuentas ya está adentro, queda «entró» (y no se le da link);
+    - si el link venció (dura 30 días) o no tiene, o había entrado y ya no está (el link de un uso quedó gastado), se le da uno nuevo y se
+      anula el anterior;
+    - si lo habían sacado a mano (entrada prohibida), se le levanta la prohibición: si no, Telegram le dice «expiró» a cualquier link.
+    No decide si le corresponde volver: lo llama quien le está dando el acceso (la ficha, su página de bienvenida, el bot cuando se identifica).
+    Quien está de baja no pasa por acá (ver telegram-identidades-servidor → linksAlDiaSiCorresponde). Si Telegram falla en un grupo, ese queda
+    como estaba y se sigue con los otros. */
+export async function linksDeTelegramAlDia(
+  db: SupabaseClient, alumnoId: string,
+  o: { tg?: LlamarTelegramA; ahora?: Date; nombre?: string; cuentas?: readonly string[]; soloRecursos?: readonly string[] } = {},
+): Promise<ResultadoLinksAlDia> {
+  const tg = o.tg ?? telegram;
+  const ahora = o.ahora ?? new Date();
+  const cuando = ahora.toISOString();
+  const salida: ResultadoLinksAlDia = { renovados: [], desbloqueados: [], links: [] };
+  const filas = ((await db.from("accesos_alumno").select("*").eq("alumnoId", alumnoId).eq("plataforma", "telegram")).data ?? []) as Acceso[];
+  const vigentes = filas.filter((x) => (x.estado === "dado" || x.estado === "entro") && (!o.soloRecursos || o.soloRecursos.includes(x.recurso)));
+  if (!vigentes.length) return salida;
+
+  const personas = ((await db.from("telegram_personas").select("id").eq("alumnoId", alumnoId)).data ?? []) as { id: string }[];
+  const cuentas = [...new Set([
+    ...personas.map((p) => String(p.id)), ...(o.cuentas ?? []).map(String),
+    ...vigentes.map((x) => x.externo?.telegramUserId).filter((v) => typeof v === "number" || typeof v === "string").map(String),
+  ])].filter(Boolean);
+  let nombre = o.nombre;
+  if (!nombre) nombre = ((await db.from("alumnos").select("nombre").eq("id", alumnoId).maybeSingle()).data as { nombre?: string } | null)?.nombre ?? "";
+
+  for (const fila of vigentes) {
+    const externo = { ...(fila.externo ?? {}) } as Record<string, unknown>;
+    /* Dónde está cada cuenta suya en este grupo. null: Telegram no contestó. */
+    const estados: { cuenta: string; estado: string | null }[] = [];
+    for (const cuenta of cuentas) {
+      const r = await tg("getChatMember", { chat_id: fila.recurso, user_id: Number(cuenta) }).catch(() => null);
+      estados.push({ cuenta, estado: r?.ok ? ((r.result as { status?: string } | undefined)?.status ?? null) : null });
+    }
+    const adentro = estados.find((e) => e.estado && ADENTRO.has(e.estado));
+    if (adentro) {
+      if (fila.estado !== "entro" || externo.salioEn) {
+        delete externo.salioEn;
+        await db.from("accesos_alumno").update({
+          estado: "entro", externo: { ...externo, telegramUserId: Number(adentro.cuenta), revisadoEn: cuando }, error: null, actualizadoEn: cuando,
+        }).eq("id", fila.id);
+      }
+      continue;
+    }
+    /* «Está afuera» sólo si Telegram contestó por TODAS sus cuentas: si no se sabe, no se le toca un acceso que anda. */
+    const afuera = estados.length > 0 && estados.every((e) => e.estado === "left" || e.estado === "kicked");
+    let motivo = necesitaLinkNuevo(fila, ahora);
+    if (fila.estado === "entro") motivo = afuera ? "salio" : null;
+
+    let desbloqueado = false;
+    if (motivo || fila.estado === "dado") {
+      for (const e of estados) {
+        if (e.estado !== "kicked") continue;
+        try { if (await levantarProhibicion(fila.recurso, e.cuenta, tg)) desbloqueado = true; }
+        catch (err) { console.error("[accesos] no se levantó la prohibición", fila.recurso, e.cuenta, err instanceof Error ? err.message : String(err)); }
+      }
+    }
+    if (desbloqueado) { salida.desbloqueados.push(fila.recurso); externo.desbloqueadoEn = cuando; }
+
+    if (!motivo) {
+      if (desbloqueado) await db.from("accesos_alumno").update({ externo, actualizadoEn: cuando }).eq("id", fila.id);
+      if (fila.estado === "dado" && typeof externo.link === "string") salida.links.push({ recurso: fila.recurso, nombre: fila.recursoNombre, url: externo.link });
+      continue;
+    }
+    try {
+      const anterior = typeof externo.link === "string" ? externo.link : null;
+      const link = await crearLinkDeTelegram(tg, fila.recurso, nombre || "Alumno");
+      /* El anterior se anula: si quedó en un mail viejo y todavía andaba, que no lo use otro. */
+      if (anterior) await tg("revokeChatInviteLink", { chat_id: fila.recurso, invite_link: anterior }).catch(() => null);
+      delete externo.salioEn;
+      const nuevo = { ...externo, link, linkCreadoEn: cuando, renovadoEn: cuando, renovadoPor: motivo };
+      await db.from("accesos_alumno").update({ estado: "dado", externo: nuevo, error: null, actualizadoEn: cuando }).eq("id", fila.id);
+      salida.renovados.push({ recurso: fila.recurso, motivo });
+      salida.links.push({ recurso: fila.recurso, nombre: fila.recursoNombre, url: link });
+    } catch (err) {
+      console.error("[accesos] no se renovó el link", fila.recurso, err instanceof Error ? err.message : String(err));
+      if (desbloqueado) await db.from("accesos_alumno").update({ externo, actualizadoEn: cuando }).eq("id", fila.id);
+    }
+  }
+  return salida;
 }
 
 export type ChatTelegram = { id: number | string; title?: string; type?: string };
@@ -569,6 +678,22 @@ export async function darAccesos(db: SupabaseClient, a: {
     }
     return null;
   };
+  /* Lo que ya tenía: antes de volver a pasarle un link, que le sirva (Lili, 07/12): si se venció, si lo había usado y ya no está en el grupo, o si
+     lo sacaron a mano, se le da uno nuevo o se le levanta la prohibición. Sin esto se le volvía a pasar el mismo link y Telegram le decía «expiró». */
+  const yaTenia = chats.filter((c) => { const ya = previo("telegram", c); return ya && (ya.estado === "dado" || ya.estado === "entro"); });
+  const alDia = yaTenia.length && hayTelegram()
+    ? await linksDeTelegramAlDia(db, a.alumnoId, { nombre: a.persona.nombre, soloRecursos: yaTenia }).catch((e) => {
+      console.error("[accesos] no se pusieron al día los links", a.alumnoId, e instanceof Error ? e.message : String(e));
+      return null;
+    })
+    : null;
+  if (alDia) {
+    salida.desbloqueados += alDia.desbloqueados.length;
+    for (const x of await accesosDe(db, a.alumnoId)) {
+      const i = previos.findIndex((p) => p.id === x.id);
+      if (i >= 0) previos[i] = x;
+    }
+  }
   for (const chat of chats) {
     const nombre = grupos.get(chat) ?? chat;
     const ya = previo("telegram", chat);
@@ -578,15 +703,7 @@ export async function darAccesos(db: SupabaseClient, a: {
       await extiende(ya, "telegram");
       await pasaAlPrograma(ya);
       const link = typeof ya.externo.link === "string" ? ya.externo.link : null;
-      if (link && ya.estado === "dado") {
-        /* El link que ya tenía no le sirve si después lo sacaron a mano del grupo: se le levanta la prohibición antes de volver a pasárselo. */
-        if (await destrabarEnElGrupo(chat, cuentas)) {
-          salida.desbloqueados++;
-          ya.externo = { ...ya.externo, desbloqueadoEn: ahora };
-          await db.from("accesos_alumno").update({ externo: ya.externo, actualizadoEn: new Date().toISOString() }).eq("id", ya.id);
-        }
-        salida.links.push({ plataforma: "telegram", nombre, url: link });
-      }
+      if (link && ya.estado === "dado") salida.links.push({ plataforma: "telegram", nombre, url: link });
       continue;
     }
     if (!hayTelegram()) { await anotar({ plataforma: "telegram", recurso: chat, recursoNombre: nombre, estado: "fallo", externo: {}, error: "Falta el token del bot de Telegram en Vercel.", dadoEn: null, quitadoEn: null }); continue; }

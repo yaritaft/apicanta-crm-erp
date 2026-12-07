@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { nubeServidor } from "@/lib/servidor";
 import { baseDelPedido, correoDelPedido, exigirArea } from "@/lib/permisos-servidor";
 import { darAccesos, hayTelegram, mensajeDeBienvenida, quitarAccesos, telegram, type Plataforma } from "@/lib/accesos-servidor";
-import { destrabarLinksDeLaCuenta } from "@/lib/telegram-identidades-servidor";
+import { linksAlDiaSiCorresponde } from "@/lib/telegram-identidades-servidor";
 import { programasGuardados } from "@/lib/contratos-servidor";
 import { programaPorId } from "@/lib/programas";
 import { ErrorReanudar, reanudarAlumno } from "@/lib/reanudar-accesos-servidor";
@@ -17,8 +17,9 @@ import { ErrorReanudar, reanudarAlumno } from "@/lib/reanudar-accesos-servidor";
    - "quitar": { ids? } saca esos accesos (o todos). Siempre a mano.
    - "reanudar": { followUp?, darAccesos } vuelve al programa a quien estaba afuera (Outboarding o baja) con las mismas fechas,
      y le da los accesos de su programa (lib/reanudar-accesos-servidor.ts; Liliana, 27/11).
-   - "destrabar": al copiar el mensaje con los links, si a alguna cuenta suya la sacaron a mano de un grupo (le queda la entrada
-     prohibida y el link le dice «expiró»), se le levanta (Lili, 02/12).
+   - "destrabar": antes de copiar el mensaje con los links, que le sirvan: si a alguna cuenta suya la sacaron a mano de un grupo (le queda
+     la entrada prohibida y el link le dice «expiró») se le levanta (Lili, 02/12); si el link venció o ya lo había usado y no está en el grupo,
+     se le da uno nuevo (Lili, 07/12). Devuelve los links de Telegram que hoy le sirven.
    Lo hace quien edita Alumnos, sobre un servicio que ve (se lee con SU sesión).
    ================================================================== */
 
@@ -48,11 +49,9 @@ export async function POST(peticion: Request) {
       return NextResponse.json(r);
     }
     if (b.accion === "destrabar") {
-      if (!hayTelegram()) return NextResponse.json({ desbloqueados: 0 });
-      const cuentas = ((await db.from("telegram_personas").select("id").eq("alumnoId", alumnoId)).data ?? []) as { id: string }[];
-      let desbloqueados = 0;
-      for (const c of cuentas) desbloqueados += (await destrabarLinksDeLaCuenta(db, telegram, { personaId: c.id, alumnoId })).length;
-      return NextResponse.json({ desbloqueados });
+      if (!hayTelegram()) return NextResponse.json({ desbloqueados: 0, renovados: 0, links: null });
+      const r = await linksAlDiaSiCorresponde(db, telegram, alumnoId);
+      return NextResponse.json({ desbloqueados: r.desbloqueados.length, renovados: r.renovados.length, links: r.links });
     }
     if (b.accion === "reanudar") {
       const { programas } = await programasGuardados(db);

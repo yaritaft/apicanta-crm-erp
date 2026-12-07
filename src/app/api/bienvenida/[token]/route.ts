@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { nubeServidor } from "@/lib/servidor";
 import { accesosAlFirmar, armarBienvenida, esCodigoBienvenida, type AccesoParaBienvenida, type Contrato } from "@/lib/contratos";
 import { accesosParaBienvenida, anotarVistaDeBienvenida, configBienvenida, perfilDelContrato, programasGuardados, sincronizar } from "@/lib/contratos-servidor";
-import { linkMagicoWisboo } from "@/lib/accesos-servidor";
+import { hayTelegram, linkMagicoWisboo, telegram } from "@/lib/accesos-servidor";
+import { linksAlDiaSiCorresponde } from "@/lib/telegram-identidades-servidor";
 import { programaPorId } from "@/lib/programas";
 import { conCodigoDelAlumno, guiaDeBienvenida } from "@/lib/bienvenida-alumno";
 import { codigoDeAlumno } from "@/lib/reporte-servidor";
@@ -23,6 +24,9 @@ export const maxDuration = 60;
 
 const ESPERA_ENTRE_CONSULTAS_MS = 5_000;
 const sinCache = { "Cache-Control": "no-store" };
+const UN_MINUTO = 60_000;
+/* Cuándo se revisaron por última vez los links de Telegram de cada alumno (en esta instancia). */
+const revisadosHace = new Map<string, number>();
 
 export async function GET(peticion: Request, ctx: { params: Promise<{ token?: string }> }) {
   const { token } = await ctx.params;
@@ -53,6 +57,13 @@ export async function GET(peticion: Request, ctx: { params: Promise<{ token?: st
   let accesos: AccesoParaBienvenida[] = [];
   let linkWisboo: string | null = null;
   if (c.estado === "firmado" && c.accesosEn && c.alumnoId) {
+    /* Que los links de Telegram le sirvan (Lili, 07/12): el de un uso que ya usó si salió del grupo, el que venció a los 30 días, o con la
+       entrada prohibida porque lo sacaron a mano, le decían «expiró». Como mucho una vez por minuto por alumno; nunca frena la página. */
+    if (hayTelegram() && Date.now() - (revisadosHace.get(c.alumnoId) ?? 0) > UN_MINUTO) {
+      revisadosHace.set(c.alumnoId, Date.now());
+      await linksAlDiaSiCorresponde(db, telegram, c.alumnoId).catch((e) =>
+        console.error("[bienvenida] no se pusieron al día los links de Telegram", c?.id, e instanceof Error ? e.message : String(e)));
+    }
     const r = await db.from("accesos_alumno").select("plataforma, recurso, estado, recursoNombre, externo").eq("alumnoId", c.alumnoId);
     accesos = (r.data ?? []) as AccesoParaBienvenida[];
     /* El link para entrar a Wisboo se pide en el momento (vence): uno por visita. */
