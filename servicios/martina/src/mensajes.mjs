@@ -18,7 +18,8 @@ export function bloquesDeTarea(t, nombreDe) {
   const bloques = [{ type: "section", text: { type: "mrkdwn", text: linea } }];
 
   if (t.estado === "aprobada") {
-    bloques.push({ type: "context", elements: [{ type: "mrkdwn", text: `✅ Aprobada por <@${t.aprobadaPor}>` }] });
+    const dondeQuedo = t.enERP === "ok" ? " · ya está en el ERP" : t.enERP && t.enERP !== "sin cuenta" ? " · no se pudo pasar al ERP" : "";
+    bloques.push({ type: "context", elements: [{ type: "mrkdwn", text: `✅ Aprobada por <@${t.aprobadaPor}>${dondeQuedo}` }] });
     return bloques;
   }
   if (t.estado === "descartada") {
@@ -91,6 +92,17 @@ export function leerVistaEditar(view) {
     fecha: v.fecha?.v?.selected_date ?? "",
     prioridad: v.prioridad?.v?.selected_option?.value ?? "normal",
   };
+}
+
+/** Confirmación para borrar una tarea del ERP: sólo la puede tocar quien lo pidió. */
+export function bloquesBorrar(tarea, pidio) {
+  return [
+    { type: "section", text: { type: "mrkdwn", text: `seguro que borro *${tarea.nombre}*?\nno se puede deshacer` } },
+    { type: "actions", elements: [
+      { type: "button", style: "danger", text: { type: "plain_text", text: "Sí, borrar" }, action_id: "borrar_tarea", value: `${tarea.id}|${pidio}` },
+      { type: "button", text: { type: "plain_text", text: "No" }, action_id: "no_borrar", value: `${tarea.id}|${pidio}` },
+    ] },
+  ];
 }
 
 export function textoPlano(t) {

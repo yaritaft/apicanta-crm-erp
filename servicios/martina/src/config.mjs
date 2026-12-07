@@ -9,6 +9,10 @@ const aqui = path.dirname(fileURLToPath(import.meta.url));
 export const RAIZ = path.resolve(aqui, "..");
 export const DATOS = path.join(RAIZ, "datos");
 
+function leerJson(archivo) {
+  try { return JSON.parse(fs.readFileSync(archivo, "utf8")); } catch { return {}; }
+}
+
 function leerEnv(archivo) {
   if (!fs.existsSync(archivo)) return {};
   const fuera = {};
@@ -29,8 +33,18 @@ export const config = {
   /* Mientras se prueba, Martina sólo le contesta a estas personas (mails de Slack, separados por coma).
      Vacío = le contesta a cualquiera del Slack. */
   soloPara: (env.MARTINA_SOLO ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean),
-  /* Juan Cruz pidió usar la IA con criterio («modelos chicos para clasificar»): por eso Haiku por defecto. */
-  modelo: env.MARTINA_MODELO || "claude-haiku-5-5",
+  /* Juan (07/12 noche): Sonnet 5.5 para todo, la inteligencia vive en el VPS. */
+  modelo: env.MARTINA_MODELO || "claude-sonnet-5-5",
+  /* La base del ERP. La clave de servicio sólo abre sesiones de la persona que pregunta (ver base.mjs). */
+  supabaseUrl: env.SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL || "",
+  supabasePublica: env.SUPABASE_PUBLICA || env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "",
+  supabaseServicio: env.SUPABASE_SERVICE_ROLE_KEY || "",
+  /* Escribir tareas en el ERP (crear, editar, borrar, aprobar). Apagado hasta publicar /tareas:
+     si no, las tareas y sus avisos de la campanita apuntan a una pantalla que la gente no tiene. */
+  escribeERP: env.MARTINA_ESCRIBE_ERP === "1",
+  /* Proyecto donde caen las tareas que no dicen de qué proyecto son. */
+  proyectoPorDefecto: env.MARTINA_PROYECTO || "",
+  mailsSlack: leerJson(path.join(RAIZ, "mails-slack.json")),
   /* Audio: en la Mac mlx_whisper (Apple); en Linux, Whisper en CPU con transformers.js (sin compilar nada). */
   whisperMotor: env.MARTINA_WHISPER_MOTOR || (process.platform === "darwin" ? "mlx" : "transformers"),
   whisperModelo: env.MARTINA_WHISPER || (process.platform === "darwin" ? "mlx-community/whisper-large-v3-turbo" : "onnx-community/whisper-large-v3-turbo"),

@@ -1,0 +1,13 @@
+{
+  "_para_que": "Quién ve cada sección del BOS de Notion (Manu, 07/12/2026). La API de Notion no dice los permisos por persona: Martina filtra con esta tabla. Sólo cuenta el BOS; el Notion VIEJO y el NUEVO se ignoran.",
+  "_ven_todo": ["Yari Taft", "Manuel Pérez"],
+  "Núcleo del negocio": { "quien": "todos", "nivel": "lectura" },
+  "Comercial": { "quien": ["director comercial", "closers", "Aldana Ytz"] },
+  "Marketing": { "quien": ["Aldana Ytz", "Agustin Sica"] },
+  "Contenido": { "quien": ["Aldana Ytz", "Agustin Sica"] },
+  "Operaciones": { "quien": ["Manuel Pérez"] },
+  "Finanzas": { "quien": ["Aldana Ytz"] },
+  "Servicio": { "quien": ["Aldana Ytz", "Liliana Riveros"] },
+  "CEO": { "quien": ["Yari Taft"] },
+  "Equipo": { "quien": ["Yari Taft"] }
+}

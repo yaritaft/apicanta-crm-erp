@@ -1,11 +1,13 @@
 /* Martina en Slack: escucha los mensajes directos y las menciones (@Martina), transcribe los
-   audios, propone las tareas con botones y registra lo que se aprueba o descarta. */
+   audios y se los pasa al agente (agente.mjs), que contesta, lee el ERP con los permisos de
+   quien escribe y propone tareas con botones. */
 import { config, faltantes, hoyAR } from "./config.mjs";
 import { api, bajarArchivo, conectar, equipoDeSlack } from "./slack.mjs";
 import { esAudio, transcribir, prepararAudio } from "./audio.mjs";
-import { pensar } from "./cerebro.mjs";
+import { atender, TABLAS_DE_CANAL } from "./agente.mjs";
+import { cuentaDe, comoPersona, hayBase } from "./base.mjs";
 import * as P from "./propuestas.mjs";
-import { bloquesDeTarea, textoPlano, vistaEditar, leerVistaEditar } from "./mensajes.mjs";
+import { bloquesDeTarea, textoPlano, vistaEditar, leerVistaEditar, bloquesBorrar } from "./mensajes.mjs";
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 
@@ -27,7 +29,7 @@ async function elEquipo() {
 const nombreDe = (id) => equipo.find((p) => p.id === id)?.nombre ?? "";
 
 const yo = await api("auth.test");
-log(`Soy ${yo.user} (${yo.user_id}) en ${yo.team}. Modelo: ${config.modelo}.${config.soloPara.length ? ` En prueba: sólo para ${config.soloPara.length} persona(s).` : ""}`);
+log(`Soy ${yo.user} (${yo.user_id}) en ${yo.team}. Modelo: ${config.modelo}. Base: ${hayBase() ? "conectada" : "sin conectar"}. Escribe en el ERP: ${config.escribeERP ? "sí" : "no"}.${config.soloPara.length ? ` En prueba: sólo para ${config.soloPara.length} persona(s).` : ""}`);
 
 const vistos = new Set();
 
@@ -66,14 +68,27 @@ async function atenderMensaje(ev) {
   if (transcripto) texto = [texto, transcripto].filter(Boolean).join("\n\n");
   if (!texto) return;
 
-  const r = await pensar({ texto, deQuien: autor?.nombre ?? "alguien del equipo", equipo: gente, hoy: hoyAR(), esAudio: Boolean(transcripto) });
-  log(`Mensaje de ${autor?.nombre ?? ev.user}: ${r.tareas.length} tarea(s). Tokens: ${r.uso?.input_tokens ?? "?"} entrada (${r.uso?.cache_read_input_tokens ?? 0} de caché), ${r.uso?.output_tokens ?? "?"} salida.`);
+  const lugar = ev.channel_type === "im" ? "privado" : "canal";
+  let cuenta = null;
+  if (hayBase()) cuenta = await cuentaDe(autor?.mail).catch((e) => { log(`Cuenta de ${autor?.nombre}: ${e.message}`); return null; });
+  const r = await atender({
+    clave: `${ev.channel}:${hilo}`, texto, esAudio: Boolean(transcripto), lugar, hoy: hoyAR(), equipoSlack: gente,
+    persona: { nombre: autor?.nombre ?? "alguien del equipo", mail: autor?.mail ?? "", cuenta },
+  });
+  log(`Mensaje de ${autor?.nombre ?? ev.user} (${lugar}): ${r.propuestas.length} propuesta(s), tablas [${r.tablas.join(", ")}]${r.cambios.length ? `, ${r.cambios.join(", ")}` : ""}. Tokens: ${r.uso.input_tokens} entrada (${r.uso.cache_read_input_tokens} de caché), ${r.uso.output_tokens} salida.`);
 
-  let encabezado = r.pregunta || r.respuesta || "listo";
+  /* En un canal, si la respuesta usó datos que no son de tareas (alumnos, cobros…), le llega sólo a quien preguntó. */
+  const sensible = lugar === "canal" && r.tablas.some((t) => !TABLAS_DE_CANAL.has(t));
+  let encabezado = r.texto;
   if (transcripto) encabezado = `> _${transcripto.length > 600 ? `${transcripto.slice(0, 600)}…` : transcripto}_\n\n${encabezado}`;
-  await api("chat.postMessage", { channel: ev.channel, thread_ts: hilo, text: encabezado });
+  if (sensible) {
+    await api("chat.postEphemeral", { channel: ev.channel, user: ev.user, thread_ts: hilo, text: encabezado });
+    await api("chat.postMessage", { channel: ev.channel, thread_ts: hilo, text: "te lo mandé sólo a vos, es info que no ve todo el canal 🫶" });
+  } else {
+    await api("chat.postMessage", { channel: ev.channel, thread_ts: hilo, text: encabezado });
+  }
 
-  for (const t of r.tareas) {
+  for (const t of r.propuestas) {
     const tarea = {
       id: P.nuevoId(), ...t, estado: "propuesta",
       origen: transcripto ? "audio" : "slack", propuestaDe: autor?.nombre ?? ev.user, autorSlack: ev.user,
@@ -82,6 +97,9 @@ async function atenderMensaje(ev) {
     const m = await api("chat.postMessage", { channel: ev.channel, thread_ts: hilo, text: textoPlano(tarea), blocks: bloquesDeTarea(tarea, nombreDe) });
     tarea.slack = { canal: ev.channel, ts: m.ts };
     P.agregar([tarea]);
+  }
+  for (const b of r.borrados) {
+    await api("chat.postMessage", { channel: ev.channel, thread_ts: hilo, text: `Borrar «${b.nombre}»?`, blocks: bloquesBorrar(b, ev.user) });
   }
   await api("reactions.remove", { channel: ev.channel, timestamp: ev.ts, name: "eyes" }).catch(() => {});
   await api("reactions.add", { channel: ev.channel, timestamp: ev.ts, name: "white_check_mark" }).catch(() => {});
@@ -94,17 +112,65 @@ async function refrescar(t, motivo) {
   log(`${motivo} → ${t.titulo} (${t.estado})`);
 }
 
+/* La sesión del ERP de quien tocó un botón. */
+async function erpDe(slackId) {
+  await elEquipo();
+  const p = equipo.find((x) => x.id === slackId);
+  const cuenta = hayBase() ? await cuentaDe(p?.mail) : null;
+  return cuenta ? comoPersona(cuenta.email) : null;
+}
+
+/* Del id de Slack al id de equipo del ERP (por el mail). */
+async function miembroDelERP(yo, slackId) {
+  const p = equipo.find((x) => x.id === slackId);
+  if (!p?.mail) return null;
+  const r = await yo.pedir("equipo", { query: `select=id&email=ilike.${encodeURIComponent(p.mail)}&order=activo.desc&limit=1` });
+  return r.ok ? r.datos?.[0]?.id ?? null : null;
+}
+
+/* Al aprobar, si ya se puede escribir en el ERP, la tarea se crea ahí a nombre de quien aprueba. */
+async function pasarAlERP(t, quien) {
+  if (!config.escribeERP || !config.proyectoPorDefecto) return null;
+  const yo = await erpDe(quien);
+  if (!yo) return "sin cuenta";
+  const resp = t.responsable ? await miembroDelERP(yo, t.responsable) : null;
+  const fila = { id: t.id, proyectoId: config.proyectoPorDefecto, nombre: t.titulo, descripcion: t.detalle ?? "",
+    responsables: resp ? [resp] : [], fecha: t.fecha || null, prioridad: t.prioridad ?? "normal",
+    origen: t.origen === "audio" ? "audio" : "martina", propuestaDe: t.propuestaDe ?? null };
+  const r = await yo.pedir("tareas", { method: "POST", body: fila, prefer: "return=minimal" });
+  return r.ok ? "ok" : `error ${r.status}`;
+}
+
 async function atenderBoton(payload) {
   const accion = payload.actions?.[0];
   if (!accion) return;
   const quien = payload.user?.id;
+  if (accion.action_id === "borrar_tarea" || accion.action_id === "no_borrar") {
+    const [id, pidio] = accion.value.split("|");
+    const canal = payload.channel?.id, ts = payload.message?.ts;
+    if (quien !== pidio) return; // sólo quien lo pidió puede confirmar
+    if (accion.action_id === "no_borrar") {
+      await api("chat.update", { channel: canal, ts, text: "listo, no la borro", blocks: [] });
+      return;
+    }
+    const yo = await erpDe(quien);
+    const r = yo ? await yo.pedir("tareas", { method: "DELETE", query: `id=eq.${encodeURIComponent(id)}`, prefer: "return=representation" }) : null;
+    const ok = r?.ok && r.datos?.length;
+    await api("chat.update", { channel: canal, ts, blocks: [],
+      text: ok ? `🗑️ borrada por <@${quien}>` : "uy, no la pude borrar\ncapaz no tenés permiso sobre esa tarea" });
+    log(`borrar ${id} por ${quien}: ${ok ? "ok" : r?.status ?? "sin cuenta"}`);
+    return;
+  }
   const idDelBloque = (accion.block_id ?? "").replace(/^[tr]:/, "");
   const antes = P.buscar(accion.value?.split("|")[0] || idDelBloque);
   if (!antes || antes.estado !== "propuesta") return; // ya aprobada o descartada: no se toca desde la tarjeta
   let t;
   switch (accion.action_id) {
-    case "aprobar":
-      t = P.cambiar(antes.id, { estado: "aprobada", aprobadaPor: quien, aprobadaEn: new Date().toISOString() }); break;
+    case "aprobar": {
+      const enERP = await pasarAlERP(antes, quien).catch((e) => `error ${e.message}`);
+      t = P.cambiar(antes.id, { estado: "aprobada", aprobadaPor: quien, aprobadaEn: new Date().toISOString(), enERP });
+      break;
+    }
     case "descartar":
       t = P.cambiar(antes.id, { estado: "descartada", descartadaPor: quien }); break;
     case "elegir_responsable":
