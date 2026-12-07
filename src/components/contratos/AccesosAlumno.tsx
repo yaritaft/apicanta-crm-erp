@@ -215,6 +215,8 @@ export function AccesosAlumno({ alumno, venta, manual, outboarding, afuera, form
   /* Los grupos de Telegram que hay que pasarle: los que tienen link y los que dejó (le damos uno nuevo al copiar). */
   const linksTelegram = lista.filter((x) => x.plataforma === "telegram" && ((x.estado === "dado" && typeof x.externo.link === "string") || salioDelGrupo(x)));
   const linksZoom = lista.filter((x) => x.plataforma === "zoom" && x.estado === "dado" && typeof x.externo.joinUrl === "string");
+  /* Todo lo de Telegram que tiene vigente: con eso se puede copiar el mensaje (el servidor se fija en el momento qué link le sirve). */
+  const deTelegram = lista.filter((x) => x.plataforma === "telegram" && (x.estado === "dado" || x.estado === "entro"));
 
   async function correr(clave: string, cuerpo: Record<string, unknown>, ok: (j: Record<string, unknown>) => string, copiado = "Copié el mensaje de bienvenida con los links: pegáselo por WhatsApp.") {
     setTrabajando(clave);
@@ -252,12 +254,13 @@ export function AccesosAlumno({ alumno, venta, manual, outboarding, afuera, form
   };
 
   async function copiarMensaje() {
-    const programa = programas.find((p) => p.id === (linksTelegram[0] ?? linksZoom[0])?.programa)?.nombre ?? "tu programa";
+    const programa = programas.find((p) => p.id === (deTelegram[0] ?? linksZoom[0])?.programa)?.nombre ?? "tu programa";
     /* ANTES de copiar, que los links de Telegram le sirvan (Lili, 02/12 y 07/12): si lo sacaron a mano se le levanta la prohibición, y si el link
        venció o ya lo usó y salió del grupo, se le da uno nuevo. Se copian los que devuelve el servidor; si no contesta, los que había. */
     let telegram = linksTelegram.filter((x) => x.estado === "dado").map((x) => ({ nombre: x.recursoNombre, url: String(x.externo.link) }));
     let aviso = "";
-    if (linksTelegram.length) {
+    /* También con «Está en el grupo»: si ya no está (lo sacaron y todavía no se anotó), Telegram lo dice ahora y se le da el link. */
+    if (deTelegram.length) {
       setTrabajando("copiar");
       const j = await pedir({ alumnoId: alumno.id, accion: "destrabar" }).catch(() => null);
       setTrabajando(null);
@@ -357,7 +360,7 @@ export function AccesosAlumno({ alumno, venta, manual, outboarding, afuera, form
             {acciona && afuera && !noSeReanuda && !pagoDeVuelta && (
               <Button sm variante="secondary" icono={<RefreshCcw size={14} />} cargando={trabajando === "reanudar"} onClick={abrirReanudar}>Reanudar accesos</Button>
             )}
-            {linksTelegram.length + linksZoom.length > 0 && <Button sm variante="ghost" icono={<Copy size={14} />} cargando={trabajando === "copiar"} onClick={() => void copiarMensaje()}>Copiar mensaje con links</Button>}
+            {deTelegram.length + linksZoom.length > 0 && <Button sm variante="ghost" icono={<Copy size={14} />} cargando={trabajando === "copiar"} onClick={() => void copiarMensaje()}>Copiar mensaje con links</Button>}
             {acciona && vigentes.length > 0 && (
               <Button sm variante="ghost" icono={<UserMinus size={14} />} onClick={() => setQuitar({ texto: "Se le saca el acceso a todos sus cursos de Wisboo, se lo saca de los grupos de Telegram y se cancela su inscripción a las reuniones de Zoom.", wisboo: true })}>Quitar todo</Button>
             )}
@@ -475,7 +478,7 @@ export function AccesosAlumno({ alumno, venta, manual, outboarding, afuera, form
         <span className="t-label">Accesos</span>
         {prendidos && (
           <div className="row-wrap" style={{ gap: 6 }}>
-            {linksTelegram.length + linksZoom.length > 0 && <Button sm variante="ghost" icono={<Copy size={14} />} cargando={trabajando === "copiar"} onClick={() => void copiarMensaje()}>Copiar mensaje con links</Button>}
+            {deTelegram.length + linksZoom.length > 0 && <Button sm variante="ghost" icono={<Copy size={14} />} cargando={trabajando === "copiar"} onClick={() => void copiarMensaje()}>Copiar mensaje con links</Button>}
             {acciona && <Button sm variante="secondary" icono={<KeyRound size={14} />} onClick={() => setDar(programaSugerido)}>Dar accesos</Button>}
             {acciona && vigentes.length > 0 && (
               <Button sm variante="ghost" icono={<UserMinus size={14} />} onClick={() => setQuitar({ texto: "Se le saca el acceso a todos sus cursos de Wisboo, se lo saca de los grupos de Telegram y se cancela su inscripción a las reuniones de Zoom.", wisboo: true })}>Quitar todo</Button>
