@@ -57,7 +57,8 @@ test("los catálogos de la semilla y del vacío son los mismos objetos (están c
 
 /* Objetos que tienen una propiedad con el mismo nombre que una colección opcional del estado pero NO son el estado de la app: lo que arma el
    importador de Customer Success (`plan`, `lote`), su contador de puntos y el resultado crudo de leer las tablas de la nube (`porTabla`). */
-const NO_ES_EL_ESTADO = new Set(["plan", "lote", "puntos", "porTabla"]);
+/* r: el resultado de importar la planilla de Angelo (sus «proyectos» son de Ajustes); plantilla y armado: las tareas de un SOP (lib/tareas). */
+const NO_ES_EL_ESTADO = new Set(["plan", "lote", "puntos", "porTabla", "r", "plantilla", "armado"]);
 
 /** Las lecturas de una colección opcional del estado que la USAN sin guarda en esa línea: se le pide `.map`, `.length` o un índice, o se la esparce
  *  (`[...e.x]` revienta con undefined). Con guarda (`?? []`, `?.`) no revienta, y tampoco si sólo se la pasa de largo —un argumento
@@ -89,7 +90,7 @@ test("el buscador de lecturas sin guarda marca el uso de una colección opcional
 });
 
 test("las colecciones opcionales (seguimientos, testimonios, resells, revisionesCv, gastosRecurrentes, chatLecturas, fotosPerfil, gruposWpp, registrosPorWebinar, costosWpp) siempre se leen con ?? []", () => {
-  assert.deepEqual([...OPCIONALES].sort(), ["chatLecturas", "costosWpp", "fotosPerfil", "gastosRecurrentes", "gruposWpp", "registrosPorWebinar", "resells", "revisionesCv", "seguimientos", "testimonios"], "cambió el conjunto de colecciones opcionales: revisá cada lugar que las lee");
+  assert.deepEqual([...OPCIONALES].sort(), ["chatLecturas", "costosWpp", "fotosPerfil", "gastosRecurrentes", "gruposWpp", "objetivos", "plantillas", "proyectos", "registrosPorWebinar", "resells", "revisionesCv", "seguimientos", "tareaComentarios", "tareas", "testimonios"], "cambió el conjunto de colecciones opcionales: revisá cada lugar que las lee");
   const sinGuarda: string[] = [];
   const recorrer = (dir: string) => {
     for (const f of readdirSync(dir)) {

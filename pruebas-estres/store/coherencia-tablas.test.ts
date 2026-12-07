@@ -28,7 +28,7 @@ const DEL_SERVIDOR = ["registros_webinar", "whatsapp_lector", "whatsapp_grupos",
 /* Qué colección del estado es cada tabla (lo que no coincide por nombre). */
 const CLAVE_DE_TABLA: Record<string, string> = {
   seguimiento_alumnos: "seguimientos", gastos_recurrentes: "gastosRecurrentes", revisiones_cv: "revisionesCv", ad_insights: "adInsights", chat_lecturas: "chatLecturas", fotos_perfil: "fotosPerfil",
-  etapas_servicio: "etapasServicio", tipos_cuenta: "tiposCuenta",
+  etapas_servicio: "etapasServicio", tipos_cuenta: "tiposCuenta", tarea_comentarios: "tareaComentarios",
 };
 
 /* ---------- Leer store.ts ---------- */
@@ -139,6 +139,8 @@ test("la siembra pone cada padre antes que su hijo (claves foráneas del SQL)", 
   const orden = SIEMBRA.map((s) => s.tabla);
   for (const fk of FKS) {
     if (!orden.includes(fk.hijo)) continue;
+    /* La que se apunta a sí misma (tareas.madreId): la madre va antes en el mismo lote (lib/tareas/acciones.ts). */
+    if (fk.padre === fk.hijo) continue;
     if (!orden.includes(fk.padre)) {
       /* El padre no se siembra: tiene que sobrevivir al vaciado, o la restauración cortaría a la mitad. */
       assert.ok(!VACIADO.includes(fk.padre), `${fk.hijo}.${fk.columna} apunta a ${fk.padre}, que se vacía pero no se siembra`);
@@ -150,7 +152,7 @@ test("la siembra pone cada padre antes que su hijo (claves foráneas del SQL)", 
 
 test("el vaciado borra cada hijo antes que su padre", () => {
   for (const fk of FKS) {
-    if (!VACIADO.includes(fk.hijo) || !VACIADO.includes(fk.padre)) continue;
+    if (!VACIADO.includes(fk.hijo) || !VACIADO.includes(fk.padre) || fk.padre === fk.hijo) continue;
     assert.ok(VACIADO.indexOf(fk.hijo) < VACIADO.indexOf(fk.padre), `${fk.hijo} tiene que vaciarse antes que ${fk.padre} (${fk.hijo}.${fk.columna}, ${fk.archivo})`);
   }
 });
@@ -165,7 +167,8 @@ test("cada tabla con LEEN/EDITAN existe en TABLAS o es una tabla del servidor co
 
 test("las tablas de TABLAS que no están en EDITAN son las de «sólo dueños», y ahí la base dice lo mismo", () => {
   /* chat_lecturas: cada uno escribe sólo la suya (los tildes del chat, supabase/chat-adjuntos.sql). */
-  const LIBRES = new Set(["actividad", "preferencias", "chat_lecturas", "fotos_perfil"]);
+  /* Las de proyectos y tareas las usa todo el equipo: qué ve y borra cada uno lo decide la RLS (supabase/proyectos.sql). */
+  const LIBRES = new Set(["actividad", "preferencias", "chat_lecturas", "fotos_perfil", "proyectos", "tareas", "tarea_comentarios", "objetivos", "plantillas"]);
   const sinEditan = (TABLAS as readonly string[]).filter((t) => !(t in EDITAN) && !LIBRES.has(t)).sort();
   assert.deepEqual(sinEditan, ["equipo", "honorarios", "liquidaciones", "tipos_cuenta"], "cambió el conjunto de tablas que sólo escribe un dueño");
   const tc = archivosSql().find((a) => a.nombre === "supabase/tipos-cuenta.sql")!.texto;
@@ -176,7 +179,7 @@ test("las tablas de TABLAS que no están en EDITAN son las de «sólo dueños»,
 test("lo que sólo escriben los dueños y se siembra tiene que estar en TABLAS_DE_DUENOS (si no, restaurar siendo otro tipo de cuenta corta la siembra)", () => {
   /* La UI sólo deja restaurar al dueño (Ajustes → Datos), así que hoy no se llega. Pero el store no lo verifica:
      la regla «las de dueños se saltean» es la que impide dejar la base a la mitad. */
-  const soloDuenos = (TABLAS as readonly string[]).filter((t) => !(t in EDITAN) && t !== "actividad" && t !== "chat_lecturas" && t !== "fotos_perfil");
+  const soloDuenos = (TABLAS as readonly string[]).filter((t) => !(t in EDITAN) && !["actividad", "chat_lecturas", "fotos_perfil", "proyectos", "tareas", "tarea_comentarios", "objetivos", "plantillas"].includes(t));
   const faltan = soloDuenos.filter((t) => SIEMBRA.some((s) => s.tabla === t) && !TABLAS_DE_DUENOS.has(t));
   assert.deepEqual(faltan, ["equipo"], "si esto cambia, actualizá el test y el hallazgo");
 });

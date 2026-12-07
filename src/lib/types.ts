@@ -1052,6 +1052,12 @@ export interface EstadoApp {
   resells?: Resell[];
   /* La revisión de CVs de Customer Success (supabase/revision-cv.sql). */
   revisionesCv?: RevisionCv[];
+  /* Proyectos y tareas (supabase/proyectos.sql, lib/tareas/tipos.ts). */
+  proyectos?: import("./tareas/tipos").Proyecto[];
+  tareas?: import("./tareas/tipos").Tarea[];
+  tareaComentarios?: import("./tareas/tipos").ComentarioTarea[];
+  objetivos?: import("./tareas/tipos").Objetivo[];
+  plantillas?: import("./tareas/tipos").Plantilla[];
   /* Hasta dónde le llegó y leyó cada uno el chat de cada ficha (supabase/chat-adjuntos.sql). */
   chatLecturas?: ChatLectura[];
   /* La foto de perfil de cada uno (supabase/fotos-perfil.sql): la piden al entrar y se ve en el chat. */

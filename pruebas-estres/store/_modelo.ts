@@ -13,7 +13,7 @@ import type { BaseFalsa, Fila } from "./_nube";
 
 export const CLAVE_DE_TABLA: Record<string, string> = {
   seguimiento_alumnos: "seguimientos", gastos_recurrentes: "gastosRecurrentes", revisiones_cv: "revisionesCv", ad_insights: "adInsights", chat_lecturas: "chatLecturas", fotos_perfil: "fotosPerfil",
-  etapas_servicio: "etapasServicio", tipos_cuenta: "tiposCuenta",
+  etapas_servicio: "etapasServicio", tipos_cuenta: "tiposCuenta", tarea_comentarios: "tareaComentarios",
 };
 export const claveDe = (tabla: string) => CLAVE_DE_TABLA[tabla] ?? tabla;
 

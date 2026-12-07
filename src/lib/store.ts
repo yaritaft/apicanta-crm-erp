@@ -95,6 +95,12 @@ export const estadoSync = () => sync;
 /** Los ids de los resells en memoria: para saber cuáles se borraron en la base (components/cs/ResellsEnVivo.tsx). */
 export const snapshotDeResells = (): ID[] => (snapshot().resells ?? []).map((r) => r.id);
 export const errorSync = () => ultimoError;
+/* Lo mínimo del store para las acciones que viven en su propio archivo (lib/tareas/acciones.ts): leer, guardar en memoria y mandar a la base. */
+export const nucleo = {
+  snapshot: (): EstadoApp => snapshot(),
+  guardar: (e: EstadoApp) => guardar(e),
+  empujar: (op: Op) => empujar(op),
+};
 
 function marcar(s: EstadoSync, error = "") {
   if (s === sync && error === ultimoError) return;
@@ -780,6 +786,12 @@ export async function cargarDeLaNube(): Promise<void> {
       resells: (porTabla.resells ?? []) as Resell[],
       /* Opcional: sin supabase/revision-cv.sql, ninguna. */
       revisionesCv: (porTabla.revisiones_cv ?? []) as RevisionCv[],
+      /* Opcionales: sin supabase/proyectos.sql, ninguno. */
+      proyectos: (porTabla.proyectos ?? []) as EstadoApp["proyectos"],
+      tareas: (porTabla.tareas ?? []) as EstadoApp["tareas"],
+      tareaComentarios: (porTabla.tarea_comentarios ?? []) as EstadoApp["tareaComentarios"],
+      objetivos: (porTabla.objetivos ?? []) as EstadoApp["objetivos"],
+      plantillas: (porTabla.plantillas ?? []) as EstadoApp["plantillas"],
       /* Opcional: sin la tabla de supabase/chat-adjuntos.sql, el chat queda sin tildes de leído. */
       chatLecturas: (porTabla.chat_lecturas ?? []) as ChatLectura[],
       /* Opcional: sin supabase/fotos-perfil.sql, todos con sus iniciales. */
@@ -840,6 +852,7 @@ function ordenDeSiembra(e: EstadoApp): [string, unknown[]][] {
     ["arqueos", e.arqueos ?? []],
     ["traspasos", e.traspasos ?? []],
     ["gastos_recurrentes", e.gastosRecurrentes ?? []],
+    ["proyectos", e.proyectos ?? []], ["plantillas", e.plantillas ?? []], ["objetivos", e.objetivos ?? []], ["tareas", e.tareas ?? []], ["tarea_comentarios", e.tareaComentarios ?? []],
     ["actividad", e.actividad],
     /* Sin FK desde alumnos a propósito (ver alumnos-servicio.sql): puede ir
        al final sin romper el orden de nadie. */
@@ -886,6 +899,7 @@ async function vaciarNube() {
      es, no borran nada (RLS) y no dan error. */
   const orden = [
     "liquidaciones", "honorarios",
+    "tarea_comentarios", "tareas", "objetivos", "plantillas", "proyectos",
     "actividad", "fotos_perfil", "chat_lecturas", "comentarios", "arqueos", "traspasos", "gastos_recurrentes", "campos", "metas", "devoluciones", "pagos", "movimientos", "cuotas", "ventas", "gastos",
     "campanias", "reportes", "sesiones", "seguimiento_alumnos", "testimonios", "resells", "revisiones_cv", "alumnos", "leads", "contactos", "webinars",
     "etapas", "equipo", "embudos", "procesadores", "productos",
