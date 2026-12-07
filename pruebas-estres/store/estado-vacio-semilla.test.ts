@@ -57,8 +57,9 @@ test("los catálogos de la semilla y del vacío son los mismos objetos (están c
 
 /* Objetos que tienen una propiedad con el mismo nombre que una colección opcional del estado pero NO son el estado de la app: lo que arma el
    importador de Customer Success (`plan`, `lote`), su contador de puntos y el resultado crudo de leer las tablas de la nube (`porTabla`). */
-/* r: el resultado de importar la planilla de Angelo (sus «proyectos» son de Ajustes); plantilla y armado: las tareas de un SOP (lib/tareas). */
-const NO_ES_EL_ESTADO = new Set(["plan", "lote", "puntos", "porTabla", "r", "plantilla", "armado"]);
+/* r: el resultado de importar la planilla de Angelo (sus «proyectos» son de Ajustes); plantilla y armado: las tareas de un SOP (lib/tareas).
+   d: lo que devuelve useDatosTareas (components/tareas/datos.ts), que ya trae cada colección con su «?? []»; g: un grupo de la lista. */
+const NO_ES_EL_ESTADO = new Set(["plan", "lote", "puntos", "porTabla", "r", "plantilla", "armado", "d", "g"]);
 
 /** Las lecturas de una colección opcional del estado que la USAN sin guarda en esa línea: se le pide `.map`, `.length` o un índice, o se la esparce
  *  (`[...e.x]` revienta con undefined). Con guarda (`?? []`, `?.`) no revienta, y tampoco si sólo se la pasa de largo —un argumento

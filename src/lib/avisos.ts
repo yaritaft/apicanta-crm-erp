@@ -24,6 +24,8 @@ export interface Aviso {
   /* Su nombre, para decir de qué ficha es. */
   persona: string | null;
   comentarioId: ID | null;
+  /* Proyectos y tareas: el aviso de una tarea (asignada, comentada, @mención) lleva a ella. Opcional: los avisos de antes no lo traen. */
+  tareaId?: ID | null;
   leidoEn: string | null;
   creadoEn: string;
 }

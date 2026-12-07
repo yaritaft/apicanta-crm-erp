@@ -332,17 +332,17 @@ test("el inicio de cualquier tipo que ve algo es una pantalla de su menú, con y
   assert.ok(conMenu > tipos / 2);
 });
 
-test("los tipos de fábrica siguen con su menú de siempre", () => {
+test("los tipos de fábrica siguen con su menú de siempre (más Proyectos y tareas, que es de todos y va al final)", () => {
   const menus: Record<string, string[]> = {
     closer: ["/mis-llamadas", "/mi-panel", "/crm", "/agenda", "/ventas", "/cerrar-el-dia", "/cargar-venta"],
-    setter: ["/mi-panel", "/leads", "/crm", "/agenda"],
-    director: ["/panel", "/mi-panel", "/leads", "/crm", "/agenda", "/ventas", "/clientes", "/webinars", "/formularios", "/grupos-whatsapp"],
+    setter: ["/mi-panel", "/leads", "/crm", "/agenda", "/tareas"],
+    director: ["/panel", "/mi-panel", "/leads", "/crm", "/agenda", "/ventas", "/clientes", "/webinars", "/formularios", "/grupos-whatsapp", "/tareas"],
     /* Administración llega a Ajustes por Finanzas (20/11): ve sólo el Catálogo, para las cuentas recaudadoras. */
-    admin: ["/panel", "/ventas", "/clientes", "/finanzas", "/finanzas/saldos", "/finanzas/flujo", "/finanzas/end-of-day", "/finanzas/resultados", "/finanzas/transacciones", "/finanzas/ventas-y-cash", "/ajustes"],
+    admin: ["/panel", "/ventas", "/clientes", "/finanzas", "/finanzas/saldos", "/finanzas/flujo", "/finanzas/end-of-day", "/finanzas/resultados", "/finanzas/transacciones", "/finanzas/ventas-y-cash", "/ajustes", "/tareas"],
     /* El CRM y la Agenda para mirar (Agustín, 26/10); sin «Mi panel», que es de quien trabaja las llamadas. */
-    marketing: ["/panel", "/leads", "/crm", "/agenda", "/webinars", "/formularios", "/grupos-whatsapp", "/marketing", "/marketing?nivel=conciliacion"],
+    marketing: ["/panel", "/leads", "/crm", "/agenda", "/webinars", "/formularios", "/grupos-whatsapp", "/marketing", "/marketing?nivel=conciliacion", "/tareas"],
     /* «Simulacros» (Lili, 23/10): la clase de entrevistas de los martes. */
-    customer_success: ["/mi-panel", "/clientes", "/alumnos", "/alumnos?seccion=pipeline", "/reportes", "/simulacros", "/consultas", "/mensajes-automaticos", "/alumnos?seccion=hoy", "/alumnos?seccion=clientes"],
+    customer_success: ["/mi-panel", "/clientes", "/alumnos", "/alumnos?seccion=pipeline", "/reportes", "/simulacros", "/consultas", "/mensajes-automaticos", "/alumnos?seccion=hoy", "/alumnos?seccion=clientes", "/tareas"],
   };
   const inicios: Record<string, string> = { closer: "/mis-llamadas", setter: "/mi-panel", director: "/panel", admin: "/panel", marketing: "/panel", customer_success: "/mi-panel" };
   for (const [id, esperado] of Object.entries(menus)) {

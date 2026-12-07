@@ -43,24 +43,25 @@ function tipoAlAzar(r: Azar, i: number): TipoCuenta {
 
 /* «Clientes del programa» (antes «Seguimiento») es /alumnos?seccion=clientes; la pantalla de Alumnos todavía entiende ?seccion=seguimiento
    como alias (alumnos/page.tsx), pero el menú ya no lo usa. */
+/* Todos menos el closer (menú mínimo) terminan en Proyectos y tareas: es de todo el equipo. */
 const MENU_ESPERADO: Record<string, { menu: string[]; inicio: string }> = {
   dueno: {
     menu: ["/panel", "/mi-panel", "/leads", "/crm", "/agenda", "/ventas", "/clientes", "/webinars", "/formularios", "/grupos-whatsapp", "/marketing", "/marketing?nivel=conciliacion", "/alumnos", "/alumnos?seccion=pipeline", "/reportes",
-      "/simulacros", "/consultas", "/mensajes-automaticos", "/alumnos?seccion=hoy", "/alumnos?seccion=clientes", "/finanzas", "/finanzas/saldos", "/finanzas/flujo", "/finanzas/end-of-day", "/finanzas/resultados", "/finanzas/transacciones", "/finanzas/ventas-y-cash", "/equipo", "/ajustes"],
+      "/simulacros", "/consultas", "/mensajes-automaticos", "/alumnos?seccion=hoy", "/alumnos?seccion=clientes", "/finanzas", "/finanzas/saldos", "/finanzas/flujo", "/finanzas/end-of-day", "/finanzas/resultados", "/finanzas/transacciones", "/finanzas/ventas-y-cash", "/equipo", "/ajustes", "/tareas"],
     inicio: "/panel",
   },
   equipo: {
     menu: ["/panel", "/mi-panel", "/leads", "/crm", "/agenda", "/ventas", "/clientes", "/webinars", "/formularios", "/grupos-whatsapp", "/marketing", "/marketing?nivel=conciliacion", "/alumnos", "/alumnos?seccion=pipeline", "/reportes",
-      "/simulacros", "/consultas", "/mensajes-automaticos", "/alumnos?seccion=hoy", "/alumnos?seccion=clientes", "/finanzas", "/finanzas/saldos", "/finanzas/flujo", "/finanzas/end-of-day", "/finanzas/resultados", "/finanzas/transacciones", "/finanzas/ventas-y-cash", "/ajustes"],
+      "/simulacros", "/consultas", "/mensajes-automaticos", "/alumnos?seccion=hoy", "/alumnos?seccion=clientes", "/finanzas", "/finanzas/saldos", "/finanzas/flujo", "/finanzas/end-of-day", "/finanzas/resultados", "/finanzas/transacciones", "/finanzas/ventas-y-cash", "/ajustes", "/tareas"],
     inicio: "/panel",
   },
-  director: { menu: ["/panel", "/mi-panel", "/leads", "/crm", "/agenda", "/ventas", "/clientes", "/webinars", "/formularios", "/grupos-whatsapp"], inicio: "/panel" },
+  director: { menu: ["/panel", "/mi-panel", "/leads", "/crm", "/agenda", "/ventas", "/clientes", "/webinars", "/formularios", "/grupos-whatsapp", "/tareas"], inicio: "/panel" },
   closer: { menu: ["/mis-llamadas", "/mi-panel", "/crm", "/agenda", "/ventas", "/cerrar-el-dia", "/cargar-venta"], inicio: "/mis-llamadas" },
-  setter: { menu: ["/mi-panel", "/leads", "/crm", "/agenda"], inicio: "/mi-panel" },
-  admin: { menu: ["/panel", "/ventas", "/clientes", "/finanzas", "/finanzas/saldos", "/finanzas/flujo", "/finanzas/end-of-day", "/finanzas/resultados", "/finanzas/transacciones", "/finanzas/ventas-y-cash", "/ajustes"], inicio: "/panel" },
-  marketing: { menu: ["/panel", "/leads", "/crm", "/agenda", "/webinars", "/formularios", "/grupos-whatsapp", "/marketing", "/marketing?nivel=conciliacion"], inicio: "/panel" },
+  setter: { menu: ["/mi-panel", "/leads", "/crm", "/agenda", "/tareas"], inicio: "/mi-panel" },
+  admin: { menu: ["/panel", "/ventas", "/clientes", "/finanzas", "/finanzas/saldos", "/finanzas/flujo", "/finanzas/end-of-day", "/finanzas/resultados", "/finanzas/transacciones", "/finanzas/ventas-y-cash", "/ajustes", "/tareas"], inicio: "/panel" },
+  marketing: { menu: ["/panel", "/leads", "/crm", "/agenda", "/webinars", "/formularios", "/grupos-whatsapp", "/marketing", "/marketing?nivel=conciliacion", "/tareas"], inicio: "/panel" },
   customer_success: {
-    menu: ["/mi-panel", "/clientes", "/alumnos", "/alumnos?seccion=pipeline", "/reportes", "/simulacros", "/consultas", "/mensajes-automaticos", "/alumnos?seccion=hoy", "/alumnos?seccion=clientes"],
+    menu: ["/mi-panel", "/clientes", "/alumnos", "/alumnos?seccion=pipeline", "/reportes", "/simulacros", "/consultas", "/mensajes-automaticos", "/alumnos?seccion=hoy", "/alumnos?seccion=clientes", "/tareas"],
     inicio: "/mi-panel",
   },
 };
@@ -106,7 +107,8 @@ test("3000 tipos al azar: cada item del menú es una ruta que sus áreas ven, de
       assert.ok(nivelDeRuta(a, h) >= 1, `${h}: no la ve`);
       /* Equipo y honorarios: de los dueños, salvo para quien tiene el permiso «Liquidación» (Aldana, 26/10). */
       if (area === "equipo") assert.ok(nivelEn(a, "liquidacion") >= 1, `${h}: sólo con el permiso «Liquidación»`);
-      else assert.ok(areasDeRuta(h).some((x) => nivelEn(a, x) >= 1), `${h}: ninguna de sus áreas la deja ver`);
+      /* Lo común (Proyectos y tareas) no es de un área: lo ve quien ve alguna. */
+      else if (area !== "comun") assert.ok(areasDeRuta(h).some((x) => nivelEn(a, x) >= 1), `${h}: ninguna de sus áreas la deja ver`);
     }
     /* Y al revés: lo que su menú muestra es TODO lo que puede usar (en el menú que le toca): lo que ve y, si guarda algo, lo que edita. */
     for (const i of lista.flatMap((g) => g.items)) assert.equal(menu.includes(i.href), nivelDeRuta(a, i.href) >= nivelMinimo(i), `${i.href}`);

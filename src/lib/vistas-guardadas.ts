@@ -36,6 +36,8 @@ export const PARAM_VISTA = "v";
 export const DE_UN_USO = new Set([
   "nuevo", "ver", "editar", "ficha", "vista", "venta", "hoja", "registro", "persona", "anuncio", "compartida",
   "meta", "code", "error", "error_code", "error_description",
+  /* Proyectos y tareas: el panel de una tarea abierta por link o por la campanita. */
+  "tarea",
 ]);
 
 const esDePagina = (k: string) => k === "pag" || k.startsWith("pag-");

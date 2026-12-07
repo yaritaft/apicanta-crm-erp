@@ -116,6 +116,8 @@ export function Campanita() {
     }
     /* Un pedido de acceso se resuelve en Equipo: ahí se le cambia el tipo o lo que ve el tipo. */
     if (a.tipo === "acceso") { router.push("/equipo?seccion=accesos"); return; }
+    /* Una tarea (asignada, comentada, una @mención en sus comentarios): el detalle se abre arriba de Mis tareas. */
+    if (a.tareaId) { router.push(`/tareas?tarea=${encodeURIComponent(a.tareaId)}`); return; }
     /* El recordatorio del formulario semanal de los lunes (lib/reporte-recordatorio.ts): quién lo completó y a quién le llegó. */
     /* Un testimonio o una llamada de resell que falta completar (recordatorio de Customer Success): lo pendiente está en su panel. */
     if (a.tipo === "testimonio-pendiente" || a.tipo === "resell-pendiente") { router.push("/mi-panel"); return; }

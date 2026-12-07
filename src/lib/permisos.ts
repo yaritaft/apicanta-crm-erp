@@ -388,7 +388,7 @@ const RUTAS_TAMBIEN: Record<string, AreaId[]> = {
 
 /* De qué área es cada pantalla, por el comienzo de la ruta. "equipo" es
    Equipo y honorarios: sólo los dueños, no se reparte. */
-const RUTAS: [string, AreaId | "equipo"][] = [
+const RUTAS: [string, AreaId | "equipo" | "comun"][] = [
   ["/panel", "panel"],
   ["/leads", "leads"],
   ["/crm", "crm"],
@@ -419,15 +419,18 @@ const RUTAS: [string, AreaId | "equipo"][] = [
   ["/equipo", "equipo"],
   ["/ajustes", "ajustes"],
   ["/documentacion", "ajustes"],
+  /* Proyectos y tareas (Martina, 12/2026): de todo el equipo, no de un área. "comun" = la usa entera quien entra a la app con
+     alguna área; un tipo que no ve nada, tampoco ve esto. Qué tareas ve cada uno lo decide la tarea (privada, responsables). */
+  ["/tareas", "comun"],
 ];
 
 /** Todas las áreas que dejan ver una pantalla: la suya y, si las tiene, las de `RUTAS_TAMBIEN`. */
 export function areasDeRuta(ruta: string): AreaId[] {
   const area = areaDeRuta(ruta);
-  return [...(area && area !== "equipo" ? [area] : []), ...(RUTAS_TAMBIEN[ruta.split("?")[0]] ?? [])];
+  return [...(area && area !== "equipo" && area !== "comun" ? [area] : []), ...(RUTAS_TAMBIEN[ruta.split("?")[0]] ?? [])];
 }
 
-export function areaDeRuta(ruta: string): AreaId | "equipo" | null {
+export function areaDeRuta(ruta: string): AreaId | "equipo" | "comun" | null {
   const r = ruta.split("?")[0];
   return RUTAS.find(([p]) => r === p || r.startsWith(`${p}/`))?.[1] ?? null;
 }
@@ -440,6 +443,7 @@ export function nivelDeRuta(a: MiAcceso | null | undefined, ruta: string): 0 | 1
   if (area === null) return 2;
   /* Equipo y honorarios: entera, sólo los dueños; quien tiene «Liquidación» entra a la liquidación (la página decide qué solapas). */
   if (area === "equipo") return nivelDeLiquidacion(a);
+  if (area === "comun") return esDueno(a) || AREAS.some((x) => nivelEn(a, x.id) >= 1) ? 2 : 0;
   let nivel: 0 | 1 | 2 = 0;
   for (const x of areasDeRuta(ruta)) {
     /* Mi panel es de quien trabaja las llamadas; mirar el CRM no alcanza (Marketing lo ve desde el 26/10 y no tiene nada ahí). */

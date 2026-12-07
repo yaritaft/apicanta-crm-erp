@@ -4,9 +4,9 @@ import {
   ClipboardCheck, PhoneCall, ListChecks, FileInput, UserRound, CalendarCheck, TrendingUp, ArrowLeftRight, GitMerge, MessagesSquare, ChartLine,
   CircleDollarSign,
 } from "lucide-react";
-import { BookOpen, MessageCircleQuestion, Mic, Send, SquareKanban } from "lucide-react";
+import { BookOpen, ListTodo, MessageCircleQuestion, Mic, Send, SquareKanban } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { esCuentaDeCloser, nivelDeRuta, nivelEn, type MiAcceso } from "@/lib/permisos";
+import { areaDeRuta, esCuentaDeCloser, nivelDeRuta, nivelEn, type MiAcceso } from "@/lib/permisos";
 
 /* Quién ve cada item lo dice su ruta (lib/permisos: areaDeRuta): Equipo y
    honorarios, sólo los dueños; el resto, según el tipo de cuenta. */
@@ -96,6 +96,14 @@ export const NAV: GrupoNav[] = [
       { href: "/ajustes", texto: "Ajustes", icono: Settings, ayuda: "Cómo funciona la app: el catálogo, el CRM, las conexiones y los datos" },
     ],
   },  GRUPO_EMPRESA,
+  {
+    /* Proyectos y tareas (Martina, 12/2026): el Blue Tasks de Blue OS. Es de todo el equipo (área "comun" en lib/permisos), así que va
+       al final: no es el inicio de nadie. El menú mínimo del closer no lo trae (por link se abre igual). */
+    titulo: "Equipo",
+    items: [
+      { href: "/tareas", texto: "Proyectos y tareas", icono: ListTodo, ayuda: "Tus tareas, cada proyecto en lista, tablero o Gantt, los objetivos atados a los KPIs y lo que propone Martina" },
+    ],
+  },
 ];
 
 /* El menú del closer (una cuenta que ve sólo lo suyo): pocas entradas y nada
@@ -170,5 +178,6 @@ export function inicioPara(a: MiAcceso | null): string {
   /* Customer Success (Alumnos y Clientes, sin Dashboard, CRM ni Ventas)
      arranca en Mi panel (lo que le toca hoy), no en Clientes. */
   if (nivelDeRuta(a, "/alumnos") > 0 && ["/panel", "/crm", "/leads", "/ventas"].every((r) => nivelDeRuta(a, r) === 0)) return "/mi-panel";
-  return navPara(a).flatMap((g) => g.items).find((i) => i.href !== RUTA_DOCUMENTACION)?.href ?? "/panel";
+  /* Ni Documentación ni lo común a todos (Proyectos y tareas) son el inicio: el inicio es la primera pantalla de su trabajo. */
+  return navPara(a).flatMap((g) => g.items).find((i) => i.href !== RUTA_DOCUMENTACION && areaDeRuta(i.href) !== "comun")?.href ?? "/panel";
 }

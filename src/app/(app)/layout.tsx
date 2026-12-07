@@ -5,6 +5,7 @@ import { Puerta } from "@/components/shell/Puerta";
 import { FichaGlobal } from "@/components/ficha/FichaGlobal";
 import { DevolucionGlobal } from "@/components/devoluciones/DevolucionGlobal";
 import { ResellsEnVivo } from "@/components/cs/ResellsEnVivo";
+import { TareasEnVivo } from "@/components/tareas/TareasEnVivo";
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -18,6 +19,8 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           <DevolucionGlobal />
           {/* La agenda de resells al día sin recargar: la escribe Calendly desde el servidor. */}
           <ResellsEnVivo />
+          {/* Proyectos y tareas: lo que asigna otro o propone Martina aparece sin recargar. */}
+          <TareasEnVivo />
         </Shell>
       </Puerta>
     </SoloCliente>

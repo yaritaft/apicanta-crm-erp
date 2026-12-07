@@ -1,0 +1,2591 @@
+/* ==================================================================
+   Blue Tasks v2 (Blue OS) traído a Apicanta el 07/12/2026.
+   Abajo va el CSS de Blue OS TAL CUAL (globals.css «.bt2» + css/bt2-*.css).
+   Este primer bloque es el puente: Blue OS habla de --text-primary, --bg-2,
+   --negative…; acá cada uno cae al token de Apicanta (violeta de ambiente,
+   naranja para la acción). Va scopeado a .bt2: los menús se dibujan en un
+   portal con la clase .bt2 para que les llegue (components/tareas/piezas.tsx).
+   ================================================================== */
+.bt2 {
+  --text-primary: var(--ink);
+  --text-secondary: var(--ink-muted);
+  --text-tertiary: var(--ink-subtle);
+  --text-disabled: color-mix(in srgb, var(--ink-subtle) 55%, transparent);
+  --text-on-accent: var(--on-accent);
+  --accent-ink: var(--accent-text);
+  --bg-1: var(--surface-000);
+  --bg-2: var(--surface-100);
+  --bg-3: var(--surface-200);
+  --bg-4: var(--surface-300);
+  --bg-row-hover: color-mix(in srgb, var(--surface-200) 70%, transparent);
+  --border-subtle: var(--border);
+  --border-default: color-mix(in srgb, var(--border) 60%, var(--border-strong));
+  --negative: var(--danger);
+  --negative-bg: var(--danger-soft);
+  --positive: var(--success);
+  --positive-bg: var(--success-soft);
+  --warning-bg: var(--warning-soft);
+  --shadow-1: var(--shadow-sm);
+  --shadow-2: var(--shadow-md);
+  --shadow-3: var(--shadow-lg);
+  --ring-focus: 0 0 0 2px var(--focus);
+  --bh-black: #000;
+  --bh-white: #fff;
+  --app-zoom: 1;
+  --text-caption: 11px;
+  --text-dense: 12px;
+  --text-small: 13px;
+  --text-body: 14px;
+  --text-heading: 18px;
+  --text-title: 22px;
+  --font-medium: 500;
+  --font-bold: 600;
+  --line-body: 1.5;
+  --tracking: -0.01em;
+  --ease-parabola: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
+  --dur-fast: 120ms;
+  --dur-base: 200ms;
+  color: var(--text-primary);
+}
+
+/* ---------------- Blue OS: globals.css (.bt2) ---------------- */
+/* =====================================================================
+   BLUE TASKS v2  ·  Objetivos · Mis tareas · la lista de un departamento
+   ---------------------------------------------------------------------
+   El rediseño que armó Marcos (handoff del 20 sep 2026) portado a la app.
+   Todo vive scopeado bajo `.bt2` para no cruzarse con nada — incluida la
+   piel vieja de ClickUp (`.bt-root`), que convive hasta que se retire.
+
+   TRES DECISIONES DE ESTE BLOQUE, PARA NO RE-DISCUTIRLAS:
+
+   1 · LOS COLORES FUNCIONALES SON TOKENS Y TIENEN LOS DOS TEMAS. El diseño
+       vino en claro (fondo #F7F8FB, tarjetas blancas), que es casi idéntico
+       al theme claro de la app (--bg-1 #F4F6FA, --bg-2 #FFFFFF). Todo lo
+       estructural sale de los tokens semánticos y lo único propio son los
+       colores de ESTADO y PRIORIDAD, que son parte del vocabulario del
+       producto: el valor de abajo es el del theme OSCURO (que es el default
+       de la app) y el de `[data-theme="light"]` es el literal del diseño.
+
+   2 · LA TIPOGRAFÍA SALE DE LA ESCALA, NO DEL MOCKUP. El diseño pide 14 /
+       13,5 / 12,5 / 11,5 px; la escala de la marca tiene 15 · 13 · 12 · 11.
+       Se usa la escala (regla dura del 21 ago 2026: ningún componente elige
+       su tamaño a ojo). Lo que el mockup codifica —y lo que se respeta— es
+       la JERARQUÍA: nombre > dato > etiqueta de columna. Medio píxel no la
+       cambia; inventar cuatro tamaños nuevos sí rompe el sistema.
+
+   3 · LAS COLUMNAS SE DECLARAN UNA VEZ (`--bt2-cols`) y la usan el
+       encabezado y las filas. Es lo que garantiza que el rótulo y su dato
+       estén en la misma vertical: con dos declaraciones, cualquier cambio
+       desalinea una de las dos y nadie se entera hasta la captura.
+   ===================================================================== */
+
+/* Los colores de los seis DEPARTAMENTOS. Van en `:root` y no adentro de `.bt2` porque
+   el MENÚ LATERAL también los usa, y el menú vive afuera del módulo.
+   Los valores de `[data-theme="light"]` son los literales del handoff de Marcos; los de
+   arriba son su versión para el tema OSCURO, que es el default de la app — el negro de
+   «Personales» sobre fondo oscuro no se vería, y un cuadradito invisible en el menú no
+   es una decisión de diseño, es un bug. */
+:root {
+  --bt2-depto-personales:     #E2E8F5;
+  --bt2-depto-asistencia-ceo: #97A3BE;
+  --bt2-depto-marketing:      #F08886;
+  --bt2-depto-ventas:         #F6C859;
+  --bt2-depto-servicio:       #35C79E;
+  --bt2-depto-operaciones:    #6FA3FF;
+  /* La TINTA que va ENCIMA de cada color. En oscuro los seis son claros, así que el
+     texto va en negro; en claro cinco son oscuros (texto blanco) y el amarillo de
+     Ventas pide tinta oscura. Va por token y no «blanco siempre» porque blanco sobre
+     el amarillo de marca da 1,9:1 — ilegible, y es la clase de detalle que sólo se ve
+     cuando alguien no puede leer el rótulo de su propio departamento. */
+  --bt2-ink-personales: #05070C; --bt2-ink-asistencia-ceo: #05070C;
+  --bt2-ink-marketing: #05070C;  --bt2-ink-ventas: #3A2E00;
+  --bt2-ink-servicio: #05070C;   --bt2-ink-operaciones: #05070C;
+}
+[data-theme="light"] {
+  --bt2-depto-personales:     #05070C;
+  --bt2-depto-asistencia-ceo: #434B61;
+  --bt2-depto-marketing:      #D45453;
+  --bt2-depto-ventas:         #F6C859;
+  --bt2-depto-servicio:       #1F7A66;
+  --bt2-depto-operaciones:    #408FF7;
+  --bt2-ink-personales: #FFFFFF; --bt2-ink-asistencia-ceo: #FFFFFF;
+  --bt2-ink-marketing: #FFFFFF;  --bt2-ink-ventas: #3A2E00;
+  --bt2-ink-servicio: #FFFFFF;   --bt2-ink-operaciones: #FFFFFF;
+}
+
+.bt2 {
+  /* LA BASE DE LETRA DE LAS MAQUETAS (22 sep). El body de la app va en 300 y los botones lo
+     heredan, así que en Tareas todo lo que no declaraba peso salía liviano y gris: los
+     números de Objetivos, la edad, la fecha, los conteos. Las siete maquetas usan 400 y
+     un espaciado de −0,01em; acá se fija para todo el módulo de una vez. */
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  /* NADA DE LETRA DE MENOS DE 12 PX en Tareas y Objetivos (regla de pantalla de Marcos).
+     El token de la app, `--text-caption`, vale 11 px y lo usan las pastillas, los títulos
+     de los menús y los rótulos chicos. Cambiarlo en la raíz movería el resto de la app,
+     que es de Juanchi; acá se usa uno propio y la regla queda cumplida dentro del módulo.
+     Va con `12px` de respaldo en cada uso porque los menús se dibujan en un portal, fuera
+     de `.bt2`, y ahí esta variable no llega. */
+  --bt2-caption: 12px;
+  /* Estados — valores del theme OSCURO (default de la app). */
+  /* IDEA se queda con el gris que tenía «sin iniciar», y «sin iniciar» pasa a un gris
+     con MÁS presencia (pedido de Marcos, 21 sep). Ojo con la palabra: sobre fondo oscuro
+     «más presencia» es más claro, no más oscuro — un gris más oscuro acá desaparecería.
+     Lo que se conserva en los dos temas es la relación, o sea que la idea se lee más
+     apagada que la tarea que ya está lista para empezar. */
+  --bt2-st-idea: #7C8698;
+  --bt2-st-sin:  #B4BCCA;
+  --bt2-st-prog: #FFC53D;
+  --bt2-st-rev:  #FF8A4C;
+  --bt2-st-corr: #F1706D;
+  --bt2-st-comp: #4ADE80;
+  /* Prioridades */
+  --bt2-pri-urgente: #F1706D;
+  --bt2-pri-alta:    #FFC53D;
+  --bt2-pri-media:   #6FA3FF;
+  --bt2-pri-baja:    #7A8BA8;
+  /* Las PASTILLAS de cada grupo, con los valores literales del handoff (PILL_ST, PILL_PRI,
+     los tramos de Mis tareas y el violeta del calendario). No llevan versión oscura a
+     propósito: una pastilla trae su propio fondo y su propia tinta, así que se lee igual
+     sobre el fondo claro que sobre el oscuro. Cada una va con SU tinta — blanco sobre el
+     amarillo de «en progreso» daría 1,9:1. */
+  --bt2-pill-cal: #4E46B3;        --bt2-pill-cal-ink: #FFFFFF;
+  --bt2-pill-idea: #8D8D8D;       --bt2-pill-sin: #454F63;        --bt2-pill-prog: #E8A500;       --bt2-pill-prog-ink: #3A2E00;
+  --bt2-pill-rev: #B8531C;        --bt2-pill-corr: #B63936;       --bt2-pill-comp: #3A7D53;
+  --bt2-pill-urgente: #B3261E;    --bt2-pill-alta: #E8A500;       --bt2-pill-alta-ink: #3A2E00;
+  --bt2-pill-media: #2F74D6;      --bt2-pill-baja: #5E677E;
+  /* «Hoy» es el ACENTO, así que sigue la regla espejo (oscuro #3D7FFF · claro #10069F, jamás
+     cruzados): en claro da el #10069F del handoff; en oscuro, el acento del tema oscuro. */
+  --bt2-pill-atrasadas: #B63936;  --bt2-pill-hoy: var(--accent);  --bt2-pill-manana: #4E46B3;
+  --bt2-pill-semana: #434B61;     --bt2-pill-siguiente: #5E677E;  --bt2-pill-adelante: #8D8D8D;
+  --bt2-pill-ink: #FFFFFF;
+  --bt2-pill-ink-osc: #05070C;   /* la tinta oscura para fondos claros (ver `tintaSobre`) */
+  /* La barra de la selección múltiple. Va OSCURA en los dos temas a propósito, como la
+     de ClickUp: es una capa que flota encima de la lista y tiene que leerse como algo
+     de otro plano, no como una tarjeta más. */
+  --bt2-lote-bg: #11141C;
+  --bt2-lote-fg: #FFFFFF;
+  --bt2-lote-borrar: #FF9A94;
+  /* Medidas del handoff (§densidad) */
+  /* 36px es el alto EXACTO de la maqueta (medido en su fuente, `height:36px` en las
+     diez filas de la lista). Estaba en 42, o sea más suelta que el diseño — al lado de
+     la maqueta se notaba como otra densidad. */
+  --bt2-h-fila: 42px;
+  --bt2-h-mis: 54px;
+  --bt2-h-obj: 66px;
+  /* ⚠️ EL NOMBRE TIENE PISO Y LAS DEMÁS CEDEN PRIMERO. Con `minmax(0, 1fr)` y seis
+     columnas rígidas (576px), la barra lateral abierta —253px, y se abre sola al pasar
+     el mouse— dejaba al nombre en 78px con el texto dibujado en 22, o sea la columna
+     que importa desaparecía y la fila desbordaba 30px comiéndose «Objetivo» (medido el
+     21 sep 2026 en producción, ventana de 1088px de layout). Ahora el nombre no baja de
+     220px y lo que se achica es Responsable · Fecha · Calendario · Prioridad · Edad ·
+     Objetivo, que siguen leyéndose porque cada una tiene su propio piso. */
+  /* Los pisos salen del CONTENIDO más ancho de cada columna, no de un número redondo:
+     «Responsable» mide 66px a 11px, la pastilla «Q1 · FEB · S3» mide 86 y «Prioridad»
+     con su bandera 70. Con pisos más bajos el encabezado se leía «Respo…» y la pastilla
+     del calendario «Q3 · SEP · …», que es justo lo que no pasa en la maqueta. */
+  /* ⚠️ EL PISO DE CADA COLUMNA TIENE QUE ENTRARLE AL RÓTULO, que casi siempre es más
+     ancho que el dato. «Responsable» mide ~66px a 11px y su celda sólo lleva un avatar
+     de 24, así que un piso pensado para el dato (46) cortaba el encabezado en
+     «Responsa…» con la fila medio vacía al lado. Los otros seis ya estaban medidos
+     contra su rótulo; éste era el que faltaba. */
+  /* Los topes de la maqueta (Responsable 76, Fecha 88, Calendario 96, Prioridad 90, Edad 70,
+     Objetivo 156, con 12 de hueco), y al final 28px para el menú «…» de cada fila (22 sep).
+     Con Objetivo en 108 el nombre del objetivo salía cortado en casi todas las filas. */
+  /* 22 sep, más tarde: Marcos pidió achicar Objetivo, Edad, Prioridad y un poco Responsable y
+     Fecha para darle ese ancho al nombre, sin que se corte ningún rótulo ni el dato. Cada
+     piso es el del rótulo o el dato más ancho a 12,5 px («Responsable» 70, «Urgente» con la
+     bandera 66, «406 días» 52, «Ninguno» 72). */
+  /* 1 oct 2026: el nombre no baja de 400 px (unos 60 caracteres). Si la tarjeta no da para las
+     siete columnas, la lista se mueve de costado en vez de achicar el nombre (Marcos: «si la
+     pantalla es muy angosta, añadí scroll lateral para que no acorte tanto el largo del nombre»).
+     Lo que igual no entra sale entero en el globo del mouse (`NombreEnFila`). */
+  --bt2-piso-nombre: 400px;
+  --bt2-cols:
+    minmax(var(--bt2-piso-nombre), 1fr) minmax(70px, 72px) minmax(52px, 64px) minmax(86px, 96px)
+    minmax(66px, 74px) minmax(52px, 56px) minmax(72px, 120px) 28px;
+  --bt2-gap-cols: 10px;
+  font-variant-numeric: tabular-nums;
+}
+[data-theme="light"] .bt2 {
+  --bt2-st-idea: #8D8D8D;   /* el gris clarito que tenía «sin iniciar» */
+  --bt2-st-sin:  #5E677E;   /* el gris más oscuro que pidió Marcos */
+  --bt2-st-prog: #E8A500;
+  --bt2-st-rev:  #DC682A;
+  --bt2-st-corr: #B63936;
+  --bt2-st-comp: #4D9568;
+  --bt2-pri-urgente: #D93A2B;
+  --bt2-pri-alta:    #E8A500;
+  --bt2-pri-media:   #408FF7;
+  --bt2-pri-baja:    #9AA0B0;
+}
+
+/* ── Cascarón full-bleed (mismo patrón que .typ-bleed: el scroll vive
+      adentro del contenido y el menú de la izquierda no se mueve) ── */
+.bt2-bleed {
+  position: relative; display: flex; flex-direction: column;
+  height: calc(100dvh / var(--app-zoom, 1));
+  overflow: hidden; background: var(--bg-1);
+}
+@media (max-width: 767px) { .bt2-bleed { height: calc(100dvh - 56px); } }
+.bt2-main { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 14px; padding: 22px 26px 24px; overflow-y: auto; }
+@media (max-width: 767px) { .bt2-main { padding: 14px 12px 40px; } }
+
+.bt2-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.bt2-head h1 { margin: 0; font-size: var(--text-title); font-weight: var(--font-bold); letter-spacing: -0.025em; }
+.bt2-head .bt2-sub { font-size: var(--text-small); color: var(--text-tertiary); }
+.bt2-esp { flex: 1; }
+.bt2-ico-depto { width: 34px; height: 34px; border-radius: var(--radius-md); display: flex; align-items: center; justify-content: center; flex: none; color: #FFFFFF; }
+
+/* ── Tarjeta contenedora ──
+   `flex: none` NO es detalle: `.bt2-main` es una columna flex que scrollea, y una
+   tarjeta con `overflow: hidden` tiene alto mínimo CERO — sin esto se encoge al alto
+   de la pantalla y corta su contenido sin dejar scrollear (medido el 21 sep: «Asignadas
+   a mí» mostraba 622 px de 1.965). La lista del departamento, que sí scrollea ADENTRO
+   de su tarjeta, lo pisa con `flex: 1; min-height: 0` en línea. */
+.bt2-card {
+  background: var(--bg-2); border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg); overflow: hidden;
+  display: flex; flex-direction: column; flex: none;
+}
+.bt2-card-pad { padding: 14px 18px 10px; }
+
+/* ── Botones ── */
+.bt2-btn {
+  height: 34px; padding: 0 13px; border-radius: var(--radius-md);
+  border: 1px solid var(--border-default); background: var(--bg-2);
+  color: var(--text-secondary); font-size: var(--text-dense); font-weight: var(--font-medium);
+  display: inline-flex; align-items: center; gap: 7px; cursor: pointer;
+  transition: background var(--dur-fast) var(--ease-parabola), border-color var(--dur-fast) var(--ease-parabola);
+}
+.bt2-btn:hover { background: var(--bg-4); }
+.bt2-btn.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); }
+.bt2-btn-primario {
+  height: 34px; padding: 0 15px; border-radius: var(--radius-md); border: 0;
+  background: var(--accent); color: var(--text-on-accent);
+  font-size: var(--text-dense); font-weight: var(--font-medium);
+  display: inline-flex; align-items: center; gap: 7px; cursor: pointer;
+}
+.bt2-btn-primario:hover { background: var(--accent-hover); }
+.bt2-ico-btn {
+  width: 28px; height: 28px; border-radius: var(--radius-sm); border: 0; background: none;
+  color: var(--text-tertiary); display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+}
+.bt2-ico-btn:hover { background: var(--bg-4); color: var(--text-secondary); }
+.bt2 button:focus-visible, .bt2 a:focus-visible, .bt2 [tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 8px; }
+
+/* La banda de un DEPARTAMENTO en la lista de todas las tareas. Cruza la tarjeta de lado
+   a lado, como la de Objetivos: es el divisor de primer nivel y tiene que leerse antes
+   que las pastillas de grupo que van adentro. */
+.bt2-depto-banda {
+  display: flex; align-items: center; gap: 9px;
+  height: 34px; margin: 0 -16px 10px; padding: 0 22px;
+  font-size: var(--text-small); letter-spacing: 0.01em;
+}
+.bt2-grupo + .bt2-depto-banda,
+div + div > .bt2-depto-banda:first-child { margin-top: 22px; }
+
+/* ── Grupos (los divisores tipo ClickUp) ── */
+.bt2-lista-scroll { flex: 1; min-height: 0; overflow: auto; padding: 12px 16px 20px; }
+.bt2-grupo-cuerpo { padding-left: 22px; }
+@media (max-width: 767px) {
+  .bt2-lista-scroll { padding: 8px 6px 16px; }
+  .bt2-grupo-cuerpo { padding-left: 0; }
+}
+.bt2-grupo { display: flex; flex-direction: column; }
+.bt2-grupo + .bt2-grupo { margin-top: 22px; }
+.bt2-grupo-head { height: 34px; display: flex; align-items: center; gap: 10px; }
+.bt2-pastilla {
+  font-size: var(--text-dense); font-weight: var(--font-medium);
+  border-radius: var(--radius-sm); padding: 3px 10px; white-space: nowrap;
+}
+.bt2-conteo { font-size: var(--text-dense); color: var(--text-tertiary); }
+.bt2-caret { width: 22px; height: 22px; border: 0; background: none; color: var(--text-tertiary); display: flex; align-items: center; justify-content: center; cursor: pointer; border-radius: 6px; }
+.bt2-caret:hover { background: var(--bg-4); }
+
+/* ── La grilla de la lista ── */
+.bt2-cols-head {
+  display: grid; grid-template-columns: var(--bt2-cols); gap: var(--bt2-gap-cols);
+  align-items: center; height: 32px; padding: 0 8px 0 28px;
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: var(--bt2-caption, 12px); font-weight: var(--font-medium); color: var(--text-tertiary);
+  /* Nunca más angosta que la suma de los pisos de sus columnas: si la tarjeta no da, la fila se
+     sale y `.bt2-lista-scroll` se mueve de costado (1 oct 2026). Lo mismo en `.bt2-fila`. */
+  min-width: min-content;
+}
+.bt2-cols-head > span { text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bt2-cols-head > span:first-child { text-align: left; padding-left: 13px; }
+/* `position: relative` y 28px de sangría a la izquierda: ahí vive la CASILLA de
+   selección, que va afuera de la grilla a propósito. Adentro de la celda del nombre
+   empujaría el texto 21px a la derecha, y el pedido era el contrario. */
+.bt2-fila {
+  position: relative;
+  display: grid; grid-template-columns: var(--bt2-cols); gap: var(--bt2-gap-cols);
+  align-items: center; min-height: var(--bt2-h-fila); padding: 0 8px 0 28px;
+  border-bottom: 1px solid var(--border-subtle);
+  transition: background var(--dur-fast) var(--ease-parabola);
+  min-width: min-content;
+}
+.bt2-fila:hover { background: var(--bg-row-hover); }
+/* La fila entera abre la tarea, así que el cursor lo dice en todo su ancho. */
+/* El ícono de una celda vacía. Apagado, y se aviva al pasar el mouse por la fila para
+   que se vea que la celda se toca. */
+.bt2-hueco { display: inline-flex; color: var(--text-disabled); }
+.bt2-fila:hover .bt2-hueco { color: var(--text-tertiary); }
+.bt2-fila.abrible, .bt2-mis-fila.abrible { cursor: pointer; }
+.bt2-fila.marcada { background: var(--accent-soft); }
+
+/* ── La casilla de selección (estilo ClickUp) ──
+   Escondida hasta que pasás el mouse por la fila, o hasta que YA elegiste algo
+   (`.bt2-card.eligiendo`): mientras no estás eligiendo, una casilla delante de cada
+   nombre es ruido. Se dibuja con `opacity` y no con `display` para que el foco del
+   teclado la siga alcanzando. */
+.bt2-check {
+  width: 16px; height: 16px; flex: none; padding: 0; cursor: pointer;
+  border: 1.6px solid var(--border-strong); border-radius: 5px; background: transparent;
+  display: flex; align-items: center; justify-content: center;
+  opacity: 0; transition: opacity var(--dur-fast) var(--ease-parabola);
+}
+.bt2-fila .bt2-check { position: absolute; left: 7px; top: 50%; transform: translateY(-50%); }
+.bt2-fila:hover .bt2-check,
+.bt2-grupo-head:hover .bt2-check,
+.bt2-check:focus-visible,
+.bt2-card.eligiendo .bt2-check { opacity: 1; }
+.bt2-check.on { opacity: 1; background: var(--accent); border-color: var(--accent); }
+
+/* ── La barra de la selección múltiple ──
+   z-index 1250: arriba del panel de detalle (1200) y abajo de los popovers que ella
+   misma abre (1300), que si no salen por detrás de la barra que los disparó. */
+/* ⚠️ Se llama `bt2-lote` y no `bt2-barra`: `.bt2-barra` YA existe y es la barra de
+   avance de Objetivos. Con el nombre repetido, la regla de allá —que está más abajo en
+   el archivo— le ganaba a ésta y la barra salía clara y de 15px de alto (medido). */
+.bt2-lote {
+  position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 1250;
+  display: flex; align-items: center; gap: 6px; max-width: calc(100vw - 32px);
+  padding: 7px 10px; border-radius: var(--radius-lg);
+  background: var(--bt2-lote-bg); box-shadow: var(--shadow-2);
+  overflow-x: auto;
+}
+.bt2-lote-cuenta { font-size: var(--text-dense); color: var(--bt2-lote-fg); white-space: nowrap; padding: 0 4px 0 6px; }
+.bt2-lote-cuenta strong { font-weight: var(--font-bold); }
+.bt2-lote-x {
+  width: 24px; height: 24px; flex: none; border: 0; border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.12); color: var(--bt2-lote-fg); cursor: pointer; font-size: 12px;
+}
+.bt2-lote-x:hover { background: rgba(255, 255, 255, 0.24); }
+.bt2-lote-sep { width: 1px; height: 20px; flex: none; background: rgba(255, 255, 255, 0.18); margin: 0 4px; }
+.bt2-lote-btn {
+  height: 30px; flex: none; display: flex; align-items: center; gap: 7px; padding: 0 11px;
+  border: 0; border-radius: var(--radius-sm); background: transparent; cursor: pointer;
+  font-size: var(--text-dense); color: rgba(255, 255, 255, 0.92); white-space: nowrap;
+}
+.bt2-lote-btn:hover, .bt2-lote-btn.on { background: rgba(255, 255, 255, 0.16); color: var(--bt2-lote-fg); }
+.bt2-lote-btn.borrar { color: var(--bt2-lote-borrar); padding: 0 9px; }
+.bt2-lote-btn.borrar:hover { background: rgba(255, 92, 92, 0.22); color: var(--bt2-lote-fg); }
+/* Confirmando: el tacho se llena de rojo y aparece el número. El color no viaja solo
+   (regla L6), por eso además cambia el texto. */
+.bt2-lote-btn.borrar.confirma { background: var(--bt2-lote-borrar); color: #2A0A08; font-weight: var(--font-medium); }
+.bt2-fila.sel { background: var(--accent-soft); }
+/* ── Cuando la tarjeta es angosta: SCROLL DE COSTADO, no columnas escondidas (1 oct 2026) ──
+   Hasta el 1 oct se escondían columnas por tramos (Calendario y Edad debajo de 805 px de tarjeta,
+   Objetivo debajo de 619) y el nombre se achicaba hasta 200 px. Marcos pidió lo contrario: «si la
+   pantalla es muy angosta, añadí scroll lateral para que no acorte tanto el largo del nombre».
+   Ahora el nombre tiene piso (`--bt2-piso-nombre`), las filas no bajan de la suma de los pisos
+   (`min-width: min-content`) y `.bt2-lista-scroll`, que ya era `overflow: auto`, se mueve de
+   costado. Con las siete columnas en su piso la fila pide 918 px de tarjeta.
+   Decide la tarjeta y no la ventana, porque el mismo monitor da otro ancho con el menú abierto o
+   plegado.
+   En el CELULAR (tarjeta de 539 px o menos) sigue la versión compacta de antes, sin scroll: nombre,
+   responsable y fecha, y el resto en el detalle. Ahí moverse de costado dejaría el «…» de cada
+   fila fuera de la pantalla.
+   ⚠️ `container-type` hace que lo que va en `position: fixed` ADENTRO de la tarjeta se ubique
+   contra ella y no contra la pantalla. Los popovers y la barra de selección múltiple (`.bt2-lote`)
+   se dibujan AFUERA (hermanos de la <section>), y así tienen que seguir. */
+.bt2-lista-card { container: bt2lista / inline-size; }
+@container bt2lista (max-width: 539px) {
+  .bt2-lista-scroll { --bt2-cols: minmax(0, 1fr) 36px 60px 28px; }
+  .bt2-fila > :nth-child(n+4):nth-child(-n+7),
+  .bt2-cols-head > :nth-child(n+4):nth-child(-n+7) { display: none; }
+  .bt2-cols-head > :nth-child(2) { visibility: hidden; }
+  /* Los 28 px de la izquierda se quedan: ahí vive la casilla de selección. */
+  .bt2-fila, .bt2-cols-head { gap: 8px; padding: 0 6px 0 28px; }
+}
+.bt2-nombre { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.bt2-nombre-txt {
+  min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  font-size: var(--text-small); font-weight: var(--font-medium); color: var(--text-primary);
+  background: none; border: 0; padding: 0; text-align: left; cursor: pointer;
+}
+.bt2-nombre-txt:hover { text-decoration: underline; }
+.bt2-fila.cerrada .bt2-nombre-txt { color: var(--text-tertiary); }
+.bt2-fila.milestone .bt2-nombre-txt { font-weight: var(--font-bold); }
+.bt2-celda {
+  height: 30px; border: 0; background: none; border-radius: var(--radius-sm);
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+  font-size: var(--text-dense); color: var(--text-secondary); cursor: pointer; min-width: 0;
+}
+/* Sólo las celdas que SE TOCAN (botones): «Calendario» y «Edad» son texto y no llevan hover. */
+/* Sólo los BOTONES se iluminan (una celda que no abre nada no se disfraza de botón), y con
+   `:where()` para no subir la especificidad: `button.bt2-celda:hover` (0,2,1) le ganaba a
+   `.bt2-celda.abierta` y a `.bt2-editable` (0,2,0), y la celda con su menú abierto se veía
+   gris en vez de marcada (lo cazó el refutador, 21 sep). */
+:where(button).bt2-celda:hover { background: var(--bg-4); }
+.bt2-celda.abierta { background: var(--accent-soft); }
+.bt2-celda span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* La fecha de otro año («30-09-27») mide 46 px y con el ícono de repetir quedan 45: con 1 px
+   menos de hueco entra entera en vez de cortarse en «30-09-…» (24 sep 2026). */
+.bt2-celda-fecha { gap: 5px; }
+/* Modo edición de Objetivos: la celda que se puede cambiar se dibuja como CAJA, como en
+   el handoff (anillo fino + fondo). Sin esto el modo edición sólo se notaba en los campos
+   de texto y el responsable y la fecha parecían fijos. */
+/* Mismo anillo fino y mismo radio que los campos de texto de al lado (maqueta, 22 sep).
+   El `min-width` de 56px lo sacaba de su columna y desalineaba la grilla: el ancho ya
+   lo pone la columna, que es lo que alinea la celda con el rótulo de la cabecera. */
+.bt2-celda.bt2-editable { box-shadow: inset 0 0 0 1px var(--border-default); background: var(--bg-2); border-radius: 7px; padding: 4px 6px; height: auto; min-height: 30px; }
+.bt2-celda.bt2-editable:hover { box-shadow: inset 0 0 0 1px var(--accent); }
+.bt2-chip {
+  font-size: var(--bt2-caption, 12px); font-weight: var(--font-medium);
+  background: var(--bg-4); color: var(--text-secondary);
+  border-radius: 6px; padding: 3px 7px; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; max-width: 100%;
+}
+.bt2-chip.obj { background: var(--accent-soft); color: var(--accent-ink); }
+.bt2-hijas { display: flex; align-items: center; gap: 3px; font-size: var(--bt2-caption, 12px); font-weight: var(--font-medium); color: var(--text-tertiary); border: 1px solid var(--border-subtle); border-radius: 6px; padding: 0 5px; flex: none; }
+.bt2-add {
+  height: 38px; display: flex; align-items: center; gap: 8px; padding: 0 12px 0 34px;
+  font-size: var(--text-dense); color: var(--text-tertiary); background: none; border: 0; cursor: pointer; width: 100%; text-align: left;
+}
+.bt2-add:hover { color: var(--accent-ink); }
+
+/* ── La fila para crear una tarea (modelo ClickUp, 21 sep 2026) ──
+   Se apoya en la tarjeta con un borde de acento para que se lea como algo que está
+   ABIERTO y pendiente de guardar, no como una fila más de la lista. `flex-wrap` porque
+   con la barra lateral abierta y ocho controles no siempre entra en un renglón, y
+   cortar los botones de guardar sería peor que bajarlos. */
+.bt2-nueva {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  min-height: 42px; margin: 2px 0 4px; padding: 5px 8px 5px 6px;
+  border: 1px solid var(--accent); border-radius: var(--radius-md);
+  background: var(--bg-2); box-shadow: var(--shadow-1);
+}
+.bt2-nueva-estado {
+  width: 24px; height: 24px; flex: none; padding: 0; border: 0; background: none;
+  border-radius: var(--radius-sm); cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+}
+.bt2-nueva-estado:hover { background: var(--bg-4); }
+/* El nombre crece con lo que sobra, pero reserva poco: con 220 px de base, elegir DOS personas
+   (dos caras en vez de una) mandaba «Guardar» al renglón de abajo (Marcos, 24 sep 2026: «se rompe
+   el botón si selecciono dos personas al crear una tarea»). Con 120 entran la fila entera y hasta
+   tres caras en el ancho de la lista; en una ventana angosta sigue bajando de renglón, como antes. */
+.bt2-nueva-nombre {
+  flex: 1 1 120px; min-width: 100px; height: 28px;
+  background: none; border: 0; outline: none; font: inherit;
+  font-size: var(--text-small); font-weight: var(--font-medium); color: var(--text-primary);
+}
+.bt2-nueva-nombre::placeholder { color: var(--text-tertiary); font-weight: 400; }
+/* El contador del nombre. Aparece SÓLO pasado el tope y es un aviso, no un candado:
+   cortar el nombre de alguien a la mitad es peor que una fila ancha. */
+.bt2-nueva-largo {
+  flex: none; font-size: var(--bt2-caption, 12px); font-weight: var(--font-medium);
+  color: var(--warning, #E8A500); padding: 0 2px;
+}
+.bt2-nueva-sep { width: 1px; height: 20px; flex: none; background: var(--border-subtle); margin: 0 2px; }
+.bt2-nueva-chip {
+  height: 28px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 9px;
+  border: 1px solid var(--border-subtle); border-radius: var(--radius-sm);
+  background: var(--bg-1); cursor: pointer;
+  font-size: var(--text-dense); color: var(--text-tertiary); white-space: nowrap;
+}
+.bt2-nueva-chip:hover { background: var(--bg-4); color: var(--text-secondary); }
+/* «Puesto» = la persona ya eligió un valor. Sin esto, una fila con todo cargado se ve
+   igual que una vacía y hay que leer cada control para saber qué falta. */
+.bt2-nueva-chip.puesto { color: var(--text-primary); border-color: var(--border-default); }
+/* Lo que FALTA para poder guardar, en ámbar. Es la regla de pantalla de Marcos para lo
+   vacío, y acá además dice dónde hay que tocar antes de que el botón se prenda. */
+.bt2-nueva-chip.falta {
+  border-color: var(--bt2-pill-alta); color: var(--bt2-pill-alta);
+  background: color-mix(in srgb, var(--bt2-pill-alta) 12%, transparent);
+}
+.bt2-nueva-chip.on { border-color: var(--accent); color: var(--accent-ink); background: var(--accent-soft); }
+/* CON LA PERSONA ELEGIDA, LA FOTO VA SOLA (Marcos, 22 sep). El anillo gris y el fondo
+   del chip alrededor de una cara la convierten en «un botón que tiene una foto», y lo
+   que se reconoce de un vistazo es la cara. Vacío sigue siendo chip: ahí lo que hay que
+   ver es que FALTA, y para eso está el ámbar. Mientras el selector está abierto queda un
+   halo en vez del borde, así se sabe cuál de los chips abrió el menú. */
+.bt2-nueva-chip.bt2-nueva-cara.puesto {
+  border-color: transparent; background: none; padding: 0; width: 28px; justify-content: center;
+}
+.bt2-nueva-chip.bt2-nueva-cara.puesto:hover { background: none; }
+.bt2-nueva-chip.bt2-nueva-cara.puesto.on { box-shadow: 0 0 0 2px var(--accent-soft); }
+.bt2-nueva-obj { max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
+.bt2-nueva .bt2-btn-primario:disabled { opacity: 0.45; cursor: not-allowed; }
+.bt2-add input { flex: 1; min-width: 0; background: none; border: 0; color: var(--text-primary); font: inherit; outline: none; }
+
+/* ── Popovers ── */
+/* ⚠️ El ancho lo pone cada `Pop` (`ancho`), y el tope es la PANTALLA, no 320 px: con
+   `max-width: 320px` el selector de fecha (476 px, necesita 470) salía cortado —del
+   calendario se veían lunes, martes y miércoles— y con una barra de scroll propia
+   (medido el 21 sep en la lista, el detalle y Objetivos). */
+.bt2-pop {
+  /* z-index ARRIBA del panel de detalle (1200) y del scrim (1190), abajo del toast
+     (1400) y de los modales de la app (2100+). Con el 60 que tenía, TODOS los
+     desplegables que se abren desde el detalle —tipo, estado, responsable, fecha,
+     prioridad, objetivo y área— se dibujaban detrás del propio panel: medido el 21 sep,
+     de los 342px del selector de fecha no había UN punto clickeable. El panel era de
+     solo lectura sin decirlo. */
+  position: absolute; z-index: 1300; min-width: 190px;
+  /* El techo lo pone la VENTANA, no un número. Con `max-width: 320px` el selector de
+     fecha pedía 476 y se dibujaba en 342, así que sus dos columnas (atajos 212 +
+     calendario) no entraban — y la posición ya estaba calculada para 476. */
+  max-width: min(calc(100vw / var(--app-zoom, 1) - 24px), 560px);   /* ÷ zoom: `body{zoom}` agranda el vw */
+  background: var(--bg-3); border: 1px solid var(--border-default);
+  border-radius: var(--radius-md); box-shadow: var(--shadow-2);
+  padding: 6px; display: flex; flex-direction: column; gap: 1px;
+  max-height: min(60dvh, 420px); overflow: auto;
+}
+.bt2-pop-tit { padding: 6px 10px 4px; font-size: var(--bt2-caption, 12px); font-weight: var(--font-bold); text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-tertiary); }
+.bt2-opt {
+  height: 32px; display: flex; align-items: center; gap: 9px; padding: 0 10px;
+  border-radius: var(--radius-sm); border: 0; background: none; cursor: pointer;
+  font-size: var(--text-dense); color: var(--text-primary); text-align: left; width: 100%;
+}
+.bt2-opt:hover { background: var(--bg-4); }
+.bt2-opt.sel { background: var(--accent-soft); font-weight: var(--font-medium); }
+/* ⚠️ EL AVATAR NO ES EL TEXTO. `<Avatar>` dibuja un `<span class="avatar">`, así que
+   con `span:first-of-type` el que se llevaba el `flex: 1` era LA FOTO: en el selector de
+   responsable las caras salían estiradas en óvalos de lado a lado y el nombre apretado
+   al final. Lo flexible es el texto, y la foto tiene su medida. */
+/* La foto del selector va a la MITAD (26 → 13px), como la de ClickUp. En una lista de
+   47 personas el avatar es una ayuda para reconocer, no el protagonista: a 26px la
+   columna de caras pesaba más que los nombres, que es lo que uno viene a leer.
+   Las iniciales de quien no tiene foto van a 12px, como toda letra de la app, y dos no entran
+   en 13: se ve UNA, la primera, centrada. `::first-letter` pide una caja de bloque, por eso
+   `display: block` (como hijo de un flex igual lo sería). */
+.bt2-opt > .avatar { flex: none; width: 13px; height: 13px; display: block; font-size: 0; line-height: 13px; text-align: center; }
+.bt2-opt > .avatar::first-letter { font-size: 12px; }
+.bt2-opt > span:first-of-type:not(.avatar) { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.bt2-opt > .avatar + span { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+/* El buscador del selector de personas, pegado arriba mientras la lista scrollea. */
+.bt2-buscar {
+  position: sticky; top: -6px; z-index: 1; margin: -6px -6px 4px; padding: 8px 8px 6px;
+  background: var(--bg-3); border-bottom: 1px solid var(--border-subtle);
+  display: flex; align-items: center; gap: 7px;
+}
+.bt2-buscar svg { flex: none; color: var(--text-tertiary); }
+.bt2-buscar input {
+  flex: 1; min-width: 0; height: 28px; border: 0; background: none; outline: none;
+  font: inherit; font-size: var(--text-dense); color: var(--text-primary);
+}
+.bt2-buscar input::placeholder { color: var(--text-tertiary); }
+.bt2-vacio-pop { padding: 10px; font-size: var(--bt2-caption, 12px); color: var(--text-tertiary); }
+.bt2-sep { height: 1px; background: var(--border-subtle); margin: 4px 0; }
+
+/* ── Selector de fecha ── */
+/* 456 = 212 de atajos + 244 del calendario (7 × 32 + 20 de aire). Con 470 no entraba en los
+   462 útiles del desplegable de 476 y aparecía una barra de scroll horizontal. */
+.bt2-dp { display: flex; min-width: 456px; }
+@media (max-width: 767px) { .bt2-dp { min-width: 0; flex-direction: column; } }
+.bt2-dp-atajos { width: 212px; flex: none; border-right: 1px solid var(--border-subtle); padding: 6px; display: flex; flex-direction: column; gap: 1px; }
+@media (max-width: 767px) { .bt2-dp-atajos { width: auto; border-right: 0; border-bottom: 1px solid var(--border-subtle); } }
+.bt2-dp-cal { flex: 1; padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 6px; }
+.bt2-dp-mes { display: flex; align-items: center; gap: 6px; font-size: var(--text-small); font-weight: var(--font-bold); }
+.bt2-dp-grid { display: grid; grid-template-columns: repeat(7, 32px); }
+.bt2-dp-dow { height: 24px; display: flex; align-items: center; justify-content: center; font-size: var(--bt2-caption, 12px); font-weight: var(--font-medium); color: var(--text-tertiary); }
+.bt2-dp-dia { height: 29px; border: 0; background: none; border-radius: var(--radius-sm); font-size: var(--text-dense); color: var(--text-primary); cursor: pointer; }
+.bt2-dp-dia:hover { background: var(--bg-4); }
+.bt2-dp-dia.otro { color: var(--text-disabled); }
+.bt2-dp-dia.hoy { font-weight: var(--font-bold); box-shadow: inset 0 0 0 1px var(--accent); }
+.bt2-dp-dia.elegido { background: var(--accent); color: var(--text-on-accent); font-weight: var(--font-bold); }
+
+/* ── Mis tareas ── */
+.bt2-mis-cols { display: grid; grid-template-columns: var(--bt2-mis-cols); gap: 12px; align-items: center; height: 30px; padding: 0 4px; border-bottom: 1px solid var(--border-subtle); font-size: var(--bt2-caption, 12px); font-weight: var(--font-medium); color: var(--text-tertiary); }
+.bt2-mis-fila { display: grid; grid-template-columns: var(--bt2-mis-cols); gap: 12px; align-items: center; min-height: var(--bt2-h-mis); padding: 6px 4px; border-bottom: 1px solid var(--border-subtle); }
+.bt2-mis-fila:hover { background: var(--bg-row-hover); }
+.bt2-mis-obj { display: flex; justify-content: center; min-width: 0; }
+.bt2-mis-card { container: bt2mis / inline-size; }
+.bt2-migaja { font-size: var(--bt2-caption, 12px); color: var(--text-tertiary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bt2-mis-nombre { font-size: var(--text-small); font-weight: var(--font-medium); color: var(--text-primary); background: none; border: 0; padding: 0; text-align: left; cursor: pointer; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.bt2-mis-nombre:hover { text-decoration: underline; }
+.bt2-vencida { color: var(--negative); font-weight: var(--font-medium); }
+
+/* ── Objetivos ── */
+.bt2-obj-head {
+  display: grid; grid-template-columns: var(--bt2-obj-cols); gap: 10px; align-items: center;
+  height: 38px; padding: 0 14px; font-size: var(--bt2-caption, 12px); font-weight: var(--font-medium);
+}
+.bt2-obj-fila { display: grid; grid-template-columns: var(--bt2-obj-cols); gap: 10px; align-items: center; min-height: var(--bt2-h-obj); padding: 8px 14px; border-bottom: 1px solid var(--border-subtle); }
+.bt2-obj-fila:hover { background: var(--bg-row-hover); }
+.bt2-obj-nombre { font-size: var(--text-small); font-weight: var(--font-medium); color: var(--text-primary); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; text-align: left; }
+.bt2-obj-ddc { font-size: var(--text-dense); color: var(--text-tertiary); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; text-align: left; }
+.bt2-barra { position: relative; height: 8px; border-radius: 4px; background: var(--bg-4); overflow: hidden; }
+.bt2-barra > span { position: absolute; inset: 0 auto 0 0; border-radius: 4px; background: var(--accent); }
+.bt2-barra.off > span { background: var(--negative); }
+.bt2-barra.done > span { background: var(--positive); }
+.bt2-resumen { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 12px; border-radius: var(--radius-full); font-size: var(--text-dense); font-weight: var(--font-medium); }
+.bt2-resumen.off { background: var(--negative-bg); color: var(--negative); }
+.bt2-resumen.on { background: var(--positive-bg); color: var(--positive); }
+.bt2-resumen.done { background: var(--accent-soft); color: var(--accent-ink); }
+.bt2-resumen.sinmeta { background: var(--bg-4); color: var(--text-secondary); }
+/* La pastilla de estado se TOCA para declarar On u Off track (10770, Marcos 22 sep). Tiene
+   la misma cara que la pastilla que se lee: la delatan el cursor y un anillo del color de
+   su propio texto al pasar el mouse, así la columna no se llena de botones que gritan. */
+.bt2-semaforo { border: 0; cursor: pointer; font-family: inherit; font-weight: var(--font-medium); }
+.bt2-semaforo:hover { box-shadow: inset 0 0 0 1px currentColor; }
+.bt2-semaforo:focus-visible { outline: none; box-shadow: var(--ring-focus); }
+.bt2-tabs { display: flex; background: var(--bg-4); border-radius: var(--radius-md); padding: 3px; gap: 2px; }
+.bt2-tab { height: 30px; padding: 0 14px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-secondary); font-size: var(--text-dense); font-weight: var(--font-medium); cursor: pointer; }
+.bt2-tab.on { background: var(--bg-2); color: var(--text-primary); box-shadow: var(--shadow-1); }
+.bt2-vacio { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 48px 20px; border: 1.5px dashed var(--border-default); border-radius: var(--radius-lg); text-align: center; }
+.bt2-vacio-tit { font-size: var(--text-heading); font-weight: var(--font-bold); }
+.bt2-vacio-sub { font-size: var(--text-small); color: var(--text-secondary); max-width: 52ch; }
+
+/* ── El panel de detalle ── */
+.bt2-detalle {
+  /* 690 = 460 × 1,5 (Marcos, 22 sep: «expandí un 50% el pop up de las tareas para que
+     esto no pase», con la vista de subtareas pisándose a 460). */
+  /* 828 = 690 + 138, la mitad de lo que se había agregado (Marcos, 22 sep: primero «aumentá un
+     140% el ancho hacia la izquierda» y después «te pasaste, quería la mitad de lo que
+     expandiste»). Crece hacia la izquierda porque va pegado a la derecha. */
+  position: fixed; top: 0; right: 0; bottom: 0; width: min(828px, 100vw);
+  z-index: 1200; background: var(--bg-2); border-left: 1px solid var(--border-default);
+  box-shadow: var(--shadow-3); display: flex; flex-direction: column;
+  animation: bt2-entrar var(--dur-base) var(--ease-enter);
+}
+@keyframes bt2-entrar { from { transform: translateX(18px); opacity: 0.6; } to { transform: none; opacity: 1; } }
+.bt2-detalle-top { height: 52px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 12px 0 20px; border-bottom: 1px solid var(--border-subtle); }
+.bt2-detalle-cuerpo { flex: 1; min-height: 0; overflow-y: auto; padding: 18px 28px 28px; display: flex; flex-direction: column; gap: 14px; }
+.bt2-detalle h2 { margin: 0; font-size: var(--text-heading); font-weight: var(--font-bold); letter-spacing: -0.02em; text-align: left; background: none; border: 0; color: var(--text-primary); cursor: text; width: 100%; }
+.bt2-seccion { display: flex; flex-direction: column; gap: 8px; padding-top: 12px; border-top: 1px solid var(--border-subtle); }
+.bt2-seccion h3 { margin: 0; font-size: var(--text-small); font-weight: var(--font-bold); }
+/* La barra de formato de la descripción. Aparece sólo mientras se escribe, al lado del
+   título: arriba del campo movería el texto cada vez que se entra a editar. */
+.bt2-formato { display: inline-flex; align-items: center; gap: 2px; }
+.bt2-formato button {
+  width: 26px; height: 26px; padding: 0; border: 0; border-radius: var(--radius-sm);
+  background: none; cursor: pointer; color: var(--text-tertiary);
+  display: flex; align-items: center; justify-content: center;
+  font-size: var(--text-small); font-family: inherit;
+}
+.bt2-formato button:hover { background: var(--bg-4); color: var(--text-primary); }
+
+/* El nombre de la tarea: se lee y se escribe en el mismo lugar y con la misma letra. */
+.bt2-nombre-ver {
+  background: none; border: 0; padding: 2px 6px; margin: 0 -6px; text-align: left;
+  cursor: text; border-radius: var(--radius-sm); width: 100%;
+}
+.bt2-nombre-ver:hover { background: var(--bg-1); }
+.bt2-nombre-edit {
+  width: 100%; margin: 0 -6px; padding: 2px 6px; border: 0; outline: none; background: none;
+  font: inherit; font-size: var(--text-heading); font-weight: var(--font-bold);
+  letter-spacing: -0.02em; color: var(--text-primary);
+}
+
+/* ── Descripción ──
+   Se escribe ENCIMA de lo que se lee. Lo importante es que la caja de edición tenga la
+   MISMA tipografía, el mismo interlineado y el mismo sangrado que el texto dibujado: si
+   no, al entrar y al salir la línea salta y se siente que cambiaste de pantalla. */
+.bt2-desc { overflow-wrap: anywhere; cursor: text; border-radius: var(--radius-sm); margin: 0 -6px; padding: 2px 6px; }
+.bt2-desc:hover { background: var(--bg-1); }
+/* SIN LA MANIJA DE ESTIRAR (22 sep): la misma que se sacó del editor de objetivos. El
+   campo crece solo con lo que se escribe (`field-sizing: content`), así que la manija no
+   tenía trabajo que hacer y sólo dejaba dos rayitas en la esquina. Donde el navegador
+   todavía no entiende `field-sizing`, queda con su alto mínimo y scrollea adentro. */
+.bt2-desc-edit {
+  width: 100%; min-height: 120px; resize: none; field-sizing: content; margin: 0 -6px; padding: 2px 6px;
+  border: 0; outline: none; background: none; font: inherit;
+  font-size: var(--text-dense); line-height: var(--line-body); color: var(--text-primary);
+}
+.bt2-desc-edit::placeholder { color: var(--text-tertiary); }
+/* El menú «/» de la descripción, pegado al renglón donde se escribió la barra. Es un
+   menú flotante chico, con los mismos renglones `.bt2-opt` que el resto de los menús
+   del módulo, así se lee como parte de la misma familia. */
+.bt2-comandos {
+  position: absolute; z-index: 1300; width: 200px; padding: 4px;
+  background: var(--bg-3); border: 1px solid var(--border-default); border-radius: var(--radius-md);
+  box-shadow: var(--shadow-2); display: flex; flex-direction: column;
+}
+/* El ícono tiene su medida y el nombre se lleva el resto. Sin el `:first-of-type` la
+   regla general de `.bt2-opt` le daba `flex: 1` al ÍCONO (es el primer span del botón)
+   y el nombre quedaba empujado a la derecha, como en el avatar del selector de personas. */
+.bt2-comandos .bt2-opt > span.bt2-comandos-ico:first-of-type {
+  flex: none; width: 18px; display: inline-flex; justify-content: center; color: var(--text-secondary);
+}
+.bt2-comandos .bt2-opt > span:last-of-type { flex: 1; min-width: 0; text-align: left; }
+.bt2-desc-vacia {
+  background: none; border: 0; padding: 2px 6px; margin: 0 -6px; text-align: left; cursor: text;
+  font-size: var(--text-dense); line-height: var(--line-body); color: var(--text-tertiary);
+}
+.bt2-desc-vacia:hover { color: var(--text-secondary); }
+
+/* ── Adjuntos ──
+   Un chip por archivo, con el clip, el nombre y el peso. Se parece al chip de objetivo
+   a propósito: en esta pantalla todo lo que es «una cosa con nombre» se lee igual. */
+.bt2-adj { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.bt2-adj:not(:empty) { margin-top: 8px; }
+.bt2-adj-chip {
+  display: inline-flex; align-items: center; max-width: 100%;
+  border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--bg-1);
+}
+.bt2-adj-chip:hover { border-color: var(--border-default); background: var(--bg-4); }
+.bt2-adj-abrir {
+  display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 260px;
+  height: 26px; padding: 0 8px; border: 0; background: none; cursor: pointer;
+  font: inherit; font-size: var(--bt2-caption, 12px); color: var(--text-secondary);
+}
+.bt2-adj-nombre { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.bt2-adj-peso { flex: none; color: var(--text-tertiary); }
+.bt2-adj-x {
+  width: 20px; height: 26px; flex: none; border: 0; background: none; cursor: pointer;
+  color: var(--text-tertiary); font-size: 12px;
+}
+.bt2-adj-x:hover { color: var(--negative); }
+.bt2-adj-sumar {
+  display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 9px;
+  border: 1px dashed var(--border-strong); border-radius: var(--radius-sm); background: none;
+  cursor: pointer; font: inherit; font-size: var(--bt2-caption, 12px); color: var(--text-tertiary);
+}
+.bt2-adj-sumar:hover:not(:disabled) { border-color: var(--accent); color: var(--accent-ink); }
+.bt2-adj-sumar:disabled { opacity: 0.6; cursor: progress; }
+.bt2-adj-error { font-size: var(--bt2-caption, 12px); color: var(--negative); }
+
+/* ── Subtareas ──
+   Cabecera con las que quedan ABIERTAS y su barra, rótulos de columna, y responsable y
+   prioridad a la derecha. Es la misma anatomía que la lista de un departamento: una
+   subtarea sin dueño y sin prioridad es la que se cae, y verlo acá ahorra abrirla. */
+.bt2-sub-head { display: flex; align-items: center; gap: 10px; }
+.bt2-sub-cuenta { font-size: var(--bt2-caption, 12px); color: var(--text-tertiary); }
+.bt2-sub-barra {
+  width: 64px; height: 5px; flex: none; border-radius: 99px; background: var(--bg-4); overflow: hidden;
+}
+.bt2-sub-barra > span { display: block; height: 100%; border-radius: 99px; background: var(--accent); }
+.bt2-sub-barra.llena > span { background: var(--positive); }
+.bt2-sub-cols {
+  display: grid; grid-template-columns: minmax(0, 1fr) 92px 64px 64px; gap: 10px;
+  align-items: center; height: 28px; padding: 0 4px;
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: var(--bt2-caption, 12px); font-weight: var(--font-medium); color: var(--text-tertiary);
+}
+.bt2-sub-cols > span:not(:first-child) { text-align: center; }
+.bt2-sub-fila {
+  width: 100%; min-height: 36px; display: grid; grid-template-columns: minmax(0, 1fr) 92px 64px 64px;
+  gap: 10px; align-items: center; padding: 0 4px;
+  background: none; border: 0; border-bottom: 1px solid var(--border-subtle); text-align: left;
+  cursor: pointer; font: inherit; color: inherit; border-radius: var(--radius-sm);
+}
+.bt2-sub-fila:hover { background: var(--bg-row-hover); }
+.bt2-sub-nombre {
+  display: flex; align-items: center; gap: 9px; min-width: 0;
+  font-size: var(--text-dense); color: var(--text-primary);
+}
+.bt2-sub-nombre > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.bt2-sub-nombre > span.hecha { color: var(--text-tertiary); }
+.bt2-sub-celda { display: flex; align-items: center; justify-content: center; }
+/* Los glifos que dicen que la subtarea TRAE algo. Apagados: acompañan al nombre, no
+   compiten con él. */
+.bt2-sub-glifo { display: inline-flex; flex: none; color: var(--text-disabled); }
+.bt2-sub-fila:hover .bt2-sub-glifo { color: var(--text-tertiary); }
+/* El campo de agregar, sin caja: aparece donde va a quedar la fila nueva. */
+.bt2-sub-campo {
+  width: 100%; height: 34px; padding: 0 4px; border: 0; outline: none; background: none;
+  border-bottom: 1px solid var(--accent); font: inherit;
+  font-size: var(--text-dense); color: var(--text-primary);
+}
+.bt2-sub-campo::placeholder { color: var(--text-tertiary); }
+.bt2-migaja-btn {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  background: none; border: 0; padding: 0; font: inherit; color: var(--text-secondary); cursor: pointer;
+}
+.bt2-migaja-btn:hover { color: var(--accent-ink); text-decoration: underline; }
+.bt2-com { display: flex; gap: 10px; }
+.bt2-com-cuerpo { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.bt2-com-meta { font-size: var(--bt2-caption, 12px); color: var(--text-tertiary); }
+/* El botón de enviar un comentario, redondo y con flecha, como la maqueta. */
+.bt2-enviar {
+  width: 34px; height: 34px; flex: none; padding: 0; border: 0;
+  border-radius: var(--radius-md); background: var(--accent); color: var(--text-on-accent);
+  cursor: pointer; display: flex; align-items: center; justify-content: center;
+}
+.bt2-enviar:hover:not(:disabled) { background: var(--accent-hover); }
+.bt2-enviar:disabled { opacity: 0.4; cursor: not-allowed; }
+.bt2-com-txt { font-size: var(--text-dense); line-height: var(--line-body); color: var(--text-primary); white-space: pre-wrap; overflow-wrap: anywhere; }
+.bt2-hilo { margin-top: 6px; padding-left: 12px; border-left: 2px solid var(--border-subtle); display: flex; flex-direction: column; gap: 8px; }
+.bt2-campo {
+  width: 100%; min-height: 34px; border-radius: var(--radius-md);
+  border: 1px solid var(--border-default); background: var(--bg-1); color: var(--text-primary);
+  padding: 7px 10px; font: inherit; font-size: var(--text-dense); outline: none; resize: vertical;
+}
+.bt2-campo:focus { border-color: var(--accent); box-shadow: var(--ring-focus); }
+/* La caja del comentario crece con el texto y no muestra la manija de estirar. Tope de
+   ocho renglones: después scrollea adentro, para que un comentario largo no empuje el
+   botón de enviar fuera de la pantalla. */
+textarea.bt2-campo.bt2-comentario { resize: none; field-sizing: content; max-height: 176px; }
+
+/* ── El editor de un objetivo ────────────────────────────────────────────────────────
+   EDITAR NO ES LLENAR UN FORMULARIO (maqueta de Marcos, 22 sep). Cada campo era una
+   caja de 34px de alto, con borde, relleno propio y hasta la manija de estirar del
+   textarea, así que al tocar «Editar objetivos» la fila crecía al doble, el nombre se
+   corría de lugar y la meta quedaba como un recuadro vacío del ancho de su columna.
+   En la maqueta el campo tiene la MISMA letra y la MISMA posición que el texto que se
+   venía leyendo, y lo único que aparece al entrar es un anillo fino. La fila no salta,
+   y lo que hay escrito se sigue leyendo igual mientras se edita.
+   Los 6px de margen negativo a cada lado compensan el relleno: sin ellos, el texto se
+   corre hacia adentro en el momento en que aparece el anillo. */
+.bt2-obj-campo {
+  width: calc(100% + 12px); box-sizing: border-box; margin: 0 -6px; padding: 2px 6px;
+  border: 0; border-radius: 7px; background: var(--bg-2);
+  box-shadow: inset 0 0 0 1px var(--border-default);
+  color: var(--text-primary); font: inherit;
+  font-size: var(--text-small); font-weight: var(--font-medium); line-height: 19px;
+  outline: none; resize: none;
+}
+.bt2-obj-campo:focus { box-shadow: inset 0 0 0 1px var(--accent), var(--ring-focus); }
+/* La definición de completado, con la letra de la definición que se lee: más chica y
+   gris. Dos renglones, que es lo que muestra la fila cerrada. */
+.bt2-obj-campo.ddc {
+  font-size: var(--text-dense); font-weight: 400; line-height: 17px; color: var(--text-tertiary);
+}
+.bt2-obj-campo.ddc::placeholder { color: var(--text-tertiary); }
+/* La meta y el actual manual son un número en una columna angosta: sin el margen
+   negativo, que ahí se comería el ancho que la columna tiene para el número. */
+.bt2-obj-campo.num { width: 100%; margin: 0; text-align: center; padding: 4px 4px; }
+.bt2-scrim { position: fixed; inset: 0; z-index: 1190; background: rgba(4, 7, 15, 0.38); border: 0; }
+
+/* ── Avisos ── */
+.bt2-aviso { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: var(--radius-md); background: var(--warning-bg); color: var(--warning); font-size: var(--text-dense); }
+.bt2-toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 1400; background: var(--bg-3); border: 1px solid var(--border-default); box-shadow: var(--shadow-2); border-radius: var(--radius-md); padding: 10px 16px; font-size: var(--text-dense); color: var(--text-primary); max-width: 90vw; }
+
+/* ═══════════════════════════════════════════════════════════════════════════════════
+   BLUE TASKS v2 · la tanda del 22 sep de tarde (Marcos mirando la app en vivo)
+   El detalle 50% más ancho, el menú «…», el editor del chat en descripción y comentarios,
+   los rótulos en negrita, el estado teñido y las fotos más chicas en las listas.
+   ═══════════════════════════════════════════════════════════════════════════════════ */
+
+/* ── Las fotos de responsables en las listas, un 25% más chicas (26 → 20 px). Marcos:
+   «achicá un 25% el tamaño de las fotos de responsables en tareas». ── */
+.bt2-fila .bt2-celda > .avatar,
+.bt2-sub-celda > .avatar { width: 20px; height: 20px; font-size: 12px; letter-spacing: -0.04em; flex: none; }
+
+/* ── El título de la pantalla y los botones de la cabecera, como la maqueta ── */
+.bt2-head h1 { font-size: 24px; }
+.bt2-head .bt2-btn, .bt2-head .bt2-btn-primario { height: 38px; border-radius: 10px; font-size: 13px; gap: 8px; }
+.bt2-head .bt2-btn-primario { font-weight: 600; padding: 0 16px; }
+
+/* ── La columna del menú «…» ── */
+.bt2-col-menu { display: flex; align-items: center; justify-content: center; }
+.bt2-menu-btn {
+  width: 26px; height: 26px; border: 0; background: none; border-radius: 7px; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; color: var(--text-tertiary);
+  /* Aparece al pasar por la fila, como en ClickUp: treinta «…» a la vista todo el tiempo
+     son ruido. Con el teclado (foco) y con el menú abierto se ve igual. */
+  opacity: 0; transition: opacity var(--dur-fast) var(--ease-parabola);
+}
+.bt2-fila:hover .bt2-menu-btn, .bt2-mis-fila:hover .bt2-menu-btn,
+.bt2-menu-btn:focus-visible, .bt2-menu-btn[aria-expanded="true"] { opacity: 1; }
+.bt2-menu-btn:hover, .bt2-menu-btn[aria-expanded="true"] { background: var(--bg-4); color: var(--text-primary); }
+@media (hover: none) { .bt2-menu-btn { opacity: 1; } }
+
+.bt2-menu-tarea { display: flex; flex-direction: column; font-weight: 400; }
+.bt2-menu-sep { height: 1px; background: var(--border-subtle); margin: 5px 4px; flex: none; }
+.bt2-opt.bt2-opt-peligro { color: var(--negative); }
+.bt2-opt.bt2-opt-peligro:hover { background: color-mix(in srgb, var(--negative) 10%, transparent); }
+.bt2-menu-permisos {
+  margin: 8px 2px 2px; height: 36px; border: 0; border-radius: 9px; cursor: pointer;
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  background: var(--accent); color: #FFFFFF; font: inherit; font-size: 13px; font-weight: 600;
+}
+.bt2-menu-permisos:hover { filter: brightness(1.08); }
+.bt2-menu-volver {
+  height: 32px; border: 0; background: none; cursor: pointer; font: inherit; text-align: left;
+  padding: 0 10px; font-size: 13px; font-weight: 600; color: var(--text-secondary);
+}
+.bt2-menu-volver:hover { color: var(--text-primary); }
+
+/* ── La cabecera del detalle ── */
+.bt2-detalle-top .bt2-ico-btn { width: 32px; height: 32px; border-radius: 8px; }
+
+/* «Subtarea de …», arriba del nombre, como ClickUp. */
+.bt2-subtarea-de { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-tertiary); margin-bottom: -6px; min-width: 0; }
+.bt2-subtarea-de > button {
+  display: inline-flex; align-items: center; gap: 6px; min-width: 0; border: 0; background: none;
+  padding: 2px 6px; margin-left: -2px; border-radius: 6px; cursor: pointer; font: inherit; color: var(--text-primary);
+}
+.bt2-subtarea-de > button > span:last-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.bt2-subtarea-de > button:hover { background: var(--bg-4); }
+.bt2-detalle h2 { line-height: 1.3; }
+
+/* ── Tipo (contorno neutro) y estado (teñido), como la maqueta ── */
+.bt2-detalle-chips { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.bt2-chip-tipo, .bt2-chip-estado {
+  height: 30px; padding: 0 10px; border-radius: 8px; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 6px; font: inherit; white-space: nowrap;
+}
+.bt2-chip-tipo { border: 1px solid var(--border-default); background: var(--bg-2); color: var(--text-primary); font-size: 12.5px; font-weight: 600; }
+.bt2-chip-tipo:hover { background: var(--bg-4); }
+.bt2-chip-estado { border: 0; font-size: 12px; font-weight: 700; letter-spacing: 0.03em; text-transform: uppercase; }
+.bt2-chip-estado:hover { filter: brightness(0.97); }
+/* Oscuro por defecto: el color del estado al 16% sobre la tarjeta. */
+.bt2-chip-estado { background: color-mix(in srgb, var(--bt2-st-sin) 16%, var(--bg-2)); color: var(--bt2-st-sin); }
+.bt2-chip-estado.st-idea { background: color-mix(in srgb, var(--bt2-st-idea) 16%, var(--bg-2)); color: var(--bt2-st-idea); }
+.bt2-chip-estado.st-en-progreso { background: color-mix(in srgb, var(--bt2-st-prog) 16%, var(--bg-2)); color: var(--bt2-st-prog); }
+.bt2-chip-estado.st-en-revision { background: color-mix(in srgb, var(--bt2-st-rev) 16%, var(--bg-2)); color: var(--bt2-st-rev); }
+.bt2-chip-estado.st-corregir { background: color-mix(in srgb, var(--bt2-st-corr) 16%, var(--bg-2)); color: var(--bt2-st-corr); }
+.bt2-chip-estado.st-completada { background: color-mix(in srgb, var(--bt2-st-comp) 16%, var(--bg-2)); color: var(--bt2-st-comp); }
+/* Claro: los tonos exactos de la maqueta. */
+[data-theme="light"] .bt2-chip-estado { background: #F2F3F6; color: #434B61; }
+[data-theme="light"] .bt2-chip-estado.st-idea { background: #F2F3F6; color: #8D8D8D; }
+[data-theme="light"] .bt2-chip-estado.st-en-progreso { background: #FEF6DF; color: #8A6100; }
+[data-theme="light"] .bt2-chip-estado.st-en-revision { background: #FCEBE2; color: #A8481A; }
+[data-theme="light"] .bt2-chip-estado.st-corregir { background: #F8E3E2; color: #B63936; }
+[data-theme="light"] .bt2-chip-estado.st-completada { background: #E4F1E9; color: #2F6B46; }
+
+/* ── Los datos ── */
+.bt2-chip-dato {
+  justify-self: start; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; border: 0;
+  padding: 4px 8px; border-radius: 6px; font-size: 12.5px; font-weight: 600; max-width: 100%;
+}
+.bt2-chip-dato:hover { filter: brightness(0.97); }
+.bt2-punto { width: 8px; height: 8px; border-radius: 3px; flex: none; }
+.bt2-dato-btn {
+  justify-self: start; display: inline-flex; align-items: center; gap: 8px; border: 0; background: none;
+  padding: 2px 6px; margin-left: -6px; border-radius: 6px; cursor: pointer; font: inherit;
+  font-size: 13px; font-weight: 500; color: var(--text-primary);
+}
+.bt2-dato-btn:hover { background: var(--bg-4); }
+/* Lo que falta, en ámbar con la palabra Falta (regla de pantalla de Marcos). */
+.bt2-falta {
+  display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 6px;
+  background: #FFF4DC; border: 1px solid #E0A33A; color: #8A5300; font-size: 12px; font-weight: 600;
+}
+
+/* ── La descripción, como la de ClickUp ── */
+.bt2-descripcion { position: relative; display: flex; flex-direction: column; gap: 6px; padding-top: 12px; border-top: 1px solid var(--border-subtle); }
+/* Recorta SÓLO plegada. Siempre recortada se comía la lista del @ y del #, que abre arriba del
+   texto, y la barrita «Abrir ↗ · Quitar enlace» de un link en los primeros renglones. Plegada
+   nunca tiene el foco, así que tampoco tiene listas abiertas. Lo ancho lo contiene el campo del
+   editor, que ya scrollea. */
+.bt2-descripcion-texto { position: relative; font-size: 13px; line-height: 1.5; }
+.bt2-descripcion.plegada .bt2-descripcion-texto { overflow: hidden; }
+/* Plegada: se corta hacia ABAJO con un degradé al color de la tarjeta, nunca de costado. */
+.bt2-descripcion.plegada .bt2-descripcion-texto::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 72px; pointer-events: none;
+  background: linear-gradient(to bottom, transparent, var(--bg-2));
+}
+.bt2-desc-expandir {
+  align-self: center; margin-top: -18px; position: relative; z-index: 1;
+  height: 28px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border-default);
+  background: var(--bg-2); box-shadow: var(--shadow-1); cursor: pointer; font: inherit;
+  font-size: 12.5px; color: var(--text-secondary); display: inline-flex; align-items: center; gap: 6px;
+}
+.bt2-descripcion:not(.plegada) .bt2-desc-expandir { margin-top: 0; box-shadow: none; }
+.bt2-desc-expandir:hover { color: var(--text-primary); }
+
+/* La barra de formato del editor (la del chat) y el clip, en una sola fila. SIN overflow: los
+   menús de Encabezado, la «A» y el emoji abren HACIA ARRIBA de la barra, y un `overflow-x: auto`
+   vuelve auto también el eje Y y los recortaba enteros. En un ancho chico la barra baja de
+   renglón (su raíz ya tiene `flex-wrap`), así que no necesita scroll. */
+.bt2-editor-barra { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.bt2-editor-formato { flex: 1; min-width: 0; }
+.bt2-editor-ico {
+  width: 32px; height: 32px; flex: none; border-radius: 8px; border: 0; background: none; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; color: var(--text-secondary);
+}
+.bt2-editor-ico:hover:not(:disabled) { background: var(--bg-4); color: var(--text-primary); }
+.bt2-editor-ico:disabled { opacity: 0.5; cursor: progress; }
+
+/* La caja de comentario: el campo arriba y UNA barra abajo, como Chats. */
+/* 12 px a los costados, lo mismo que de un ícono de la barra al siguiente (Marcos, 23 sep 2026). */
+.bt2-composer {
+  display: flex; flex-direction: column; gap: 6px; padding: 8px 12px;
+  border: 1px solid var(--border-default); border-radius: 10px; background: var(--bg-2);
+}
+.bt2-composer:focus-within { border-color: var(--accent); box-shadow: var(--ring-focus); }
+/* `relative`: la lista del @ y del # se ubica contra el campo. Sin esto su primer ancestro
+   posicionado era el panel (fijo arriba de la ventana) y la lista quedaba fuera de pantalla. */
+.bt2-composer-campo { position: relative; font-size: 13px; }
+.bt2-hilo .bt2-composer { margin-top: 6px; }
+
+/* Los archivos, 28 px como la maqueta. */
+.bt2-adj-chip { height: 28px; border-radius: 8px; }
+.bt2-adj-subiendo { padding: 0 10px; font-size: 12px; color: var(--text-tertiary); display: inline-flex; align-items: center; }
+
+/* ── Comentarios ── */
+.bt2-com-txt { font-size: 13px; line-height: 1.45; color: var(--text-primary); overflow-wrap: anywhere; }
+.bt2-com-meta strong { color: var(--text-primary); font-weight: var(--font-medium); }
+.bt2-com-responder {
+  align-self: flex-start; margin-top: 4px; display: inline-flex; align-items: center; gap: 5px;
+  background: none; border: 0; cursor: pointer; font: inherit; font-size: 12px; font-weight: 600; color: var(--accent-ink);
+}
+/* Responder, Editar y Borrar en una sola línea. Editar y Borrar van en gris: son de lo propio
+   y no tienen que competir con Responder. */
+.bt2-com-acciones { display: flex; align-items: center; gap: 14px; margin-top: 4px; }
+.bt2-com-acciones .bt2-com-responder { margin-top: 0; }
+.bt2-com-accion {
+  display: inline-flex; align-items: center; gap: 5px; padding: 0;
+  background: none; border: 0; cursor: pointer; font: inherit; font-size: 12px; font-weight: 600; color: var(--text-tertiary);
+}
+.bt2-com-accion:hover { color: var(--text-primary); }
+.bt2-com-accion.peligro:hover { color: var(--negative); }
+.bt2-com .avatar { width: 24px; height: 24px; font-size: 12px; letter-spacing: -0.04em; }
+.bt2-hilo .bt2-com .avatar { width: 22px; height: 22px; }
+/* 🔗 La pastilla de un enlace pegado en un comentario (Marcos, 29 sep 2026: «que los hipervínculos
+   sean clickeables»). `TextoMensaje` dibuja la misma pastilla que en el chat, pero sus reglas viven
+   en ChatClickup.module.css, colgadas de la raíz del chat: acá llegaba sin estilo, en blanco, sin
+   subrayado y con el ícono en su propio renglón, así que no parecía un enlace. Son las mismas
+   reglas que el chat, con el azul del enlace para que se vea tocable. */
+.bt2-com-txt .chat-chip {
+  display: inline-flex; align-items: baseline; gap: 5px; max-width: 100%; padding: 0 4px; margin: 0 -2px;
+  color: var(--accent); text-decoration: none; box-shadow: inset 0 -1px 0 var(--border-default);
+}
+.bt2-com-txt a.chat-chip:hover { background: color-mix(in srgb, var(--text-primary) 7%, transparent); box-shadow: none; border-radius: var(--radius-sm); }
+.bt2-com-txt a.chat-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: var(--radius-sm); }
+.bt2-com-txt .chat-chip-icono { display: inline-flex; align-self: center; flex: none; color: var(--text-tertiary); }
+.bt2-com-txt .chat-chip-icono:has(> .chat-chip-emoji) { align-self: baseline; margin-right: -2px; }
+.bt2-com-txt .chat-chip-emoji { font-size: inherit; }
+.bt2-com-txt .chat-chip-texto { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bt2-com-txt .chat-chip-proveedor { color: var(--text-secondary); }
+.bt2-com-txt .chat-chip-titulo { font-weight: 500; }
+/* El historial de cambios entre los comentarios (16803, Marcos 29 sep 2026: «de forma minimalista
+   y pequeña»). Una línea gris de 12 px sin caja ni avatar; el puntito va en la columna del avatar
+   (24 px) así el texto arranca a la par del de los comentarios. Los cambios seguidos, pegaditos. */
+.bt2-cambios { display: flex; flex-direction: column; gap: 2px; }
+.bt2-cambio { display: flex; align-items: baseline; gap: 10px; }
+.bt2-cambio-punto { width: 24px; flex: none; align-self: center; display: flex; justify-content: center; }
+.bt2-cambio-punto::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--border-strong); }
+.bt2-cambio-txt { min-width: 0; font-size: 12px; line-height: 1.4; color: var(--text-tertiary); overflow-wrap: anywhere; }
+.bt2-cambio-dato { color: var(--text-secondary); font-weight: 600; }
+
+/* ── Subtareas ── */
+.bt2-sub-add {
+  height: 32px; padding: 0 4px; display: inline-flex; align-items: center; gap: 8px; align-self: flex-start;
+  border: 0; background: none; cursor: pointer; font: inherit; font-size: 12.5px; color: var(--text-tertiary);
+}
+.bt2-sub-add:hover { color: var(--text-primary); }
+.bt2-sub-nombre { font-size: 13px; }
+.bt2-sub-celda.num { gap: 4px; font-size: 12px; color: var(--text-secondary); }
+/* La fila de crear, adentro del detalle: los chips pueden bajar de renglón. */
+.bt2-detalle .bt2-nueva { flex-wrap: wrap; row-gap: 6px; }
+
+/* ── La lista, con las medidas de la maqueta «Tareas v2 · Lista de un área» ── */
+@media (min-width: 768px) { .bt2-main { padding: 26px 32px 28px; gap: 16px; } }
+.bt2-card { border-radius: 14px; }
+.bt2-grupo + .bt2-grupo { margin-top: 26px; }
+.bt2-grupo-head { height: 36px; }
+.bt2-pastilla { font-size: 13px; font-weight: 600; border-radius: 6px; padding: 4px 11px; }
+.bt2-conteo { font-size: 13px; font-weight: 400; }
+.bt2-cols-head { font-size: 12.5px; font-weight: 400; }
+.bt2-celda { height: 32px; }
+.bt2-chip { font-weight: 600; padding: 3px 8px; }
+[data-theme="light"] .bt2-chip:not(.obj) { background: #F2F3F6; color: #5E677E; }
+.bt2-nombre { gap: 6px; }
+.bt2-nombre-txt { font-size: 13.5px; }
+
+/* ── La lista a todo el ancho (Marcos, 22 sep: «hacé todo el espacio blanco, sacá el gris de
+   los lados así las tareas ocupan más ancho» y «ocupá más del espacio vacío de la izquierda
+   del nombre»). La lista de un departamento y la de Tareas van sobre blanco y sin tarjeta:
+   el marco gris y sus 16 px de relleno se comían el ancho del nombre. Mis tareas y Objetivos
+   siguen con sus tarjetas, porque ahí cada tarjeta es una sección distinta. */
+.bt2-bleed:has(.bt2-lista-card) { background: var(--bg-2); }
+.bt2-lista-card { background: transparent; border: 0; border-radius: 0; }
+.bt2-lista-scroll { padding: 4px 0 20px; }
+.bt2-lista-card .bt2-grupo-cuerpo { padding-left: 6px; }
+.bt2-lista-card .bt2-depto-banda { margin: 0 0 10px; padding: 0 12px; }
+@media (min-width: 768px) {
+  .bt2-main:has(> .bt2-lista-card) { padding-left: 24px; padding-right: 24px; }
+}
+/* La casilla de selección entra en 24 px en vez de 28. */
+.bt2-lista-card .bt2-fila, .bt2-lista-card .bt2-cols-head { padding-left: 24px; }
+.bt2-lista-card .bt2-fila .bt2-check { left: 4px; }
+
+/* El ícono de una subtarea en el detalle es su ESTADO y se toca sin abrirla (Marcos, 22 sep). */
+.bt2-sub-estado {
+  flex: none; width: 22px; height: 22px; margin: -4px 0 -4px -4px; padding: 0; border: 0; border-radius: 6px;
+  background: none; display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+}
+.bt2-sub-estado:hover { background: var(--bg-4); }
+
+/* El área como desplegable en la barra de arriba del detalle, en lugar de la miga. */
+.bt2-detalle-area { max-width: 42%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* El objetivo se lleva todo el ancho que queda (Marcos, 22 sep: «dale más espacio para que no
+   se corte el nombre»): sin pin ni tacho arriba, entra entero casi siempre, y si igual no entra
+   se corta al final con el nombre completo al pasar el mouse. */
+.bt2-detalle-obj { margin-left: 6px; margin-right: auto; flex: 0 1 auto; min-width: 0; max-width: none; }
+.bt2-detalle-obj-txt { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.bt2-detalle-obj:not(.obj) { color: var(--text-tertiary); }
+
+/* La tarjeta de la persona (la del chat, `TarjetaPersona`) abierta desde una @mención de un
+   comentario: va arriba del panel de la tarea (1200). En el chat queda en su 1000 de siempre. */
+body:has(.bt2-detalle) [role="dialog"][aria-label^="Perfil de"] { z-index: 1300; }
+
+
+/* ── Los datos del detalle, sin rótulos (22 sep, segunda vuelta) ──
+   La prioridad es una bandera sola en la fila de chips (en ámbar si falta) y la fecha va en
+   una línea con la semana del año, la regla si se repite y la edad al final. */
+.bt2-chip-prio {
+  width: 30px; height: 30px; flex: none; border: 0; border-radius: 8px; background: none; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.bt2-chip-prio:hover { background: var(--bg-4); }
+.bt2-chip-prio.falta { background: #FFF4DC; box-shadow: inset 0 0 0 1px #E0A33A; }
+.bt2-chip-prio.falta path { stroke: #8A5300; }
+.bt2-datos-linea { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; font-size: var(--text-small); }
+.bt2-datos-linea .bt2-dato-btn > svg { color: var(--text-tertiary); }
+.bt2-datos-edad { margin-left: 4px; font-size: 13px; color: var(--text-secondary); white-space: nowrap; }
+/* Las flechas de anterior y siguiente, pegadas entre sí y separadas de la campanita. */
+.bt2-flechas { display: inline-flex; align-items: center; margin-right: 6px; }
+.bt2-flechas .bt2-ico-btn:disabled { opacity: 0.35; cursor: default; background: none; color: var(--text-tertiary); }
+.bt2-flechas[aria-busy="true"] .bt2-ico-btn { cursor: progress; }
+/* El responsable en la fila de chips: cara y nombre, mismo alto que Tipo y Estado. */
+.bt2-chip-resp {
+  height: 30px; padding: 0 10px 0 4px; border: 0; border-radius: 8px; background: none; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 8px; font: inherit; font-size: 13px; font-weight: 600;
+  color: var(--text-primary); white-space: nowrap;
+}
+.bt2-chip-resp:hover { background: var(--bg-4); }
+.bt2-chip-resp .avatar { width: 24px; height: 24px; font-size: 12px; letter-spacing: -0.04em; }
+.bt2-chip-resp .bt2-falta { height: 26px; }
+
+/* ── Tooltip propio de Tareas (`data-tip`) ──
+   Sale al toque (200 ms) y no con el segundo largo del `title` del navegador (Marcos, 22 sep:
+   «si pongo el mouse arriba del objetivo, que haga hover pop up con el nombre completo»).
+   Se abre hacia arriba y pegado a la DERECHA del disparador, porque la columna del objetivo es
+   la última y hacia la derecha se cortaría contra el borde de la lista. */
+.bt2 [data-tip] { position: relative; }
+.bt2 [data-tip]::after {
+  content: attr(data-tip); position: absolute; right: 0; bottom: calc(100% + 6px);
+  width: max-content; max-width: 320px; white-space: normal; text-align: left;
+  padding: 6px 10px; border-radius: 8px; font-size: 12px; font-weight: 500; line-height: 1.35;
+  color: var(--bg-2); background: var(--text-primary); box-shadow: var(--shadow-2);
+  opacity: 0; pointer-events: none; z-index: 40; transform: translateY(2px);
+  transition: opacity 120ms var(--ease-enter), transform 120ms var(--ease-enter);
+}
+.bt2 [data-tip]:hover::after { opacity: 1; transform: none; transition-delay: 200ms; }
+/* Blue Tasks v2 · mis-tareas. Va DESPUÉS de globals.css (se importa en app/layout.tsx), así que
+   una regla de acá le gana a la de globals.css con la misma especificidad. */
+
+/* ═══════════════════════════════════════════════════════════════════════════════════
+   «MIS TAREAS» CONTRA SU MAQUETA (22 sep 2026)
+   Las medidas salen de MisTareas.dc.html. Donde la maqueta pide menos de 12 px (10,5 y
+   11,5) va 12, que es el piso de Marcos. Los colores van por token para que el tema
+   oscuro siga funcionando: la maqueta vino en claro y los tokens del claro dan casi el
+   mismo valor.
+   Todo va scopeado a las tarjetas de esta pantalla (`.bt2-mis-card`, `.bt2-mis-head`):
+   las clases que se pisan (`.bt2-add`, `.bt2-chip`, `.bt2-migaja`) las usan también las
+   listas de los departamentos, y ahí no se tocan.
+   ═══════════════════════════════════════════════════════════════════════════════════ */
+
+/* ── La página ── */
+@media (min-width: 768px) {
+  .bt2-main:has(> .bt2-mis-head) { padding: 26px 32px 28px; gap: 18px; }
+}
+/* En el teléfono vuelve el padding de 12 de la app. La regla de la lista de un área
+   (globals.css, «.bt2-main { padding: 26px 32px 28px }») no tiene media query y le ganaba:
+   a 360 px dejaba la tarjeta en 270 y bajaba «Nueva tarea» a otro renglón. */
+@media (max-width: 767px) {
+  .bt2-main:has(> .bt2-mis-head) { padding: 14px 12px 40px; }
+}
+.bt2-mis-head h1 { font-size: 26px; }
+/* La lupa del encabezado: 38 × 38, con el borde y el fondo de los botones de cabecera. */
+.bt2-mis-head .bt2-mis-lupa-head { width: 38px; padding: 0; justify-content: center; color: var(--text-secondary); }
+.bt2-mis-head .bt2-btn-primario {
+  height: 38px; padding: 0 16px; border-radius: 10px; gap: 8px;
+  font-size: 13.5px; font-weight: 600;
+}
+/* El `button` de la app lleva el espaciado viejo (−0,025em); acá heredan el del módulo. */
+.bt2-mis-head button, .bt2-mis-card button { letter-spacing: inherit; }
+
+/* ── Las dos tarjetas ── */
+.bt2-mis-card { border-radius: 14px; gap: 8px; }
+/* Arriba 12 y no 16 (Marcos, 24 sep: «arriba y abajo la distancia debe ser igual»). Con 16, por la cuenta
+   del borde al título quedaban ~24 px de blanco y abajo, del «+ Añadir» al borde, ~20: el
+   «+» ya trae 9 px de aire propio (botón de 38 con texto de 20) y el título sólo 4. */
+.bt2-pri-card { padding: 12px 20px 8px; }
+.bt2-asig-card { padding: 16px 20px 10px; }
+@media (max-width: 767px) {
+  .bt2-pri-card, .bt2-asig-card { padding-left: 12px; padding-right: 12px; }
+}
+.bt2-mis-tit { margin: 0; font-size: 16px; font-weight: 700; color: var(--text-primary); }
+/* Mientras se arrastra una fila de abajo, la tarjeta que la recibe se marca sola. */
+.bt2-mis-card.recibe { box-shadow: inset 0 0 0 1.5px var(--accent); }
+
+/* ── Prioridades: la tabla de ClickUp (# · Nombre · Objetivo · Prioridad · Fecha · Calendario) ──
+   Las columnas se declaran UNA vez y las usan el encabezado y las filas, así el rótulo
+   y su dato quedan en la misma vertical. Las dos últimas son la ✕ (30) y el menú «…» (28).
+   Objetivo y Calendario entraron el 23 sep («falta que salga el objetivo y fecha de
+   calendario en prioridades»); el calendario mide lo mismo que en la lista (96). El objetivo
+   va de 160 px al 22% del ancho: en una tarjeta angosta ocupa 160 y en una ancha crece junto
+   con el nombre en vez de quedar clavado (con un tope en px la grilla lo estiraría hasta el
+   tope antes de darle algo al nombre). */
+.bt2-pri-card { --bt2-pri-cols: 40px minmax(0, 1fr) minmax(160px, 22%) 100px 84px 96px 30px 28px; }
+.bt2-pri-cols {
+  display: grid; grid-template-columns: var(--bt2-pri-cols); gap: 12px; align-items: center;
+  height: 30px; padding: 0 4px; border-bottom: 1px solid var(--border-subtle);
+  font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em;
+  color: var(--text-tertiary);
+}
+.bt2-pri-cols > span { text-align: center; white-space: nowrap; overflow: hidden; }
+/* 27 = el ícono (15) + su hueco (12): el rótulo queda arriba del nombre, no del ícono. */
+.bt2-pri-cols > span:nth-child(2) { text-align: left; padding-left: 27px; }
+.bt2-pri-fila {
+  display: grid; grid-template-columns: var(--bt2-pri-cols); gap: 12px; align-items: center;
+  min-height: var(--bt2-h-mis, 54px); padding: 6px 4px; border-bottom: 1px solid var(--border-subtle);
+  cursor: pointer; user-select: none;
+  transition: background var(--dur-fast) var(--ease-parabola);
+}
+.bt2-pri-fila:hover { background: var(--bg-row-hover); }
+/* La tarea abierta en el panel se marca en las dos tablas. Antes sólo existía la regla
+   de la lista de un departamento (`.bt2-fila.sel`) y acá no se veía cuál estaba abierta. */
+.bt2-pri-fila.sel, .bt2-mis-fila.sel { background: var(--accent-soft); }
+/* El grip va A LA IZQUIERDA pegado al número, como pide la maqueta (excepción a la regla
+   del kit, ver ListaOrdenable). */
+.bt2-pri-num {
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+  font-size: 14px; font-weight: 600; color: var(--text-secondary);
+}
+.bt2-pri-num .col-grip { font-size: 14px; color: var(--text-disabled); cursor: grab; }
+.bt2-pri-num .col-grip:hover { color: var(--text-secondary); }
+.bt2-pri-pri { gap: 6px; font-size: 13px; color: var(--text-secondary); }
+.bt2-pri-sin-cal { font-size: 13px; color: var(--text-disabled); }
+/* La ✕ de 30 px aparece al pasar el mouse. En pantallas táctiles (sin hover) queda
+   siempre a la vista: si no, en el celular no habría forma de sacar una prioridad. */
+.bt2-pri-x {
+  width: 30px; height: 30px; border: 0; border-radius: 8px; background: none;
+  color: var(--text-tertiary); display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+}
+.bt2-pri-x:hover { background: var(--bg-4); color: var(--negative); }
+@media (hover: hover) {
+  .bt2-pri-x { opacity: 0; }
+  .bt2-pri-fila:hover .bt2-pri-x, .bt2-pri-x:focus-visible { opacity: 1; }
+}
+/* «+ Añadir una prioridad»: siempre a la vista, también con la lista vacía. */
+.bt2-pri-add {
+  width: 100%; height: 38px; display: flex; align-items: center; gap: 8px; padding: 0 4px;
+  border: 0; background: none; text-align: left; cursor: pointer;
+  font-size: 13px; color: var(--text-tertiary);
+}
+.bt2-pri-add:hover { color: var(--accent-ink); }
+/* Pegado a la última fila, como «+ Añadir tarea» en «Asignadas a mí» (Marcos, 25 sep: «saca ese espacio
+   blanco que sobra porque debe ser igual al de abajo»). El `gap: 8px` de la tarjeta le sumaba 8 px arriba
+   que la tabla de abajo no tiene: de la línea de la fila al texto medía 19,5 contra 11,5. Sólo con filas;
+   con la lista vacía el «+» sigue separado del encabezado. */
+.bt2-pri-card > :has(.bt2-pri-fila) + .bt2-pri-add { margin-top: -8px; }
+/* Y la primera fila pegada a la línea del encabezado, como en «Asignadas a mí» (Marcos, 25 sep, con la foto
+   de la fila en hover: entre la línea de «# · NOMBRE…» y el gris de la fila quedaba una franja blanca de 8 px,
+   el mismo `gap` de la tarjeta). Sólo con filas: con la lista vacía el «+» no se pega al encabezado. */
+.bt2-pri-card > .bt2-pri-cols + :has(.bt2-pri-fila) { margin-top: -8px; }
+/* La línea de 2 px que dice «cae al final» cuando el puntero está sobre la tarjeta y
+   no sobre una fila (sobre una fila la dibuja la lista). */
+.bt2-pri-add.linea { box-shadow: inset 0 2px 0 var(--accent); }
+/* Con la lista vacía, el mismo «+» es la franja donde soltar: mismo alto, sin mover nada.
+   Va con `outline` y no con `border` para no sumar ni un píxel. */
+.bt2-pri-add.soltar {
+  outline: 1.5px dashed var(--accent); outline-offset: -1.5px; border-radius: 10px;
+  padding: 0 12px; color: var(--accent-ink);
+}
+.bt2-pri-add.soltar.linea { box-shadow: none; background: var(--accent-soft); }
+/* Una prioridad completada se ve gris, igual que en «Asignadas a mí». */
+.bt2-pri-fila.cerrada .bt2-mis-nombre { color: var(--text-tertiary); }
+
+/* ── Asignadas a mí ──
+   Nombre · Objetivo · Prioridad · Fecha · Calendario · el pin (28) · el menú «…» (28). Prioridad y
+   Calendario entraron el 25 sep con las mismas medidas que en Prioridades (100 y 96). */
+.bt2-asig-card { --bt2-mis-cols: minmax(0, 1fr) 190px 100px 110px 96px 28px 28px; }
+.bt2-mis-card-head { display: flex; align-items: center; gap: 6px; min-height: 32px; }
+/* «Completadas» vive en la tarjeta y sin borde, como en la maqueta. Desde el 25 sep es sólo el ícono,
+   del mismo 32 × 32 que la lupa. */
+.bt2-mis-btn {
+  width: 32px; height: 32px; padding: 0; justify-content: center; border: 0; border-radius: 8px; background: transparent;
+  color: var(--text-secondary); display: inline-flex; align-items: center; gap: 6px;
+  font-size: 12.5px; font-weight: 600; cursor: pointer;
+}
+.bt2-mis-btn:hover { background: var(--bg-4); }
+.bt2-mis-btn.on { background: var(--accent-soft); color: var(--accent-ink); }
+.bt2-mis-lupa {
+  width: 32px; height: 32px; border: 0; border-radius: 8px; background: none;
+  color: var(--text-secondary); display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+}
+.bt2-mis-lupa:hover, .bt2-mis-lupa.on { background: var(--bg-4); }
+.bt2-mis-buscar {
+  width: 200px; min-width: 0; height: 32px; padding: 0 10px;
+  border: 1px solid var(--border-default); border-radius: 8px; background: var(--bg-2);
+  color: var(--text-primary); font: inherit; font-size: 13px; outline: none;
+}
+.bt2-mis-buscar:focus { border-color: var(--accent); }
+/* En el teléfono un campo de menos de 16 px hace que el navegador haga zoom solo. */
+@media (pointer: coarse) { .bt2-mis-buscar { font-size: 16px; } }
+
+/* Los grupos: 14 px entre uno y otro, cabecera de 38 y el cuerpo con sangría de 26. */
+.bt2-mis-grupos { display: flex; flex-direction: column; gap: 14px; margin-top: 6px; }
+.bt2-mis-grupo {
+  width: 100%; height: 38px; display: flex; align-items: center; gap: 8px; padding: 0 4px;
+  border: 0; background: none; cursor: pointer; color: var(--text-secondary);
+}
+.bt2-mis-grupo-txt { font-size: 14px; font-weight: 600; color: var(--text-primary); }
+.bt2-mis-grupo.atrasadas .bt2-mis-grupo-txt { color: var(--negative); }
+.bt2-mis-grupo.completadas .bt2-mis-grupo-txt { color: var(--bt2-st-comp); }
+.bt2-mis-grupo .bt2-conteo { font-size: 13px; }
+.bt2-mis-cuerpo { display: flex; flex-direction: column; padding-left: 26px; }
+@media (max-width: 767px) { .bt2-mis-cuerpo { padding-left: 0; } }
+
+/* El encabezado de columnas de cada grupo: más marcado que el borde de las filas y en
+   peso normal. «Nombre» con la misma sangría que el nombre de las filas. */
+.bt2-asig-card .bt2-mis-cols {
+  height: 32px; border-bottom-color: var(--border-default);
+  font-size: 12.5px; font-weight: 400;
+}
+.bt2-asig-card .bt2-mis-cols > span { text-align: center; }
+.bt2-asig-card .bt2-mis-cols > span:first-child { text-align: left; padding-left: 27px; }
+.bt2-mis-fila.cerrada .bt2-mis-nombre { color: var(--text-tertiary); }
+/* La fila que viaja hacia Prioridades se atenúa, pero no se va: arrastrar es copiar. */
+.bt2-mis-fila.arrastrando { opacity: 0.5; }
+
+/* ── La celda del nombre (las dos tablas) ──
+   El ícono ocupa 15 px a la vista (el botón mide 22 para que se pueda tocar, con margen
+   negativo) y 12 de hueco: el nombre arranca en 27, como en la maqueta. */
+.bt2-mis-nom { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.bt2-mis-ico { width: 22px; height: 22px; padding: 0; flex: none; margin: 0 -3.5px; }
+.bt2-mis-textos { display: flex; flex-direction: column; gap: 2px; min-width: 0; line-height: 1.3; }
+.bt2-mis-card .bt2-migaja { font-size: 12px; line-height: 1.3; }
+.bt2-mis-madre {
+  font-size: 12.5px; color: var(--text-secondary);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.bt2-mis-card .bt2-mis-nombre { font-size: 14px; font-weight: 500; line-height: 1.3; }
+
+/* ── La fecha (las dos tablas) ── */
+.bt2-mis-fecha { gap: 6px; font-size: 13px; font-weight: 500; color: var(--text-secondary); }
+.bt2-mis-fecha .hoy { font-weight: 600; }
+.bt2-mis-fecha .bt2-vencida { font-weight: 600; }
+.bt2-mis-fecha .cerrada { color: var(--text-tertiary); }
+.bt2-mis-fecha svg { color: var(--text-tertiary); }
+
+/* ── El objetivo ──
+   Vacío es la pastilla gris «Ninguno» de la maqueta, y se aviva al pasar el mouse por la
+   fila para que se vea que se toca. Antes era una diana que nunca se avivaba, porque la
+   regla de hover sólo existía para `.bt2-fila` (la de los departamentos). */
+.bt2-mis-card .bt2-chip { font-weight: 600; padding: 3px 8px; }
+.bt2-chip.ninguno { color: var(--text-tertiary); }
+.bt2-mis-fila:hover .bt2-chip.ninguno, .bt2-pri-fila:hover .bt2-chip.ninguno { color: var(--text-secondary); }
+
+/* ── El pin de la fila de abajo ──
+   Lleno y en el color de acento si la tarea ya está en Prioridades. Si no, aparece al
+   pasar el mouse (y siempre en pantallas táctiles). */
+.bt2-mis-pin {
+  width: 28px; height: 28px; border: 0; border-radius: 8px; background: none;
+  color: var(--text-disabled); display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+}
+.bt2-mis-pin:hover { background: var(--bg-4); color: var(--text-secondary); }
+.bt2-mis-pin.on { color: var(--accent-ink); }
+@media (hover: hover) {
+  .bt2-mis-pin:not(.on) { opacity: 0; }
+  .bt2-mis-fila:hover .bt2-mis-pin, .bt2-mis-pin:focus-visible { opacity: 1; }
+}
+
+/* El menú «…» aparece al pasar el mouse por la fila. globals.css lo hace para las filas
+   de un departamento y las de abajo; faltaban las de Prioridades. */
+.bt2-pri-fila:hover .bt2-menu-btn { opacity: 1; }
+
+/* «Añadir tarea» de cada grupo, alineado con los nombres. */
+.bt2-mis-cuerpo .bt2-add { padding: 0 4px 0 31px; font-size: 13px; }
+
+/* ── Angosto ──
+   Por el ancho de la TARJETA (el contenedor `bt2mis` lo declara globals.css; mide el
+   contenido, sin el padding de la tarjeta).
+   Abajo el objetivo se esconde cuando el nombre bajaría de 200 px. Con las cinco columnas
+   son 404 fijos (190 + 110 + 28 + 28 y cuatro huecos de 12), más 26 de sangría del grupo,
+   más 8 de padding de la fila, más 200 de nombre = 638. El corte de 555 de globals estaba
+   calibrado para tres columnas y dejaba el nombre en ~118 px. */
+@container bt2mis (max-width: 637px) {
+  .bt2-asig-card .bt2-mis-fila, .bt2-asig-card .bt2-mis-cols { grid-template-columns: minmax(0, 1fr) 110px 28px 28px; }
+  .bt2-asig-card .bt2-mis-obj, .bt2-asig-card .bt2-mis-cols > :nth-child(2) { display: none; }
+}
+/* Arriba, lo que se va primero cuando el nombre bajaría de 200 px, en este orden:
+   · por debajo de 860, el Calendario (sale de la fecha, que sigue a la vista). Con las ocho
+     columnas son 622 fijos como mínimo (40 + 160 + 100 + 84 + 96 + 30 + 28 y siete huecos
+     de 12) más 8 de padding, y el objetivo crece con su 22% junto con el nombre;
+   · por debajo de 722, la Prioridad, que es lo que menos aporta (sin calendario son 514 más
+     8 de padding);
+   · por debajo de 638, el Objetivo, en el MISMO corte que «Asignadas a mí», así las dos
+     tablas lo muestran o lo esconden juntas. */
+@container bt2mis (max-width: 859px) {
+  .bt2-asig-card .bt2-mis-fila, .bt2-asig-card .bt2-mis-cols { grid-template-columns: minmax(0, 1fr) 190px 100px 110px 28px 28px; }
+  .bt2-pri-fila, .bt2-pri-cols { grid-template-columns: 40px minmax(0, 1fr) minmax(160px, 22%) 100px 84px 30px 28px; }
+  .bt2-pri-col-cal { display: none; }
+}
+@container bt2mis (max-width: 721px) {
+  .bt2-asig-card .bt2-mis-fila, .bt2-asig-card .bt2-mis-cols { grid-template-columns: minmax(0, 1fr) 190px 110px 28px 28px; }
+  .bt2-pri-fila, .bt2-pri-cols { grid-template-columns: 40px minmax(0, 1fr) minmax(160px, 22%) 84px 30px 28px; }
+  .bt2-pri-col-pri { display: none; }
+}
+@container bt2mis (max-width: 637px) {
+  /* Repite la de arriba porque las dos de «Asignadas a mí» que van antes (859 y 721) le ganarían por orden. */
+  .bt2-asig-card .bt2-mis-fila, .bt2-asig-card .bt2-mis-cols { grid-template-columns: minmax(0, 1fr) 110px 28px 28px; }
+  .bt2-pri-fila, .bt2-pri-cols { grid-template-columns: 40px minmax(0, 1fr) 84px 30px 28px; }
+  .bt2-pri-col-obj { display: none; }
+}
+/* En el teléfono la fecha se angosta (la Prioridad ya se fue a 722 y el Objetivo a 638). */
+@container bt2mis (max-width: 555px) {
+  .bt2-asig-card .bt2-mis-fila, .bt2-asig-card .bt2-mis-cols {
+    grid-template-columns: minmax(0, 1fr) 76px 28px 28px; gap: 8px;
+  }
+  .bt2-pri-fila, .bt2-pri-cols { grid-template-columns: 40px minmax(0, 1fr) 76px 30px 28px; gap: 8px; }
+  .bt2-pri-col-pri { display: none; }
+}
+/* Blue Tasks v2 · piezas. Va DESPUÉS de globals.css (se importa en app/layout.tsx), así que
+   una regla de acá le gana a la de globals.css con la misma especificidad.
+
+   Todo lo de este archivo es de `components/tareas/piezas.tsx`: los menús flotantes
+   (`Pop`), el selector de personas, el buscador de tareas, el selector de fecha y la
+   pastilla «Ninguno» del menú de objetivos.
+
+   ⚠️ LOS MENÚS SE DIBUJAN FUERA DE `.bt2`, así que no heredan nada de lo que fija la raíz
+   del módulo (peso 400, espaciado −0,01em, `--bt2-caption`). Por eso acá cada medida va
+   escrita y cada regla se engancha de `.bt2-pop`, que es el recuadro de todos los menús.
+
+   Los colores literales van SÓLO en `[data-theme="light"]`, que es el tema de la maqueta;
+   en el oscuro (el default de la app) mandan los tokens, porque un gris pensado para fondo
+   blanco desaparece sobre el azul noche. */
+
+/* ── Los menús ──────────────────────────────────────────────────────────────────────── */
+
+.bt2-pop {
+  /* El peso de las maquetas. Sin esto, el texto de los menús salía en el 300 del body:
+     liviano y gris, como si estuviera deshabilitado. */
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  /* La sombra de la maqueta (0 14 36 al 16 %). En oscuro se oscurece: al 16 % sobre el azul
+     noche no se ve y el menú parece pegado a la lista de atrás. */
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5);
+  /* Los grises propios de los menús, con su versión clara abajo. */
+  --bt2p-pista: var(--text-tertiary);
+  --bt2p-tinta-2: var(--text-secondary);
+  --bt2p-linea: var(--border-subtle);
+  --bt2p-borde: var(--border-default);
+}
+[data-theme="light"] .bt2-pop {
+  box-shadow: 0 14px 36px rgba(5, 7, 12, 0.16);
+  --bt2p-pista: #8A90A2;
+  --bt2p-tinta-2: #434B61;
+  --bt2p-linea: #EFF0F4;
+  --bt2p-borde: #DADCE4;
+}
+
+/* ⚠️ NINGÚN RENGLÓN SE ACHICA. El recuadro es una columna flex con alto máximo y scroll,
+   y un hijo de flex se encoge por defecto: cuando la lista no entraba (47 personas, un
+   objetivo por departamento), cada renglón bajaba de 36 a lo que mide su contenido y las
+   filas quedaban pegadas unas a otras (medido el 22 sep: 26 px, el alto de la foto). */
+.bt2-pop > * { flex-shrink: 0; }
+
+/* El renglón que marca el teclado (↑ ↓) en los menús con buscador. Es el mismo gris del
+   hover: para quien usa el teclado, la flecha ES el mouse. */
+.bt2-opt.activo { background: var(--bg-4); }
+
+/* EL RENGLÓN GRANDE de los menús de Tipo y de Estado del detalle (maqueta del detalle,
+   punto 13): 34 px, 10 de separación y la letra en 600. Es un modificador a propósito:
+   el resto de los menús (orden, prioridad, objetivo, área) sigue en 32 y no se mueve. */
+.bt2-opt.grande { height: 34px; gap: 10px; font-size: 13px; font-weight: 600; color: var(--text-primary); }
+[data-theme="light"] .bt2-opt.grande.sel { background: #F3F2FE; }
+/* La etiqueta del estado dentro de ese menú, en versalitas: 12,5 / 700 con aire. */
+.bt2-opt-estado { font-size: 12.5px; font-weight: 700; letter-spacing: 0.03em; text-transform: uppercase; }
+/* Los títulos de grupo («Por iniciar», «Activos», «Cerrado») con el aire de la maqueta. */
+.bt2-pop:has(.bt2-opt.grande) .bt2-pop-tit { padding: 8px 10px 3px; }
+
+/* Un aviso dentro de un menú («Buscando…», «Nadie se llama así»). */
+.bt2-pop .bt2-vacio-pop { font-size: 13px; }
+.bt2-vacio-pop.bt2-vacio-error { color: var(--negative); }
+
+/* ── El buscador de arriba de los menús ─────────────────────────────────────────────────
+   Una caja con borde redondeado y el foco en azul, como la de ClickUp. La banda de
+   `.bt2-buscar` (globals.css) sigue siendo la que se queda pegada arriba y tapa lo que
+   scrollea por debajo; lo que cambia es que el campo de adentro ahora es una caja, con
+   la lupa adentro. Lo usan el selector de personas, el buscador de tareas y el «Mover»
+   del menú de cada tarea, así que los tres se ven iguales. */
+.bt2-buscar { padding: 8px 8px 6px; border-bottom: 0; }
+.bt2-buscar > svg { position: absolute; left: 19px; top: 18px; pointer-events: none; }
+.bt2-buscar input {
+  height: 34px; padding: 0 10px 0 31px;
+  border: 1px solid var(--bt2p-borde, var(--border-default)); border-radius: 8px;
+  background: none; font-size: 13px; color: var(--text-primary);
+}
+/* El foco con `box-shadow` y no con `outline`: el outline se corta contra el borde del
+   menú, que scrollea. */
+.bt2-buscar input:focus { border-color: var(--accent); box-shadow: var(--ring-focus); }
+
+/* ── El selector de PERSONAS (y el de tareas, que comparte el molde) ────────────────────
+   Van con la clase `bt2-pp` en el recuadro. Se engancha de ahí y no del `:has(.bt2-buscar)`
+   de globals.css, que agarraba a cualquier menú con buscador (el «Mover» también). */
+
+.bt2-pop.bt2-pp .bt2-opt {
+  height: 36px; gap: 10px; padding: 0 8px;
+  font-size: 14px; font-weight: 400; color: var(--text-primary);
+  /* Al bajar con el teclado, el renglón no queda escondido debajo del buscador. */
+  scroll-margin-top: 54px;
+}
+/* El elegido NO pinta el renglón: lo dicen el anillo de la foto y el check. El fondo
+   violeta en negrita era justo lo que se veía mal en «Sin responsable». */
+.bt2-pop.bt2-pp .bt2-opt.sel { background: none; }
+.bt2-pop.bt2-pp .bt2-opt:hover,
+.bt2-pop.bt2-pp .bt2-opt.activo { background: var(--bg-4); }
+
+/* La foto a 26 px, al lado del nombre a 14 (la de ClickUp). El recuadro de la cara es el
+   que lleva el anillo, así el avatar queda igual que en el resto de la app. */
+.bt2-pop.bt2-pp .bt2-opt > .bt2-pp-cara {
+  flex: none; width: 26px; height: 26px; min-width: 26px; overflow: visible;
+  display: inline-flex; border-radius: 50%;
+}
+.bt2-pp-cara > .avatar { width: 26px; height: 26px; font-size: 12px; }
+/* El anillo del elegido: un aro blanco (del color del menú) y afuera el de acento, así el
+   color no se pega a la foto. */
+.bt2-pp-cara.sel { box-shadow: 0 0 0 2px var(--bg-3), 0 0 0 4px var(--accent); }
+
+.bt2-pop.bt2-pp .bt2-pp-nombre { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.bt2-pop.bt2-pp .bt2-opt.sel .bt2-pp-nombre { font-weight: 600; }
+/* Quien ya no está en el equipo sólo aparece si es el elegido, y en gris. */
+.bt2-pp-nombre.fuera { color: var(--text-tertiary); }
+
+/* «Responsable» · «Personas» · «Otras tareas»: chicos y en gris, sin mayúsculas, como en
+   ClickUp. En un menú de 280 px las versalitas gritan más que la lista. */
+.bt2-pp-tit { display: block; padding: 8px 8px 4px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--text-tertiary); }
+
+/* «Quitar responsable»: una acción discreta debajo del elegido. El texto arranca en la
+   misma línea que los nombres (el ícono ocupa el lugar de la foto). */
+.bt2-pp-quitar {
+  display: flex; align-items: center; gap: 10px; width: 100%; height: 30px; padding: 0 8px;
+  border: 0; border-radius: var(--radius-sm); background: none; cursor: pointer;
+  font: inherit; font-size: 13px; color: var(--text-tertiary); text-align: left;
+}
+.bt2-pp-quitar:hover { background: var(--bg-4); color: var(--negative); }
+.bt2-pp-quitar-ico { flex: none; width: 26px; display: inline-flex; justify-content: center; }
+
+/* ── Buscar una TAREA ──────────────────────────────────────────────────────────────────── */
+
+.bt2-pop.bt2-bt .bt2-opt { height: 34px; font-size: 13px; }
+.bt2-bt-nombre { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.bt2-bt-depto {
+  flex: none; max-width: 120px; display: inline-flex; align-items: center; gap: 6px;
+  overflow: hidden; white-space: nowrap; font-size: 12px; color: var(--text-tertiary);
+}
+.bt2-bt-punto { flex: none; width: 8px; height: 8px; border-radius: 2px; }
+
+/* ── El selector de FECHA (medidas de la maqueta, Area.dc.html) ──────────────────────────
+   El recuadro va sin relleno cuando adentro está el calendario: la maqueta pega la columna
+   de atajos al borde, y con el relleno de 6 del resto de los menús el calendario quedaba
+   corrido y con una barra de scroll horizontal. */
+.bt2-pop:has(> .bt2-dp) { padding: 0; }
+/* 459 = 218 de atajos + 7 días × 31 + 24 de aire. El menú lo abren con 476 de ancho. */
+.bt2-dp { min-width: 459px; }
+.bt2-dp-atajos { width: 218px; padding: 6px; border-right-color: var(--bt2p-linea); }
+/* En el celular va una columna abajo de la otra (la regla de globals.css, repetida porque
+   las de arriba la pisarían). */
+@media (max-width: 767px) {
+  .bt2-dp { min-width: 0; }
+  .bt2-dp-atajos { width: auto; border-bottom-color: var(--bt2p-linea); }
+}
+.bt2-dp .bt2-opt { gap: 10px; font-size: 13px; }
+.bt2-dp .bt2-sep { margin: 5px 0; background: var(--bt2p-linea); }
+.bt2-dp-pista { flex: none; display: inline-flex; align-items: center; font-size: 12px; color: var(--bt2p-pista); }
+/* La regla que ya tiene la tarea, al lado de «Se repite». «Personalizada» puede traer una
+   frase entera: se corta con puntos y se lee completa al pasar el mouse o al entrar.
+   LA ETIQUETA NO SE ACHICA Y LA REGLA SÍ. Con la etiqueta flexible (la regla de globals.css
+   para el primer `span` del renglón) el que cedía era el texto de la izquierda, y en 185 px
+   quedaba «Definir re…» (medido el 22 sep con «Cada 3 días»). */
+.bt2-dp .bt2-opt > span.bt2-dp-lbl:first-of-type { flex: 1 0 auto; }
+.bt2-dp-pista.largo { display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.bt2-dp-rojo { color: var(--negative); }
+
+.bt2-dp-cal { padding: 10px 12px 12px; gap: 6px; }
+.bt2-dp-mes { gap: 6px; }
+.bt2-dp-mes-txt { flex: 1; min-width: 0; white-space: nowrap; font-size: 14.5px; font-weight: 700; color: var(--text-primary); }
+.bt2-dp-hoy {
+  flex: none; height: 26px; padding: 0 8px; border: 0; border-radius: 7px; background: none;
+  font: inherit; font-size: 12.5px; font-weight: 600; color: var(--bt2p-tinta-2); cursor: pointer;
+}
+.bt2-dp-flecha {
+  flex: none; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 7px; background: none;
+  display: inline-flex; align-items: center; justify-content: center; color: var(--bt2p-tinta-2); cursor: pointer;
+}
+.bt2-dp-hoy:hover, .bt2-dp-flecha:hover { background: var(--bg-4); color: var(--text-primary); }
+.bt2-dp-grid { grid-template-columns: repeat(7, 31px); }
+.bt2-dp-dow { font-size: 12px; font-weight: 600; color: var(--bt2p-pista); }
+.bt2-dp-dia { height: 29px; border-radius: 8px; font-size: 13px; font-weight: 500; }
+/* Los días del mes de al lado, más livianos y más claros. ⚠️ Sin tocar al elegido ni a hoy:
+   esta regla va después de las de globals.css con el mismo peso y les ganaba, así que el
+   29 elegido visto desde octubre salía en gris claro y en 400 sobre el fondo de acento. */
+.bt2-dp-dia.otro:not(.elegido):not(.hoy) { font-weight: 400; }
+[data-theme="light"] .bt2-dp-dia.otro:not(.elegido) { color: #B4B9C6; }
+/* 🔴 HOY EN ROJO, como el calendario del teléfono (Marcos, 24 sep 2026: «y debe marcar en rojo el día
+   de hoy»): un círculo lleno con el número en blanco, en vez del borde fino de acento. Si hoy es
+   también el día elegido, gana el elegido (el azul dice «esta es la fecha»). */
+.bt2-dp-dia.hoy:not(.elegido) {
+  position: relative; z-index: 0; box-shadow: none; color: var(--text-on-accent); font-weight: 700;
+}
+.bt2-dp-dia.hoy:not(.elegido)::before {
+  content: ""; position: absolute; z-index: -1; left: 50%; top: 50%; width: 26px; height: 26px;
+  margin: -13px 0 0 -13px; border-radius: 50%; background: var(--negative);
+}
+.bt2-dp-dia.hoy:not(.elegido):hover { background: none; }
+/* 📅 Las próximas vueltas de una recurrente, en celeste (ver `vueltasEntre`). */
+.bt2-dp-dia.proxima:not(.elegido):not(.hoy) { background-color: var(--accent-soft); }
+/* Con una regla diaria, las vueltas son días seguidos y el celeste se pegaba de una celda a la otra
+   como una sola franja (Marcos, 24 sep 2026: «achicaría un poco el borde del subrayado para que no
+   se choquen entre sí»). Un borde transparente de 2 px con el fondo recortado adentro deja 4 px de
+   blanco entre dos días sin cambiar el tamaño de la celda. El elegido lleva lo mismo, así no queda
+   más ancho que sus vecinos. */
+/* ⚠️ Con `.bt2-dp-grid` adelante y sin el atajo `background`: el atajo resetea `background-clip` y el
+   del elegido (globals.css) o el del hover lo pisaban (medido: quedaba en `border-box`, sin hueco). */
+.bt2-dp-grid .bt2-dp-dia.proxima, .bt2-dp-grid .bt2-dp-dia.elegido { border: 2px solid transparent; background-clip: padding-box; }
+
+/* La vista «Se repite». */
+.bt2-dp-rec { display: flex; flex-direction: column; gap: 1px; }
+.bt2-dp-rec-head {
+  height: 34px; display: flex; align-items: center; gap: 8px; padding: 0 6px;
+  font-size: 13.5px; font-weight: 700; color: var(--text-primary);
+}
+.bt2-dp-rec .bt2-opt { height: 34px; gap: 10px; font-size: 13px; }
+[data-theme="light"] .bt2-dp-rec .bt2-opt.sel { background: #F3F2FE; }
+.bt2-dp-rec .bt2-opt .bt2-dp-pista { margin-left: auto; }
+
+/* El armador de «Personalizada» (24 sep 2026): «Cada [3] [semanas]», los días de la semana
+   y el día del mes, con el resumen escrito abajo y un solo botón para guardar. */
+.bt2-dp-cada { display: flex; align-items: center; gap: 8px; padding: 6px 8px; font-size: 13px; color: var(--text-primary); }
+.bt2-dp-num { width: 52px; height: 32px; min-height: 32px; padding: 0 8px; border-radius: 8px; font-size: 13px; text-align: center; }
+.bt2-dp-seg { display: flex; flex: 1; min-width: 0; border: 1px solid var(--bt2p-linea); border-radius: 8px; overflow: hidden; }
+.bt2-dp-seg button {
+  flex: 1; min-width: 0; height: 30px; padding: 0 4px; font-size: 12.5px; font-weight: 600;
+  color: var(--text-secondary); background: none; border: 0; cursor: pointer;
+}
+.bt2-dp-seg button + button { border-left: 1px solid var(--bt2p-linea); }
+.bt2-dp-seg button:hover { background: var(--bg-4); color: var(--text-primary); }
+.bt2-dp-seg button.on { background: var(--accent-soft); color: var(--text-primary); }
+.bt2-dp-dsem { display: flex; gap: 6px; padding: 4px 8px 8px; }
+.bt2-dp-dsem button {
+  width: 32px; height: 32px; border-radius: 50%; font-size: 12.5px; font-weight: 700;
+  color: var(--text-secondary); background: var(--bg-3); border: 1px solid var(--bt2p-linea); cursor: pointer;
+}
+.bt2-dp-dsem button:hover { color: var(--text-primary); }
+.bt2-dp-dsem button.on { background: var(--accent); border-color: var(--accent); color: var(--text-on-accent); }
+.bt2-dp-resumen {
+  display: flex; align-items: center; gap: 10px; margin-top: 4px; padding: 8px;
+  border-top: 1px solid var(--bt2p-linea); font-size: 13px; color: var(--text-primary);
+}
+.bt2-dp-resumen > span { flex: 1; min-width: 0; font-weight: 600; }
+.bt2-dp-guardar {
+  height: 32px; padding: 0 14px; border-radius: 8px; border: 0; font-size: 13px; font-weight: 700;
+  background: var(--accent); color: var(--text-on-accent); cursor: pointer;
+}
+.bt2-dp-guardar:disabled { opacity: .5; cursor: default; }
+
+/* ── «Ninguno» en el menú de objetivos ──────────────────────────────────────────────────
+   La misma pastilla gris que la celda muestra cuando la tarea no empuja ningún objetivo
+   (maqueta: #F2F3F6, tinta #5E677E, 600, radio 6). */
+.bt2-ninguno-fila { flex: 1; min-width: 0; display: flex; }
+.bt2-ninguno {
+  display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 6px;
+  font-size: 12px; font-weight: 600; background: var(--bg-4); color: var(--text-tertiary);
+}
+[data-theme="light"] .bt2-ninguno { background: #F2F3F6; color: #5E677E; }
+
+/* ── La barra de la selección mientras guarda ───────────────────────────────────────────
+   Es de `ListaDepartamento.tsx` y no de piezas, pero va acá porque este archivo carga
+   después de globals.css y le gana al hover rojo del tacho con el mismo peso. Mientras el
+   lote se guarda los botones se apagan y el conteo dice «Guardando…»: 60 tareas tardan
+   unos segundos y un segundo toque encolaba otra tanda sin que nada lo mostrara. */
+.bt2-lote[aria-busy="true"] .bt2-lote-btn { opacity: 0.45; cursor: progress; background: transparent; }
+
+/* ── Varios responsables por tarea (10811, Marcos 23 sep) ──────────────────────────────
+   Las caras apiladas (`CarasResponsables`): hasta 3 y «+N», el principal primero. Cada cara
+   lleva un aro del color del fondo para que se lea dónde termina una y empieza la otra.
+   20 px en las listas y en las subtareas del detalle, 24 en el chip del detalle y en la fila
+   de crear. */
+.bt2-caras { display: inline-flex; align-items: center; flex: none; }
+.bt2-caras > .avatar {
+  width: 20px; height: 20px; font-size: 12px; letter-spacing: -0.04em; flex: none;
+  box-shadow: 0 0 0 2px var(--bg-2);
+}
+.bt2-caras > .avatar + .avatar, .bt2-caras > .bt2-caras-mas { margin-left: -5px; }
+.bt2-caras-mas {
+  height: 20px; min-width: 20px; padding: 0 5px; border-radius: 10px; flex: none;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--bg-4); box-shadow: 0 0 0 2px var(--bg-2);
+  font-size: 12px; font-weight: 600; color: var(--text-secondary);
+}
+.bt2-chip-resp .bt2-caras > .avatar,
+.bt2-nueva .bt2-caras > .avatar { width: 24px; height: 24px; }
+.bt2-chip-resp .bt2-caras-mas,
+.bt2-nueva .bt2-caras-mas { height: 24px; min-width: 24px; border-radius: 12px; }
+/* En la fila de crear, el chip con las caras crece con ellas (con una sola medía 28). */
+.bt2-nueva-chip.bt2-nueva-cara.puesto { width: auto; min-width: 28px; }
+
+/* «Asignar» de la barra de la selección múltiple: los tildes se guardan juntos. Queda pegado
+   abajo del menú mientras la lista de personas scrollea. */
+.bt2-pp-aplicar {
+  position: sticky; bottom: -6px; margin: 4px -6px -6px; padding: 8px;
+  display: flex; justify-content: flex-end;
+  background: var(--bg-3); border-top: 1px solid var(--bt2p-linea, var(--border-subtle));
+}
+.bt2-pp-aplicar .bt2-btn-primario { height: 30px; font-size: 13px; }
+.bt2-pp-aplicar .bt2-btn-primario:disabled { opacity: 0.45; cursor: not-allowed; }
+
+/* ── Las subtareas del detalle con casilla y «…», como las filas de la lista ────────────
+   Marcos, 23 sep: «las subtareas también deberían tener los … al final + el selector». La
+   casilla va en el margen de la izquierda (fuera de la grilla), escondida hasta pasar el
+   mouse o hasta que ya hay alguna marcada; el «…» es una columna más al final. */
+.bt2-sub-cols, .bt2-sub-fila { grid-template-columns: minmax(0, 1fr) 92px 64px 64px 28px; padding-left: 26px; }
+.bt2-sub-fila { position: relative; }
+.bt2-sub-fila > .bt2-check { position: absolute; left: 5px; top: 50%; transform: translateY(-50%); }
+.bt2-sub-fila:hover > .bt2-check,
+.bt2-subtareas.eligiendo .bt2-check,
+.bt2-sub-fila:hover .bt2-menu-btn { opacity: 1; }
+.bt2-sub-fila.marcada { background: var(--accent-soft); }
+/* Menos aire ARRIBA del bloque (Marcos, 23 sep: «en subtareas sobra un poco de espacio blanco
+   arriba»): menos relleno sobre el título, el título pegado a las columnas y las columnas de
+   28 a 24 px. Sólo acá: Comentarios usa la misma `.bt2-seccion` y las filas no cambian. */
+.bt2-seccion.bt2-subtareas { padding-top: 8px; }
+.bt2-subtareas > .bt2-sub-head:has(+ .bt2-sub-cols) { margin-bottom: -6px; }
+.bt2-subtareas > .bt2-sub-cols { height: 24px; }
+/* 📏 LAS FILAS DE SUBTAREAS PEGADAS, COMO UNA TABLA (Marcos, 24 sep 2026: «cuando resalto subtareas
+   sobra un espacio blanco ahí arriba, reducilo para que quede igual arriba y abajo»). La sección es
+   una columna con 8 px entre hijos, así que entre la línea de títulos y cada fila quedaba una franja
+   blanca y el resaltado flotaba despegado de su línea. Sin esa franja, el resaltado va de la línea
+   de arriba a la suya, con el mismo aire arriba y abajo del texto; la fila sube a 40 px para no
+   perder la respiración que daban los huecos. «Agregar tarea» conserva su aire. */
+.bt2-subtareas > :is(.bt2-sub-cols, .bt2-sub-fila) + .bt2-sub-fila { margin-top: -8px; }
+.bt2-subtareas > .bt2-sub-fila { min-height: 40px; }
+
+/* La barra de la selección, abierta desde el detalle: centrada en el panel (828 px pegado a
+   la derecha) y no en la ventana, que la dejaba a medias sobre la lista de atrás. */
+.bt2-lote.en-detalle {
+  left: auto; right: calc(min(828px, 100vw) / 2); transform: translateX(50%);
+  max-width: calc(min(828px, 100vw) - 32px);
+}
+
+/* En la lista angosta la columna Responsable mide 36 a 46 px: tres caras y el «+N» (unos 65 px)
+   se salían sobre la Fecha. Ahí va sólo la del principal y el «+N» cuenta al resto. */
+@container bt2lista (max-width: 805px) {
+  .bt2-fila .bt2-caras > .avatar:nth-child(n+2), .bt2-fila .bt2-caras > .bt2-caras-mas { display: none; }
+  .bt2-fila .bt2-caras:not([data-otros="0"])::after {
+    content: "+" attr(data-otros); margin-left: -5px;
+    height: 20px; min-width: 20px; padding: 0 5px; border-radius: 10px; box-sizing: border-box;
+    display: inline-flex; align-items: center; justify-content: center;
+    background: var(--bg-4); box-shadow: 0 0 0 2px var(--bg-2);
+    font-size: 12px; font-weight: 600; color: var(--text-secondary); font-variant-numeric: tabular-nums;
+  }
+}
+
+/* ── La barra del comentario con el MISMO aire entre todo ──
+   Marcos, 23 sep: «los ítems deben tener los mismos espacios que este lateral entre sí».
+   Cada botón deja 6 px a cada lado de su ícono y no hay hueco entre botones, así de un ícono al
+   siguiente hay 12, lo mismo que del borde de la caja al primero. Desde el mismo día es la
+   regla de las TRES cajas (Chats, Tareas y CRM): la barra de formato y el micrófono ya vienen
+   así (`BarraFormato`, `MediaComposer ajustado`), y acá queda el clip propio de esta caja, del
+   ancho del clip de Chats (30 = el ícono de 18 y 6 por lado). */
+.bt2-composer .bt2-editor-barra { gap: 0; }
+.bt2-composer .bt2-editor-barra > .bt2-editor-ico { width: 30px; height: 30px; }
+.bt2-composer .bt2-editor-barra > button:last-child { margin-left: 6px; }
+
+/* «Cancelar» al editar un comentario o responder: texto gris, al lado del enviar, con los
+   mismos 6 px por lado que los íconos de la barra. */
+.bt2-composer-cancelar {
+  height: 30px; padding: 0 6px; border: 0; border-radius: 8px; background: none; cursor: pointer;
+  font: inherit; font-size: 13px; font-weight: 600; color: var(--text-secondary);
+}
+.bt2-composer-cancelar:hover { color: var(--text-primary); background: var(--bg-4); }
+
+/* El cartel de la fecha entera nace hacia la DERECHA: la fecha está pegada al borde izquierdo
+   del panel y, anclado a la derecha como los demás, se cortaba contra la lista. */
+.bt2-datos-linea .bt2-dato-btn[data-tip]::after { right: auto; left: 0; }
+
+/* La prioridad del detalle con su nombre al lado de la bandera. */
+.bt2-chip-prio:not(.falta) { width: auto; gap: 6px; padding: 0 8px; font-size: 13px; font-weight: 600; color: var(--text-primary); }
+
+/* Las bandas de cada departamento en la lista, con esquinas redondeadas y sin cruzar hasta el
+   borde (Marcos, 23 sep: «dale un recuadro estético para que no quede tan cortada»). */
+.bt2-depto-banda { margin-left: 0; margin-right: 0; border-radius: 10px; }
+
+
+/* ── Las imágenes adjuntas en miniatura (Marcos, 24 sep 2026: «las imágenes en tareas se deben
+   previsualizar») ── Hasta 180 px de alto, del ancho que pida la foto sin salirse de la columna.
+   Tocarla la abre en grande (`MediaLightbox`, el visor de Chats). */
+.bt2-adj-fotos { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.bt2-adj-foto { position: relative; display: inline-flex; max-width: 100%; }
+.bt2-adj-foto-ver {
+  display: block; padding: 0; border: 1px solid var(--border-subtle); border-radius: 10px; overflow: hidden;
+  background: var(--bg-4); cursor: zoom-in; max-width: 100%;
+}
+.bt2-adj-foto-ver img { display: block; max-width: min(320px, 100%); max-height: 180px; width: auto; height: auto; object-fit: contain; }
+.bt2-adj-foto-cargando { display: block; width: 160px; height: 110px; }
+.bt2-adj-foto-falla { display: inline-flex; align-items: center; height: 28px; padding: 0 10px; border-radius: 8px; background: var(--bg-4); font-size: 12px; color: var(--text-tertiary); }
+.bt2-adj-foto-x {
+  position: absolute; top: 6px; right: 6px; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 999px;
+  display: grid; place-items: center; cursor: pointer;
+  background: color-mix(in srgb, var(--bh-black) 55%, transparent); color: var(--bh-white);
+}
+.bt2-adj-foto-x:hover { background: color-mix(in srgb, var(--bh-black) 75%, transparent); }
+
+/* «Renombrar» del menú «…» (24 sep 2026): el campo ocupa el ancho del menú y los botones van abajo. */
+.bt2-renombrar { display: grid; gap: 8px; padding: 4px; }
+.bt2-renombrar-campo {
+  width: 100%; height: 34px; padding: 0 10px; border: 1px solid var(--border-default); border-radius: 8px;
+  background: none; font: inherit; font-size: 14px; color: var(--text-primary); outline: none;
+}
+.bt2-renombrar-campo:focus { border-color: var(--accent); box-shadow: var(--ring-focus); }
+.bt2-renombrar-botones { display: flex; justify-content: flex-end; gap: 6px; }
+.bt2-renombrar-botones .bt2-btn-primario:disabled { opacity: 0.45; cursor: not-allowed; }
+
+/* 🖼️ La imagen adentro del texto de la descripción (24 sep 2026), en su propio renglón como en un
+   Google Doc. La × aparece al pasar el mouse. */
+.bt2-img-texto { margin: 8px 0; }
+.bt2-img-texto-caja { position: relative; display: inline-block; max-width: 100%; }
+.bt2-img-texto-ver { display: block; max-width: 100%; padding: 0; border: 0; background: none; cursor: zoom-in; }
+.bt2-img-texto-ver img { display: block; max-width: 100%; max-height: 420px; border-radius: 8px; border: 1px solid var(--border-default); }
+.bt2-img-texto-cargando, .bt2-img-texto-falla { display: inline-block; padding: 8px 12px; border-radius: 8px; font-size: 13px; color: var(--text-tertiary); background: var(--bg-3); }
+.bt2-img-texto-x {
+  position: absolute; top: 6px; right: 6px; width: 26px; height: 26px; border: 0; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center; font-size: 16px; line-height: 1; cursor: pointer;
+  color: var(--bh-white); background: color-mix(in srgb, var(--bh-black) 60%, transparent); opacity: 0; transition: opacity 120ms;
+}
+.bt2-img-texto-caja:hover .bt2-img-texto-x, .bt2-img-texto-x:focus-visible { opacity: 1; }
+/* «Al texto» en la miniatura de un adjunto de la descripción: sube la imagen al renglón del cursor. */
+.bt2-adj-foto-subir {
+  position: absolute; left: 6px; bottom: 6px; height: 24px; padding: 0 8px; border: 0; border-radius: 6px; cursor: pointer;
+  font: inherit; font-size: 12px; font-weight: 600; color: var(--bh-white); background: color-mix(in srgb, var(--bh-black) 60%, transparent);
+}
+.bt2-adj-foto-subir:hover { background: color-mix(in srgb, var(--bh-black) 78%, transparent); }
+
+/* ── Arrastrar una tarea encima de otra la vuelve su subtarea (Marcos, 25 sep 2026) ──
+   La que viaja queda atenuada. La que la va a recibir se marca con el anillo azul y una
+   línea que arranca UN NIVEL más adentro, con el punto justo donde va a quedar el ícono de la
+   subtarea (centrado en él): dice «va acá abajo, como su subtarea». Una fila que la rechazaría no se marca (y
+   el cursor dice que no). Las cuentas: 24 de la sangría de la fila, 24 por nivel, 14 del
+   triángulo, 6 de hueco y 6 para centrar el punto en el ícono de 20. */
+.bt2-fila.arrastrando { opacity: 0.45; }
+.bt2-fila.destino { background: var(--accent-soft); box-shadow: inset 0 0 0 1.5px var(--accent); border-radius: 8px; }
+.bt2-fila.destino::after {
+  content: ""; position: absolute; z-index: 1; pointer-events: none;
+  left: calc(24px + (var(--bt2-nivel, 0) + 1) * 24px + 34px); right: 10px; bottom: -1px;
+  height: 2px; border-radius: 2px; background: var(--accent);
+}
+.bt2-fila.destino::before {
+  content: ""; position: absolute; z-index: 1; pointer-events: none;
+  left: calc(24px + (var(--bt2-nivel, 0) + 1) * 24px + 26px); bottom: -4px;
+  width: 8px; height: 8px; box-sizing: border-box; border-radius: 50%;
+  border: 2px solid var(--accent); background: var(--bg-2);
+}
+
+/* ── 🔒 El candado al final del nombre de una tarea privada (25 sep 2026) ── */
+.bt2-candado { flex: none; color: var(--text-tertiary); }
+/* En el título va en el mismo renglón: el reset de la app pone todo `svg` en bloque. */
+.bt2-nombre-ver h2 .bt2-candado { display: inline-block; margin-left: 8px; vertical-align: -1px; }
+.bt2-sub-nombre > .bt2-candado { margin-left: -4px; }
+/* Los glifos de descripción y archivos van pegados al nombre, antes del lápiz (8 oct 2026). */
+.bt2-sub-nombre > .bt2-sub-glifo { margin-left: -4px; }
+/* El nombre de la subtarea es un botón (abre la subtarea) con el lápiz al lado, así que el corte
+   con «…» y el gris de la completada pasan del `span` de antes a este botón. */
+.bt2-sub-nombre > .bt2-sub-nombre-txt {
+  min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  background: none; border: 0; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer;
+}
+.bt2-sub-nombre > .bt2-sub-nombre-txt.hecha { color: var(--text-tertiary); }
+.bt2-sub-nombre > .bt2-lapiz { margin-left: -5px; }
+/* En Mis tareas el nombre va en su renglón con el candado al lado, y sigue cortándose con «…». */
+.bt2-mis-nombre-fila { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.bt2-mis-nombre-fila > .bt2-mis-nombre { min-width: 0; }
+
+/* ── 💬 El nombre entero al pasar el mouse, cuando en la fila se corta con «…» (1 oct 2026) ──
+   El mismo globo oscuro que `data-tip`. Nace donde empieza el nombre y se abre hacia arriba. Las
+   filas que lo llevan quedan `position: relative` para que el globo se ubique contra ellas (la de
+   un departamento ya lo era). `.bt2` y `span.` suben la especificidad, porque
+   `.bt2-sub-nombre > span` le pondría al globo el corte con «…». */
+.bt2-mis-fila, .bt2-pri-fila, .bt2-sub-fila { position: relative; }
+.bt2 span.bt2-globo-nombre {
+  position: absolute; z-index: 40; transform: translateY(calc(-100% - 6px));
+  width: max-content; max-width: min(520px, 80vw); min-width: 0;
+  overflow: visible; white-space: normal; text-overflow: clip; text-align: left;
+  padding: 6px 10px; border-radius: 8px; font-size: 12px; font-weight: 500; line-height: 1.35;
+  color: var(--bg-2); background: var(--text-primary); box-shadow: var(--shadow-2);
+  pointer-events: none;
+  animation: bt2-globo-nombre 120ms var(--ease-enter) 200ms both;
+}
+@keyframes bt2-globo-nombre { from { opacity: 0; transform: translateY(calc(-100% - 4px)); } }
+
+/* ── ✏️ El lápiz al final del nombre y el campo para renombrar ahí mismo (25 sep 2026) ──
+   Pegado al nombre y chico. Aparece al pasar el mouse por la fila, en las tres listas (la de un
+   departamento, Prioridades y la de abajo de Mis tareas), y siempre en pantallas táctiles. */
+.bt2-lapiz {
+  flex: none; width: 18px; height: 18px; margin-left: -2px; padding: 0; border: 0; border-radius: 5px;
+  background: none; color: var(--text-tertiary); display: inline-flex; align-items: center; justify-content: center;
+  cursor: pointer;
+}
+.bt2-lapiz:hover { background: var(--bg-4); color: var(--text-primary); }
+@media (hover: hover) {
+  .bt2-lapiz { opacity: 0; }
+  .bt2-fila:hover .bt2-lapiz, .bt2-mis-fila:hover .bt2-lapiz, .bt2-pri-fila:hover .bt2-lapiz, .bt2-sub-fila:hover .bt2-lapiz,
+  .bt2-lapiz:focus-visible { opacity: 1; }
+}
+/* El campo lleva la clase del nombre de esa lista (misma letra y tamaño) y acá se le saca lo de
+   botón. Ocupa el renglón entero, así se ve el nombre completo mientras se escribe. */
+input.bt2-nombre-campo {
+  flex: 1; width: 100%; min-width: 0; margin: -3px 0 -3px -6px; padding: 2px 6px;
+  border: 1px solid var(--accent); border-radius: 6px; box-shadow: var(--ring-focus);
+  background: var(--bg-2); color: var(--text-primary); outline: none;
+  cursor: text; text-decoration: none; user-select: text; overflow: visible;
+}
+/* La lista subraya el nombre al pasar el mouse (`.bt2-nombre-txt:hover`); en el campo, no. */
+input.bt2-nombre-campo:hover { text-decoration: none; }
+
+/* ── Los «…» al final de la barra de selección (25 sep 2026) ── */
+.bt2-lote-btn.bt2-lote-mas { padding: 0 8px; }
+/* Con la barra abierta, el cartel de aviso sube y queda arriba de ella: una acción de los «…»
+   con una sola elegida no suelta la selección, y el cartel tapaba la barra. */
+body:has(.bt2-lote) .bt2-toast { bottom: 80px; }
+
+/* 🔒 «Privada por la tarea madre» en el «…» de una subtarea: se lee como opción pero no se toca. */
+.bt2-opt.bt2-opt-quieta { cursor: default; color: var(--text-tertiary); }
+.bt2-opt.bt2-opt-quieta:hover { background: none; }
+/* Blue Tasks v2 · objetivos. Va DESPUÉS de globals.css (se importa en app/layout.tsx), así que
+   una regla de acá le gana a la de globals.css con la misma especificidad.
+
+   LA PANTALLA OBJETIVOS CONTRA SU MAQUETA (lote del 22 sep 2026). Las medidas y los
+   colores salen de la maqueta `Objetivos.dc.html` en tema claro, con dos correcciones de
+   las reglas de pantalla de Marcos que la maqueta no cumplía: nada de letra de menos de
+   12 px (los rótulos de 10,5 y 11,5 px suben a 12) y lo vacío va en ámbar con «Falta».
+   Los colores literales van SÓLO en `[data-theme="light"]`; en oscuro, que es el default
+   de la app, cada uno cae a su token. Todo lo nuevo lleva el prefijo `bt2o-` para no
+   pisar clases de las otras pantallas del módulo. */
+
+/* ── Tokens de la pantalla ──────────────────────────────────────────────────────────
+   En `:root` y no en `.bt2` porque los menús (`.bt2-pop`) se dibujan fuera del módulo y
+   también los usan. */
+:root {
+  --bt2o-borde-fila: var(--border-subtle);
+  --bt2o-borde-card: var(--border-subtle);
+  --bt2o-anillo: var(--border-default);
+  --bt2o-panel: var(--bg-1);
+  --bt2o-abierta: var(--bg-row-hover);
+  --bt2o-marca: var(--accent-soft);          /* la celda que tiene su menú abierto */
+  --bt2o-tabs-bg: var(--bg-4);
+  --bt2o-sel: var(--accent-soft);
+  --bt2o-listo: var(--accent-hover);
+  --bt2o-barra-fondo: var(--bg-4);
+  --bt2o-barra-on: var(--accent);
+  --bt2o-barra-off: var(--negative);
+  --bt2o-barra-done: var(--accent-ink);
+  --bt2o-on-bg: var(--positive-bg);   --bt2o-on-fg: var(--positive);
+  --bt2o-off-bg: var(--negative-bg);  --bt2o-off-fg: var(--negative);
+  --bt2o-done-bg: var(--accent-soft); --bt2o-done-fg: var(--accent-ink);
+  --bt2o-radio-borde: var(--accent);  --bt2o-radio-bg: var(--accent-soft); --bt2o-radio-off: var(--text-tertiary);
+  --bt2o-vacio-borde: var(--border-default);
+  --bt2o-vacio-ico: var(--text-tertiary);
+  /* «Falta» en ámbar con los tres colores de la regla de pantalla de Marcos, IGUALES en
+     los dos temas. Es el mismo «Falta» que el `.bt2-falta` del detalle (globals.css):
+     antes acá el oscuro iba translúcido con otra tinta y el mismo aviso se veía distinto
+     según la pantalla. */
+  --bt2o-falta-bg: #FFF4DC;
+  --bt2o-falta-borde: #E0A33A;
+  --bt2o-falta-txt: #8A5300;
+}
+[data-theme="light"] {
+  --bt2o-borde-fila: #EFF0F4;
+  --bt2o-borde-card: #E7E8EC;
+  --bt2o-anillo: #DADCE4;
+  --bt2o-panel: #FAFBFD;
+  --bt2o-abierta: #FCFCFE;
+  --bt2o-marca: #EEEDFB;
+  --bt2o-tabs-bg: #EEEFF4;
+  --bt2o-sel: #F3F2FE;
+  --bt2o-listo: #0B0470;
+  --bt2o-barra-fondo: #E6E7EE;
+  --bt2o-barra-on: #1508D1;
+  --bt2o-barra-off: #C62F21;
+  --bt2o-barra-done: #10069F;
+  --bt2o-on-bg: #E7F5EC;   --bt2o-on-fg: #146C3A;
+  --bt2o-off-bg: #FDECEC;  --bt2o-off-fg: #B3261E;
+  --bt2o-done-bg: #EEEDFB; --bt2o-done-fg: #10069F;
+  --bt2o-radio-borde: #B9B4EC; --bt2o-radio-bg: #F7F6FE; --bt2o-radio-off: #B4B9C6;
+  --bt2o-vacio-borde: #D5D7E0;
+  --bt2o-vacio-ico: #908DD0;
+  /* La BANDA de Marketing y Operaciones va más oscura que el cuadradito del menú (maqueta).
+     Es un token aparte a propósito: el del menú es `--bt2-depto-*` y no se toca. */
+  --bt2o-banda-marketing: #C8423F;
+  --bt2o-banda-operaciones: #2F74D6;
+}
+
+/* ── Encabezado ─────────────────────────────────────────────────────────────────── */
+.bt2o-head { gap: 14px; }
+/* `.bt2-head .bt2o-titulo` y no `.bt2o-titulo` solo: `.bt2-head h1` de globals.css pesa
+   más y dejaba el título en 28 px. */
+.bt2-head .bt2o-titulo { margin: 0; font-size: 26px; font-weight: 700; letter-spacing: -0.025em; line-height: 1.25; }
+/* El título ES el botón del año. Va adentro del h1 (y no al revés) porque un h1 dentro
+   de un botón no es HTML válido. Sin hover, como la maqueta; marcado mientras el menú
+   está abierto. */
+.bt2o-anio {
+  display: inline-flex; align-items: center; gap: 8px; margin: 0 -8px; padding: 2px 8px;
+  border: 0; border-radius: 9px; background: none; cursor: pointer;
+  font: inherit; letter-spacing: inherit; color: var(--text-primary);
+}
+.bt2o-anio svg { color: var(--text-tertiary); flex: none; }
+.bt2o-anio.abierto { background: var(--bt2o-marca); }
+
+.bt2o-cuentas { display: flex; align-items: center; gap: 8px; }
+.bt2o-cuenta {
+  display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 13px;
+  border-radius: 999px; font-size: 12.5px; font-weight: 600; white-space: nowrap;
+}
+.bt2o-cuenta strong { font-size: 15px; font-weight: 700; }
+.bt2o-cuenta.off { background: var(--bt2o-off-bg); color: var(--bt2o-off-fg); }
+.bt2o-cuenta.on { background: var(--bt2o-on-bg); color: var(--bt2o-on-fg); }
+.bt2o-cuenta.done { background: var(--bt2o-done-bg); color: var(--bt2o-done-fg); }
+
+.bt2o-tabs { background: var(--bt2o-tabs-bg); border-radius: 10px; }
+.bt2o-tabs .bt2-tab { height: 32px; padding: 0 15px; border-radius: 8px; font-size: 13px; font-weight: 600; }
+/* La sombra de la pestaña elegida es la de un botón apoyado, no la difusa de 16 px de
+   `--shadow-1`, que la hacía flotar. */
+.bt2o-tabs .bt2-tab.on { box-shadow: 0 1px 2px rgba(5, 7, 12, 0.14); }
+
+.bt2o-editar, .bt2o-btn-nuevo {
+  height: 38px; padding: 0 16px; border-radius: 10px; gap: 8px; font-size: 13.5px; font-weight: 600;
+}
+/* «Listo» se tiene que ver distinto de «Editar objetivos»: es lo que dice que estás
+   editando. Antes los dos eran el mismo botón azul. */
+.bt2o-editar[aria-pressed="true"] { background: var(--bt2o-listo); }
+.bt2o-btn-nuevo { margin-top: 6px; }
+
+/* ── Cambiando de período (7 oct 2026, Marcos) ───────────────────────────────────────
+   Mientras viaja el período nuevo, la cabecera lleva `aria-busy` y la barra de cash y la
+   lista se atenúan: la pestaña ya cambió en el clic y esto dice que los números todavía son
+   los del período anterior. Arranca con un respiro de 120 ms para que un período que llega
+   rápido no parpadee, y no se puede tocar nada de lo atenuado. */
+.bt2o-head ~ :is(.bco, .bt2-obj-lista, .bt2o-vacio) { transition: opacity .15s ease; }
+.bt2o-head[aria-busy="true"] ~ :is(.bco, .bt2-obj-lista, .bt2o-vacio) {
+  opacity: .5; pointer-events: none; transition-delay: .12s;
+}
+
+/* ── Pantalla vacía ─────────────────────────────────────────────────────────────── */
+.bt2o-vacio {
+  flex: 1; min-height: 260px; max-height: 420px;
+  background: var(--bg-2); border: 1.5px dashed var(--bt2o-vacio-borde); border-radius: 14px;
+}
+.bt2o-vacio > svg { color: var(--bt2o-vacio-ico); }
+.bt2o-vacio .bt2-vacio-tit { font-size: 17px; font-weight: 700; color: var(--text-primary); }
+
+/* ── La tarjeta ─────────────────────────────────────────────────────────────────────
+   Margen interno de 20 px y 26 px de aire entre departamentos (maqueta). La banda cruza
+   la tarjeta de lado a lado con un margen negativo igual al relleno, y su texto arranca
+   donde arranca el de las filas: relleno de la tarjeta + relleno de la fila. Por eso las
+   dos medidas son variables y la banda se calcula con ellas. */
+.bt2-obj-lista {
+  --bt2o-pad-card: 20px;
+  --bt2o-pad-fila: 12px;
+  padding: 0 var(--bt2o-pad-card) var(--bt2o-pad-card);
+  gap: 26px; border-radius: 14px; border-color: var(--bt2o-borde-card);
+  /* ⚠️ CONTENEDOR CON NOMBRE PROPIO. globals.css trae sus cortes en `bt2obj` con las
+     medidas viejas (707 y 585 px); con el nombre nuevo esos quedan sin efecto y mandan
+     los de abajo, calculados con los anchos nuevos. */
+  container: bt2objetivos / inline-size;
+}
+@media (max-width: 767px) { .bt2-obj-lista { --bt2o-pad-card: 12px; } }
+
+.bt2-obj-head {
+  margin: 0 calc(-1 * var(--bt2o-pad-card));
+  padding: 0 calc(var(--bt2o-pad-card) + var(--bt2o-pad-fila));
+  height: 38px; font-size: 12px; font-weight: 600;
+}
+.bt2-obj-head > span:not(:first-child) { text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bt2o-head-nombre { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.bt2o-head-nombre strong { font-size: 13.5px; font-weight: 700; letter-spacing: 0.01em; white-space: nowrap; }
+.bt2o-head-cuenta { font-size: 13px; font-weight: 600; opacity: 0.78; white-space: nowrap; }
+
+/* La raya va en el CONTENEDOR del objetivo y no en la fila: con la raya en la fila y otra
+   arriba del panel se sumaban dos (raya doble), y después del panel no quedaba ninguna. */
+.bt2o-obj { border-bottom: 1px solid var(--bt2o-borde-fila); }
+.bt2-obj-fila { padding: 8px var(--bt2o-pad-fila); border-bottom: 0; gap: 10px; }
+.bt2o-obj.abierto > .bt2-obj-fila { background: var(--bt2o-abierta); }
+.bt2-obj-fila .avatar { width: 28px; height: 28px; font-size: 12px; }
+
+/* ── Nombre y definición de completado ──────────────────────────────────────────── */
+.bt2o-textos { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+/* Un solo botón para las dos líneas: abre el panel de tareas. El relleno de 2 px con el
+   margen negativo de 6 px es el MISMO que el de las cajas del modo edición, así el texto
+   no se mueve ni un píxel al entrar a editar. Los 7 px entre líneas son los de la maqueta
+   (2 + 3 + 2 en edición). */
+.bt2o-abrir {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 7px; min-width: 0; max-width: calc(100% + 12px);
+  margin: 0 -6px; padding: 2px 6px; border: 0; border-radius: 7px; background: none;
+  font: inherit; letter-spacing: inherit; color: inherit; text-align: left; cursor: pointer;
+}
+/* El nombre va en UNA línea (Marcos, 24 sep: «limitemos el nombre del objetivo a 1 línea»).
+   Lo que no entra termina en «…» y el cartel del hover lo muestra entero. La DDC sigue en dos. */
+.bt2-obj-nombre { font-size: 14px; font-weight: 600; line-height: 19px; color: var(--text-primary); max-width: 100%; -webkit-line-clamp: 1; line-clamp: 1; }
+.bt2-obj-ddc { font-size: 12px; font-weight: 400; line-height: 17px; color: var(--text-tertiary); max-width: 100%; }
+
+/* ── «Falta», en ámbar ──────────────────────────────────────────────────────────── */
+.bt2o-falta {
+  display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 6px;
+  background: var(--bt2o-falta-bg); box-shadow: inset 0 0 0 1px var(--bt2o-falta-borde);
+  color: var(--bt2o-falta-txt); font-size: 12px; font-weight: 600; line-height: 1; white-space: nowrap;
+}
+
+/* ── Celdas de la vista ─────────────────────────────────────────────────────────── */
+.bt2o-centro { display: flex; justify-content: center; align-items: center; min-width: 0; }
+.bt2o-fecha { text-align: center; font-size: 13px; font-weight: 400; color: var(--text-secondary); white-space: nowrap; }
+.bt2o-fecha.vencida { color: var(--bt2o-off-fg); font-weight: 700; }
+.bt2o-meta {
+  display: flex; justify-content: center; align-items: center; gap: 3px; min-width: 0;
+  font-size: 13.5px; font-weight: 600; color: var(--text-primary); white-space: nowrap; overflow: hidden;
+}
+.bt2o-flecha { font-size: 12px; color: var(--text-tertiary); }
+.bt2o-dif {
+  text-align: center; font-size: 13px; font-weight: 600; color: var(--text-secondary);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.bt2o-dif.nada { color: var(--text-tertiary); font-weight: 400; }
+
+/* El ACTUAL es el número que más pesa de la fila (maqueta: 15 px en 700) y es un botón:
+   abre de dónde sale. */
+.bt2o-actual {
+  height: 30px; max-width: 100%; padding: 0 10px; border: 0; border-radius: 8px; background: none;
+  font: inherit; letter-spacing: inherit; font-size: 15px; font-weight: 700; color: var(--text-primary);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer;
+}
+.bt2o-actual:hover { background: var(--bg-4); }
+.bt2o-actual.abierta { background: var(--bt2o-marca); }
+.bt2o-actual.falta {
+  height: 22px; padding: 0 8px; border-radius: 6px; font-size: 12px; font-weight: 600;
+  background: var(--bt2o-falta-bg); box-shadow: inset 0 0 0 1px var(--bt2o-falta-borde); color: var(--bt2o-falta-txt);
+}
+
+.bt2o-progreso { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.bt2o-pct { width: 34px; flex: none; text-align: right; font-size: 12px; font-weight: 600; color: var(--text-secondary); }
+.bt2o-pct.nada { color: var(--text-tertiary); font-weight: 400; }
+.bt2o-barra { flex: 1; min-width: 0; background: var(--bt2o-barra-fondo); }
+.bt2o-barra > span { background: var(--bt2o-barra-on); }
+.bt2o-barra.off > span { background: var(--bt2o-barra-off); }
+/* Completado va en AZUL de marca y no en verde (maqueta): el verde es «on track». */
+.bt2o-barra.done > span { background: var(--bt2o-barra-done); }
+
+.bt2o-pastilla {
+  display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border: 0; border-radius: 999px;
+  font: inherit; letter-spacing: inherit; font-size: 12px; font-weight: 600; line-height: 16px; white-space: nowrap;
+  background: var(--bg-4); color: var(--text-secondary);
+}
+.bt2o-pastilla.on { background: var(--bt2o-on-bg); color: var(--bt2o-on-fg); }
+.bt2o-pastilla.off { background: var(--bt2o-off-bg); color: var(--bt2o-off-fg); }
+.bt2o-pastilla.done { background: var(--bt2o-done-bg); color: var(--bt2o-done-fg); }
+/* La que se toca se delata con el cursor y un anillo de su propio color al pasar el
+   mouse, así la columna no se llena de botones que gritan. */
+button.bt2o-pastilla { cursor: pointer; }
+button.bt2o-pastilla:hover { box-shadow: inset 0 0 0 1px currentColor; }
+
+.bt2o-tacho { width: 28px; height: 28px; justify-self: center; }
+.bt2o-tacho:hover { background: var(--bt2o-off-bg); color: var(--bt2o-off-fg); }
+
+/* ── Modo edición: TODAS las celdas editables miden 32 px ──────────────────────────
+   Una sola caja con anillo fino y la misma letra que la vista. Lo vacío es la MISMA caja
+   pintada de ámbar con «Falta» adentro, nunca una pastilla dentro de otra caja (lo que
+   Marcos marcó en la captura del 22 sep). */
+.bt2-celda.bt2-editable.bt2o-caja,
+.bt2o-caja {
+  height: 32px; min-height: 32px; box-sizing: border-box; justify-self: stretch;
+  padding: 0 6px; border: 0; border-radius: 7px;
+  background: var(--bg-2); box-shadow: inset 0 0 0 1px var(--bt2o-anillo);
+  font-size: 13px; color: var(--text-secondary);
+}
+.bt2-celda.bt2-editable.bt2o-caja:hover { box-shadow: inset 0 0 0 1px var(--accent); }
+.bt2-celda.bt2-editable.bt2o-caja.abierta { background: var(--bt2o-marca); box-shadow: inset 0 0 0 1px var(--accent); }
+.bt2-celda.bt2-editable.bt2o-caja.falta {
+  background: var(--bt2o-falta-bg); box-shadow: inset 0 0 0 1px var(--bt2o-falta-borde);
+  color: var(--bt2o-falta-txt); font-size: 12px; font-weight: 600;
+}
+.bt2o-caja .avatar { width: 24px; height: 24px; font-size: 12px; }
+
+/* El nombre y la definición: la letra de la vista, un anillo fino, y la caja crece con
+   el texto hasta dos renglones (`field-sizing`). Antes era un input de una línea que
+   cortaba los nombres largos. */
+.bt2-obj-campo {
+  display: block; min-height: 23px; max-height: 42px; overflow-y: auto;
+  field-sizing: content;
+  font-size: 14px; font-weight: 600; line-height: 19px; letter-spacing: inherit;
+  box-shadow: inset 0 0 0 1px var(--bt2o-anillo);
+}
+/* Más de 65 caracteres en el nombre: la caja y la cuenta van en ámbar (ver `AvisoLargo`). */
+.bt2-obj-campo.largo, .bt2-obj-campo.largo:focus { box-shadow: inset 0 0 0 1px var(--bt2o-falta-borde); }
+.bt2o-largo {
+  align-self: flex-start; flex: none; margin-top: 2px; padding: 2px 6px; border-radius: 6px;
+  background: var(--bt2o-falta-bg); box-shadow: inset 0 0 0 1px var(--bt2o-falta-borde);
+  color: var(--bt2o-falta-txt); font-size: 12px; font-weight: 600; line-height: 16px; white-space: nowrap;
+}
+.bt2o-nuevo .bt2o-largo { align-self: center; margin-top: 0; }
+.bt2-obj-campo.ddc { min-height: 21px; max-height: 38px; font-size: 12px; font-weight: 400; line-height: 17px; color: var(--text-tertiary); }
+/* Sin definición escrita, la caja es el «Falta» ámbar y mide lo que mide la palabra. Al
+   entrar a escribir vuelve al ancho de la columna y al anillo normal. */
+.bt2-obj-campo.ddc:placeholder-shown:not(:focus) {
+  width: auto; align-self: flex-start;
+  background: var(--bt2o-falta-bg); box-shadow: inset 0 0 0 1px var(--bt2o-falta-borde);
+}
+.bt2-obj-campo.ddc:placeholder-shown:not(:focus)::placeholder { color: var(--bt2o-falta-txt); font-weight: 600; opacity: 1; }
+
+/* La meta y el valor de hoy: número en su caja de 32 px, con el peso del dato. */
+.bt2-obj-campo.num {
+  field-sizing: fixed; width: 100%; height: 32px; min-height: 32px; max-height: none; margin: 0; padding: 0 4px;
+  text-align: center; font-size: 13.5px; font-weight: 600; line-height: 32px; color: var(--text-primary);
+}
+.bt2-obj-campo.num::placeholder { color: var(--text-tertiary); font-weight: 400; }
+.bt2-obj-campo.falta-si-vacio:placeholder-shown:not(:focus) {
+  background: var(--bt2o-falta-bg); box-shadow: inset 0 0 0 1px var(--bt2o-falta-borde);
+}
+.bt2-obj-campo.falta-si-vacio:placeholder-shown:not(:focus)::placeholder { color: var(--bt2o-falta-txt); font-size: 12px; font-weight: 600; opacity: 1; }
+
+/* El actual en modo edición: la misma caja de 32 px que el resto de la fila. */
+.bt2o-actual.editable {
+  width: 100%; height: 32px; padding: 0 4px; border-radius: 7px;
+  background: var(--bg-2); box-shadow: inset 0 0 0 1px var(--bt2o-anillo);
+}
+.bt2o-actual.editable:hover { box-shadow: inset 0 0 0 1px var(--accent); }
+.bt2o-actual.editable.abierta { background: var(--bt2o-marca); box-shadow: inset 0 0 0 1px var(--accent); }
+.bt2o-actual.editable.falta { height: 32px; background: var(--bt2o-falta-bg); box-shadow: inset 0 0 0 1px var(--bt2o-falta-borde); }
+
+/* El estado en modo edición: la caja de 32 px con el texto en el color de su estado y
+   una flecha, porque abre un desplegable (On · Off · Automático). */
+.bt2o-estado-caja {
+  width: 100%; height: 32px; display: flex; align-items: center; justify-content: center; gap: 4px;
+  padding: 0 6px; border: 0; border-radius: 7px; cursor: pointer;
+  background: var(--bg-2); box-shadow: inset 0 0 0 1px var(--bt2o-anillo);
+  font: inherit; letter-spacing: inherit; font-size: 12.5px; font-weight: 600; white-space: nowrap; color: var(--text-secondary);
+}
+.bt2o-estado-caja:hover { box-shadow: inset 0 0 0 1px var(--accent); }
+.bt2o-estado-caja.abierta { background: var(--bt2o-marca); box-shadow: inset 0 0 0 1px var(--accent); }
+.bt2o-estado-caja.on { color: var(--bt2o-on-fg); }
+.bt2o-estado-caja.off { color: var(--bt2o-off-fg); }
+.bt2o-estado-caja svg:last-child { color: var(--text-tertiary); }
+
+/* «Nuevo objetivo» al pie de cada departamento, en modo edición. */
+.bt2o-nuevo {
+  height: 40px; width: 100%; display: flex; align-items: center; gap: 8px; padding: 0 var(--bt2o-pad-fila);
+  border: 0; background: none; cursor: pointer; text-align: left;
+  font: inherit; letter-spacing: inherit; font-size: 13px; font-weight: 600; color: var(--accent-ink);
+}
+div.bt2o-nuevo { cursor: default; }
+.bt2o-nuevo input {
+  flex: 1; min-width: 0; height: 32px; padding: 0 8px; border: 0; border-radius: 7px; outline: none;
+  background: var(--bg-2); box-shadow: inset 0 0 0 1px var(--bt2o-anillo);
+  font: inherit; letter-spacing: inherit; font-size: 14px; font-weight: 600; color: var(--text-primary);
+}
+.bt2o-nuevo input:focus { box-shadow: inset 0 0 0 1px var(--accent), var(--ring-focus); }
+.bt2o-nuevo input::placeholder { color: var(--text-tertiary); font-weight: 400; }
+
+/* En modo edición la tabla no esconde columnas (ahí están la meta y el actual): conserva
+   las nueve y la tarjeta se desliza de costado. Cuenta: 200 + 426 de pisos + 28 del
+   tacho + 8 huecos de 10 + 24 de relleno de la fila = 758. */
+.bt2-obj-lista.editando { overflow-x: auto; }
+.bt2-obj-lista.editando > .bt2o-depto { min-width: 758px; }
+
+/* ── El panel que se abre bajo cada objetivo ────────────────────────────────────── */
+.bt2o-panel {
+  background: var(--bt2o-panel); border-top: 1px solid var(--bt2o-borde-fila);
+  padding: 12px 16px 14px 28px; display: flex; flex-direction: column; gap: 6px;
+}
+.bt2o-grupo { display: flex; flex-direction: column; gap: 6px; }
+.bt2o-grupo-tit {
+  padding: 8px 2px 2px; font-size: 12px; font-weight: 700; text-transform: uppercase;
+  letter-spacing: 0.06em; color: var(--text-tertiary);
+}
+.bt2o-tarea {
+  height: 36px; box-sizing: border-box; display: flex; align-items: center; gap: 10px;
+  padding: 0 6px 0 12px; background: var(--bg-2); border: 1px solid var(--bt2o-borde-fila); border-radius: 8px;
+}
+.bt2o-t-cal { width: 92px; flex: none; font-size: 12px; font-weight: 600; color: var(--text-secondary); white-space: nowrap; }
+.bt2o-t-nombre {
+  flex: 1; min-width: 0; padding: 0; border: 0; background: none; cursor: pointer; text-align: left;
+  font: inherit; letter-spacing: inherit; font-size: 13px; font-weight: 400; color: var(--text-primary);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.bt2o-t-nombre:hover { text-decoration: underline; }
+.bt2o-t-nombre.cerrada { color: var(--text-tertiary); }
+.bt2o-t-tipo { width: 78px; flex: none; font-size: 12px; color: var(--text-tertiary); white-space: nowrap; }
+/* La recurrente que no suma al avance lo dice en la misma columna, que se estira. */
+.bt2o-t-tipo.nosuma { width: auto; min-width: 78px; }
+/* Las iniciales van en 12 px como toda la letra de la pantalla (nada de menos de 12), así
+   que la cara del panel sube de 22 a 24 px para que dos iniciales entren en el círculo. */
+.bt2o-t-cara { width: 24px; height: 24px; flex: none; display: flex; }
+.bt2o-t-cara .avatar { width: 24px; height: 24px; font-size: 12px; }
+.bt2o-t-fecha {
+  width: 72px; flex: none; display: flex; align-items: center; gap: 5px;
+  font-size: 12px; font-weight: 500; color: var(--text-secondary); white-space: nowrap;
+}
+.bt2o-t-fecha svg { color: var(--text-tertiary); }
+.bt2o-t-fecha.vencida { color: var(--bt2o-off-fg); font-weight: 700; }
+/* El estado de la tarea: el punto en el color del estado y el texto en su tinta. En
+   oscuro el texto va del mismo color que el punto; en claro, con la tinta más oscura de
+   la maqueta, porque el amarillo de «en progreso» sobre blanco no se lee. */
+.bt2o-t-estado {
+  width: 110px; flex: none; display: flex; align-items: center; gap: 6px;
+  font-size: 12px; font-weight: 700; letter-spacing: 0.03em; text-transform: uppercase; white-space: nowrap;
+  color: var(--bt2o-st);
+}
+.bt2o-t-punto { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--bt2o-st); }
+[data-theme="light"] .bt2o-t-estado.idea,
+[data-theme="light"] .bt2o-t-estado.sin { color: #5E677E; }
+[data-theme="light"] .bt2o-t-estado.prog { color: #8A6100; }
+[data-theme="light"] .bt2o-t-estado.rev { color: #A8481A; }
+[data-theme="light"] .bt2o-t-estado.corr { color: #B63936; }
+[data-theme="light"] .bt2o-t-estado.comp { color: #2F6B46; }
+.bt2o-t-quitar { width: 24px; height: 24px; flex: none; }
+.bt2o-t-quitar:hover { background: var(--bt2o-off-bg); color: var(--bt2o-off-fg); }
+/* El lugar de la ✕ cuando quien mira no puede desatar: reservado, para que la columna de
+   estado no se corra en esa fila. */
+.bt2o-t-hueco { width: 24px; height: 24px; flex: none; }
+
+.bt2o-panel-vacio { padding: 6px 2px; font-size: 13px; color: var(--text-tertiary); }
+
+.bt2o-atar {
+  height: 36px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 0 12px;
+  border: 1px dashed var(--bt2o-anillo); border-radius: 8px; background: none; cursor: pointer; text-align: left;
+  font: inherit; letter-spacing: inherit; font-size: 13px; font-weight: 600; color: var(--accent-ink);
+}
+.bt2o-atar:hover, .bt2o-atar.abierta { background: var(--bt2o-marca); border-style: solid; }
+
+/* ── Cortes por ancho de la TARJETA ─────────────────────────────────────────────────
+   Complementan los pisos de las columnas (`COLS` en Objetivos.tsx). Cuentas, con 24 de
+   relleno de la fila y 10 de hueco:
+   · las 8 columnas: 200 + 426 + 7 × 10 + 24 = 720 → se corta debajo de 720.
+   · sin Fecha ni Diferencia: 200 + 324 + 5 × 10 + 24 = 598 → se corta debajo de 598.
+   El piso de Responsable es 68 y no 52 porque su rótulo mide 67 px a 12 px: con 52 la
+   cabecera decía «Responsa…» (medido el 22 sep).
+   Para LEER se esconden primero Fecha y Diferencia (sale de restar); en lo más angosto
+   quedan nombre, progreso y estado. El `!important` es porque varias celdas traen
+   `display` en línea. */
+@container bt2objetivos (max-width: 719px) {
+  .bt2-obj-lista:not(.editando) .bt2-obj-fila,
+  .bt2-obj-lista:not(.editando) .bt2-obj-head {
+    grid-template-columns: minmax(200px, 1fr) minmax(68px, 70px) minmax(52px, 64px) minmax(48px, 58px) minmax(80px, 96px) minmax(70px, 88px);
+  }
+  .bt2-obj-lista:not(.editando) .bt2-obj-fila > :nth-child(3),
+  .bt2-obj-lista:not(.editando) .bt2-obj-fila > :nth-child(6),
+  .bt2-obj-lista:not(.editando) .bt2-obj-head > :nth-child(3),
+  .bt2-obj-lista:not(.editando) .bt2-obj-head > :nth-child(6) { display: none !important; }
+  /* El panel de tareas suelta primero el calendario y el tipo, que el rótulo del mes y
+     el ícono ya dicen. */
+  .bt2o-t-cal, .bt2o-t-tipo { display: none; }
+  /* «no suma» se queda: es lo único que explica por qué esa tarea no mueve la barra. */
+  .bt2o-t-tipo.nosuma { display: block; }
+  .bt2o-panel { padding-left: 16px; }
+}
+@container bt2objetivos (max-width: 597px) {
+  .bt2o-depto { --bt2o-pad-fila: 8px; }
+  .bt2-obj-lista:not(.editando) .bt2-obj-fila,
+  .bt2-obj-lista:not(.editando) .bt2-obj-head { grid-template-columns: minmax(0, 1fr) 88px 84px; gap: 8px; }
+  .bt2-obj-lista:not(.editando) .bt2-obj-fila > :nth-child(n+2):nth-child(-n+6),
+  .bt2-obj-lista:not(.editando) .bt2-obj-head > :nth-child(n+2):nth-child(-n+6) { display: none !important; }
+  .bt2o-t-fecha, .bt2o-t-cara { display: none; }
+  .bt2o-t-estado { width: auto; }
+  .bt2o-panel { padding: 10px 8px 12px; }
+}
+
+/* ── Los menús ──────────────────────────────────────────────────────────────────────
+   Se dibujan fuera de `.bt2`, así que no heredan el peso 400 ni el espaciado del módulo:
+   se ponen acá. */
+.bt2o-menu, .bt2o-fuente {
+  display: flex; flex-direction: column; gap: 1px;
+  font-weight: 400; letter-spacing: -0.01em; font-variant-numeric: tabular-nums;
+}
+.bt2o-anios .bt2-opt { height: 34px; font-size: 13.5px; font-weight: 600; }
+.bt2o-anios .bt2-opt.sel { background: var(--bt2o-sel); font-weight: 600; }
+/* 150 px como la maqueta: el piso general de `.bt2-pop` (190) lo dejaba más ancho que
+   el ancho que le pide la pantalla. Se engancha de la `clase` que le pasa la pantalla al
+   `Pop`, y no de un `:has()`: para eso existe ese parámetro (piezas.tsx). */
+.bt2-pop.bt2o-pop-anios { min-width: 150px; }
+[data-theme="light"] .bt2-pop.bt2o-pop-anios { border-radius: 12px; box-shadow: 0 14px 36px rgba(5, 7, 12, 0.16); }
+.bt2o-opt-estado { font-weight: 600; }
+.bt2o-opt-estado.on { color: var(--bt2o-on-fg); }
+.bt2o-opt-estado.off { color: var(--bt2o-off-fg); }
+.bt2o-opt-pista { flex: none; font-size: 12px; color: var(--text-tertiary); }
+
+/* «De dónde sale el actual»: opciones como tarjetas con un botón de radio, como la
+   maqueta. Antes eran renglones de 32 px con dos líneas adentro (39 px), así que el texto
+   se salía de su opción y se apretaba contra la de al lado. */
+.bt2o-fuente { gap: 10px; padding: 8px 10px; }
+.bt2o-fuente-top { display: flex; align-items: center; gap: 8px; }
+.bt2o-fuente-top > span { flex: 1; font-size: 12.5px; font-weight: 700; color: var(--text-primary); }
+.bt2o-fuente-top .bt2-ico-btn { width: 26px; height: 26px; }
+.bt2o-radio {
+  width: 100%; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 10px 12px;
+  border: 1px solid var(--bt2o-borde-card); border-radius: 10px; background: var(--bg-2); cursor: pointer; text-align: left;
+  font: inherit; letter-spacing: inherit; color: inherit;
+}
+.bt2o-radio:hover { border-color: var(--bt2o-radio-borde); }
+.bt2o-radio.sel { border-color: var(--bt2o-radio-borde); background: var(--bt2o-radio-bg); }
+.bt2o-radio.solo { cursor: default; }
+.bt2o-radio-punto {
+  width: 15px; height: 15px; box-sizing: border-box; flex: none; border-radius: 50%;
+  border: 2px solid var(--bt2o-radio-off); display: flex; align-items: center; justify-content: center;
+}
+.bt2o-radio.sel .bt2o-radio-punto { border-color: var(--accent); }
+.bt2o-radio.sel .bt2o-radio-punto::after { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+.bt2o-radio-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.bt2o-radio-tit { font-size: 13px; font-weight: 600; color: var(--text-primary); }
+.bt2o-radio-sub { font-size: 12px; color: var(--text-tertiary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bt2o-fuente-fila { display: flex; align-items: center; gap: 10px; }
+.bt2o-fuente-rot { width: 64px; flex: none; font-size: 12px; color: var(--text-tertiary); }
+.bt2o-fuente-fila .bt2-obj-campo.num { flex: 1; width: auto; font-size: 15px; font-weight: 700; }
+.bt2o-combo { flex: 1; min-width: 0; }
+.bt2o-seg { flex: 1; display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--bt2o-tabs-bg); }
+.bt2o-seg button {
+  flex: 1; height: 28px; border: 0; border-radius: 6px; background: none; cursor: pointer;
+  font: inherit; letter-spacing: inherit; font-size: 13px; font-weight: 600; color: var(--text-secondary);
+}
+.bt2o-seg button[aria-pressed="true"] { background: var(--bg-2); color: var(--text-primary); box-shadow: 0 1px 2px rgba(5, 7, 12, 0.14); }
+
+/* ── Objetivos a todo el ancho (Marcos, 22 sep: «lo mismo que tareas en objetivos, borrá el
+   gris de los lados»). Sobre blanco y sin la tarjeta: la banda de cada departamento ya
+   separa, y el marco con sus 20 px de relleno se comía el ancho del nombre. */
+.bt2-bleed:has(.bt2-obj-lista), .bt2-bleed:has(.bt2o-vacio) { background: var(--bg-2); }
+.bt2-obj-lista { --bt2o-pad-card: 0px; background: transparent; border: 0; border-radius: 0; box-shadow: none; }
+/* Cada banda es un recuadro redondeado, como las de Tareas (Marcos, 23 sep: «modelá la
+   estética de los divisores de tareas para objetivos»). Antes sólo la primera llevaba las
+   esquinas de arriba redondeadas, en línea, y las demás quedaban cortadas. */
+.bt2-obj-lista .bt2-obj-head { border-radius: 10px; }
+@media (min-width: 768px) {
+  .bt2-main:has(.bt2-obj-lista) { padding-left: 24px; padding-right: 24px; }
+}
+
+/* ── El actual conectado a un KPI de la app (10810) ─────────────────────────────────
+   El número lleva un rayo chico (se actualiza solo) y, si la historia arranca después del
+   inicio del período, un punto ámbar. Sin acceso es texto gris, no el «Falta» ámbar: no
+   falta cargar nada, es un número que esa persona no ve en su pantalla. */
+.bt2o-actual.kpi { display: inline-flex; align-items: center; gap: 4px; }
+.bt2o-rayo { flex: none; color: var(--accent); }
+.bt2o-parcial { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--bt2o-falta-borde); }
+.bt2o-actual.sinacceso { font-size: 12px; font-weight: 600; color: var(--text-tertiary); }
+/* La meta que trae el KPI (la de Ventas o el umbral del glosario): nadie la escribió, así
+   que va con subrayado de puntos y el hover dice de dónde sale. */
+.bt2o-meta-auto { text-decoration: underline dotted; text-decoration-color: var(--text-tertiary); text-underline-offset: 3px; }
+
+/* La tarjeta «KPI» del popover: dos botones en una tarjeta, el que elige y la flecha que
+   abre el selector. */
+.bt2o-radio.doble { padding: 0; gap: 0; cursor: default; }
+.bt2o-radio-main {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 10px 4px 10px 12px;
+  border: 0; border-radius: 10px; background: none; cursor: pointer; text-align: left;
+  font: inherit; letter-spacing: inherit; color: inherit;
+}
+.bt2o-radio-main:disabled { cursor: default; }
+.bt2o-radio-main .bt2o-falta { align-self: flex-start; }
+.bt2o-radio-mas { flex: none; width: 32px; height: 32px; margin-right: 6px; }
+
+/* El selector de KPI. */
+.bt2o-kpis { gap: 8px; }
+.bt2o-kpis .bt2-buscar { position: relative; top: auto; margin: 0; padding: 0; border-bottom: 0; background: none; }
+.bt2o-kpis .bt2-buscar > svg { left: 11px; top: 10px; }
+.bt2o-kpis-lista { display: flex; flex-direction: column; gap: 1px; max-height: 300px; overflow-y: auto; }
+.bt2o-kpis-tit {
+  width: 100%; height: 30px; display: flex; align-items: center; gap: 6px; padding: 0 6px;
+  border: 0; border-radius: 7px; background: none; cursor: pointer; text-align: left;
+  font: inherit; letter-spacing: inherit; font-size: 12px; font-weight: 700; color: var(--text-secondary);
+}
+.bt2o-kpis-tit:hover { background: var(--bg-4); }
+.bt2o-kpis-tit svg { flex: none; color: var(--text-tertiary); transition: transform 0.12s; }
+.bt2o-kpis-tit.abierto svg { transform: rotate(90deg); }
+.bt2o-kpi {
+  width: 100%; height: 32px; display: flex; align-items: center; gap: 6px; padding: 0 8px 0 6px;
+  border: 0; border-radius: 7px; background: none; cursor: pointer; text-align: left;
+  font: inherit; letter-spacing: inherit; font-size: 13px; color: var(--text-primary);
+}
+.bt2o-kpi:hover { background: var(--bg-4); }
+.bt2o-kpi.sel { background: var(--bt2o-sel); font-weight: 600; }
+.bt2o-kpi.bloqueado { color: var(--text-tertiary); cursor: not-allowed; }
+.bt2o-kpi.bloqueado:hover { background: none; }
+.bt2o-kpi-ico { flex: none; width: 14px; display: flex; justify-content: center; }
+.bt2o-kpi-nombre { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.bt2o-kpi-unidad { flex: none; width: 16px; text-align: center; font-size: 12px; font-weight: 600; color: var(--text-tertiary); }
+.bt2o-kpis-nada { padding: 10px 8px; font-size: 12px; color: var(--text-tertiary); }
+
+/* ── La barra de cash y sus proyecciones (Marcos, 23 sep) ──
+   El monto va en negrita y del MISMO tamaño que «de $1.500.000 · 56%», así se lee como una
+   sola frase alineada; sin la palabra «Cash» ni de dónde sale la meta. */
+.bco { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
+.bco-barra {
+  position: relative; flex: 1; min-width: 0; height: 44px; border-radius: 12px; overflow: visible;
+  background: var(--bg-4); display: flex; align-items: center; padding: 0 16px;
+}
+.bco-relleno { position: absolute; inset: 0 auto 0 0; border-radius: 12px; transition: width 200ms var(--ease-enter); }
+.bco-relleno.bien { background: color-mix(in srgb, var(--positive) 28%, transparent); }
+.bco-relleno.atras { background: color-mix(in srgb, var(--bt2o-falta-borde, #E0A33A) 32%, transparent); }
+.bco-ritmo { position: absolute; top: 6px; bottom: 6px; width: 2px; margin-left: -1px; border-radius: 2px; background: var(--text-secondary); opacity: 0.55; }
+.bco-texto { position: relative; display: flex; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; font-size: 14px; line-height: 1; }
+.bco-texto strong { font-weight: 700; color: var(--text-primary); }
+.bco-de { font-weight: 600; color: var(--text-secondary); }
+.bco-ver { flex: none; height: 44px; padding: 0 16px; border-radius: 12px; font-weight: 600; }
+
+.bco-fondo { position: fixed; inset: 0; z-index: 1300; border: 0; background: rgba(5, 7, 12, 0.35); cursor: default; }
+/* 📐 PEGADA ARRIBA Y SIN SCROLL (Marcos, 24 sep 2026: «pegá un poco más hacia arriba para reducir o
+   eliminar el scroll»). Estaba centrada con un alto de `100dvh - 48px`, pero adentro del `body` con
+   zoom ese alto se multiplica por 1,07: medido en su pantalla (1.202 px), la ventana medía 1.236 y
+   se cortaba arriba y abajo. Ahora nace a 16 px del borde de arriba y las unidades de pantalla se
+   dividen por `--app-zoom`, como `.shell`. Con eso y sin los rótulos «Embudo» y «Cash», entra entera:
+   1.069 px de contenido en 1.091 de lugar. */
+/* 760 px con la columna «Forecast» sola (7 oct 2026, se fue «Gap»): a 150 px el chip del cash
+   grande, con su porcentaje, se pisaba con la columna de al lado. */
+.bco-modal {
+  position: fixed; z-index: 1301; top: 16px; left: 50%; transform: translateX(-50%);
+  width: min(760px, calc(100vw / var(--app-zoom, 1) - 32px)); max-height: calc(100dvh / var(--app-zoom, 1) - 32px); overflow: auto;
+  background: var(--bg-2); border-radius: 16px; box-shadow: 0 18px 50px rgba(5, 7, 12, 0.22); padding: 4px 24px 16px;
+}
+.bco-modal-top { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 10px; padding: 10px 0 8px; background: var(--bg-2); }
+.bco-modal-top strong { font-size: 16px; }
+.bco-modal-rango { font-size: 12.5px; color: var(--text-tertiary); margin-right: auto; }
+.bco-fila {
+  display: grid; grid-template-columns: minmax(0, 1fr) 140px 140px 190px; gap: 12px; align-items: center;
+  min-height: 48px; border-bottom: 1px solid var(--border-subtle); font-size: 13.5px;
+}
+.bco-fila.sub { min-height: 40px; }
+.bco-fila.sub .bco-nombre { padding-left: 14px; font-weight: 500; color: var(--text-secondary); }
+.bco-fila.total .bco-nombre, .bco-fila.total .bco-num { font-weight: 700; color: var(--text-primary); font-size: 14.5px; }
+.bco-cab { min-height: 34px; font-size: 12px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--text-tertiary); }
+.bco-cab > span:not(:first-child), .bco-num, .bco-gap-cel { text-align: right; justify-self: end; }
+.bco-nombre { display: flex; flex-direction: column; gap: 2px; font-weight: 600; color: var(--text-primary); }
+.bco-nombre small { font-size: 12px; font-weight: 500; color: var(--text-tertiary); }
+.bco-input {
+  display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px; border-radius: 8px;
+  border: 1px solid var(--border-default); background: var(--bg-2); font-weight: 600; color: var(--text-secondary);
+}
+.bco-input input { flex: 1; min-width: 0; border: 0; outline: none; background: none; text-align: right; font: inherit; font-size: 14px; color: var(--text-primary); }
+.bco-input:focus-within { border-color: var(--accent); box-shadow: var(--ring-focus); }
+.bco-actual { border-style: dashed; justify-content: flex-end; background: var(--bg-4); }
+.bco-actual > span:first-child:not(:last-child) { margin-right: auto; }
+.bco-actual > span:last-child { color: var(--text-primary); font-size: 14px; }
+.bco-num { font-size: 13.5px; color: var(--text-primary); }
+.bco-gap { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 999px; font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.bco-gap.bien { background: var(--accent-soft); color: var(--accent-ink); }
+.bco-gap.mal { background: #FBE7E7; color: #B63936; }
+.bco-gap.vacio { color: var(--text-disabled); }
+@media (max-width: 767px) {
+  .bco { flex-wrap: wrap; }
+  .bco-fila { grid-template-columns: minmax(0, 1fr) 100px 100px; }
+  .bco-fila > :nth-child(n+4) { grid-column: 2 / -1; }
+}
+
+/* 💬 El cartel de la descripción del objetivo (24 sep 2026): tarjeta blanca con sombra, el nombre
+   arriba y el texto entero. Va por portal al body, fuera de `.bt2`, así que lleva sus propios
+   colores de tema. */
+.bt2o-cartel {
+  position: fixed; z-index: 60; width: max-content; max-width: 440px; padding: 12px 14px;
+  display: flex; flex-direction: column; gap: 6px; pointer-events: none;
+  background: var(--bg-2); border: 1px solid var(--border-default); border-radius: 10px; box-shadow: var(--shadow-2);
+  animation: bt2o-cartel-in 120ms var(--ease-enter);
+}
+.bt2o-cartel-tit { font-size: 13px; font-weight: 700; line-height: 1.35; color: var(--text-primary); }
+.bt2o-cartel-txt { font-size: 13px; font-weight: 400; line-height: 1.55; color: var(--text-secondary); white-space: pre-line; }
+@keyframes bt2o-cartel-in { from { opacity: 0; transform: translateY(2px); } to { opacity: 1; transform: none; } }
+
+/* ── Adentro del ERP ──
+   En Blue OS `.bt2-main` es la columna que scrollea a pantalla entera. Acá la página ya
+   vive dentro del Shell del ERP (con su padding y su scroll), así que el módulo no suma
+   otro padding ni otro scroll: si no, quedan dos barras y un margen doble. */
+.bt2-erp { display: block; }
+.bt2-erp > .bt2-main { padding: 0; overflow: visible; min-height: 0; }
+@media (min-width: 768px) { .bt2-erp > .bt2-main { padding: 0; } }
+@media (max-width: 767px) { .bt2-erp > .bt2-main { padding: 0 0 40px; } }
+/* Por aprobar: elegir de a muchas es el uso principal, así que las casillas se ven siempre (en la lista aparecen al pasar el mouse). */
+.bt2-aprobar .bt2-check { opacity: 1; }
