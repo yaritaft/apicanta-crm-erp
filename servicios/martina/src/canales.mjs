@@ -5,7 +5,7 @@
       Nunca se lo cuenta a nadie más: un closer que pregunta «qué dijeron de mí en tal canal» no recibe nada, y aun
       dirección sólo ve lo de los canales en los que está (buscar()).
    2. Tareas que se terminan: si alguien cuenta en un canal que ya hizo algo que tiene como tarea, la da por completada
-      y se lo dice en el hilo, mencionándolo («che @Dante, acá veo que la completaste, la doy por terminada 🙌»).
+      y se lo dice en el hilo, mencionándolo («@Dante acá veo que la completaste, la doy por terminada 🙌»).
    3. Pendientes que surgen: si alguien de dirección le pide algo a alguien («Manu pasale el documento a Yari») o alguien
       se compromete («mañana lo mando»), lo anota como tarea (en su proyecto o en Pendientes sueltos) y marca el mensaje con 📝.
       Las decisiones y lo que aprende de cada uno van a su memoria (memoria.mjs).
@@ -198,7 +198,7 @@ ${nuevos.map(linea).join("\n")}`;
     const r = await client.messages.create({
       model: config.vigiaModelo, max_tokens: 1500,
       system: `Sos el ojo de Martina, la project manager de Apicanta, mirando un canal de Slack del equipo. Casi siempre no hay nada que hacer: devolvé la lista vacía. Sólo marcá lo que es claro.
-- completada: alguien cuenta que YA terminó algo que coincide con una de SUS tareas abiertas de la lista ("ya le pasé el doc a Yari", "listo el anuncio"). No cuenta si dice que lo va a hacer, que está en eso o si es otra cosa parecida. El mensaje es de Martina, corto y canchero, en minúscula, sin signos de apertura (nada de ¿ ni ¡), mencionando con @pN: por ejemplo "che @p3 acá veo que la completaste, la doy por terminada 🙌". Variá la forma
+- completada: alguien cuenta que YA terminó algo que coincide con una de SUS tareas abiertas de la lista ("ya le pasé el doc a Yari", "listo el anuncio"). No cuenta si dice que lo va a hacer, que está en eso o si es otra cosa parecida. El mensaje es de Martina, corto y canchero, en minúscula, sin signos de apertura (nada de ¿ ni ¡), mencionando con @pN: por ejemplo "@p3 acá veo que la completaste, la doy por terminada 🙌" (casi siempre la mención de una; "che" sólo de vez en cuando). Variá la forma
 - nueva_tarea: alguien de dirección le pide a otra persona algo concreto que todavía no está en la lista ("Manu pasale el documento a Yari"), o alguien se compromete a hacer algo concreto ("mañana mando el reporte"). No: charla, opiniones, cosas que se hacen en el momento, rutinas del día a día, ni lo que ya es una tarea de la lista. Fecha sólo si se dice ("mañana", "el viernes" → calculala desde hoy)
 - decision: algo que el equipo decidió y conviene recordar ("el webinar pasa al 27", "dejamos de usar X")
 - recordar: algo útil de cómo trabaja o qué prefiere una persona
