@@ -45,9 +45,10 @@ export async function POST(peticion: Request) {
 
   if (cuerpo.accion !== "conectar") return NextResponse.json({ error: "No entendí qué hacer." }, { status: 400 });
   const token = (cuerpo.token ?? "").trim();
-  /* Las llaves de integración interna empiezan con ntn_ (las viejas, con secret_). */
-  if (!/^(ntn_|secret_)[A-Za-z0-9]{20,}$/.test(token)) {
-    return NextResponse.json({ error: "Esa no parece una llave de integración de Notion: empieza con «ntn_»." }, { status: 400 });
+  /* Una clave de integración interna (ntn_…, las viejas secret_…) o un token de acceso personal: sin espacios y larga.
+     La que vale la decide Notion al probarla. */
+  if (!/^[A-Za-z0-9_-]{20,}$/.test(token)) {
+    return NextResponse.json({ error: "Esa no parece una clave de Notion: pegala entera, sin espacios." }, { status: 400 });
   }
   const baseId = idDeBase(cuerpo.base ?? "");
   if (!baseId) return NextResponse.json({ error: "No reconozco ese link: pegá el de la base del BOS en Notion." }, { status: 400 });

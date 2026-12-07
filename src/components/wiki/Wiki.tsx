@@ -939,7 +939,7 @@ function PanelNotion({ local, quien, onCerrar, onCambio }: { local: boolean; qui
     return () => { vivo = false; };
   }, [local, vuelta]);
 
-  const claveMal = !!clave.trim() && !/^(ntn_|secret_)[A-Za-z0-9]{20,}$/.test(clave.trim());
+  const claveMal = !!clave.trim() && !/^[A-Za-z0-9_-]{20,}$/.test(clave.trim());
   const resumen = (r: ResultadoNotion) =>
     [r.areas && `${r.areas} áreas`, r.nuevos && `${r.nuevos} nuevos`, r.actualizados && `${r.actualizados} cambiados`, r.contenidos && `${r.contenidos} traídos`,
       r.quitados && `${r.quitados} ya no están`, r.pendientes && `faltan ${r.pendientes} (siguen en la próxima)`]
@@ -1002,7 +1002,7 @@ function PanelNotion({ local, quien, onCerrar, onCambio }: { local: boolean; qui
               <h2 className="wiki-h2">Cómo se conecta</h2>
               <ol className="wiki-pasos">
                 <li>Un dueño del espacio de Notion (Yari o Manu) entra a <a href="https://www.notion.so/profile/integrations" target="_blank" rel="noopener noreferrer">notion.so/profile/integrations</a> y crea una integración <strong>interna</strong> llamada «Apicanta ERP», con permiso de sólo leer contenido.</li>
-                <li>Copia la clave secreta (empieza con <code className="wiki-lectura__code">ntn_</code>).</li>
+                <li>Copia la clave secreta (empieza con <code className="wiki-lectura__code">ntn_</code>). También sirve un token de acceso personal de alguien que vea todo el BOS.</li>
                 <li>En Notion abre la página <strong>BOS</strong>, toca <strong>⋯ → Conexiones</strong> y agrega «Apicanta ERP». Con eso ve todas las áreas.</li>
                 <li>Pega la clave acá abajo y toca «Conectar».</li>
               </ol>
@@ -1011,7 +1011,7 @@ function PanelNotion({ local, quien, onCerrar, onCambio }: { local: boolean; qui
               <div className="wiki-drive__agregar">
                 <label className="wiki-editar__campo wiki-editar__campo--ancho">
                   <span className="hk-label">Clave de la integración</span>
-                  <Input type="password" value={clave} onChange={(e) => setClave(e.currentTarget.value)} placeholder="ntn_…" autoComplete="off" spellCheck={false}
+                  <Input type="password" value={clave} onChange={(e) => setClave(e.currentTarget.value)} placeholder="Clave de Notion" autoComplete="off" spellCheck={false}
                     icono={<KeyRound size={14} />} error={claveMal} />
                 </label>
                 <label className="wiki-editar__campo wiki-editar__campo--ancho">
@@ -1028,7 +1028,7 @@ function PanelNotion({ local, quien, onCerrar, onCambio }: { local: boolean; qui
                   Conectar
                 </Button>
               </div>
-              {claveMal && <p className="hk-help hk-help--error">La clave de Notion empieza con ntn_ (o secret_ si es vieja) y sigue con letras y números.</p>}
+              {claveMal && <p className="hk-help hk-help--error">Pegá la clave entera, sin espacios.</p>}
               <p className="t-sm t-subtle">La primera vez trae todo el BOS y puede tardar un par de minutos; lo que no llegue a traer sigue en la próxima actualización.</p>
             </div>
           </>
