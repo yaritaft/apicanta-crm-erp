@@ -13,7 +13,8 @@ import { accionesTareas as A } from "@/lib/tareas/acciones";
 import { PRIORIDADES, sinTildes, type Plantilla, type Prioridad, type TareaDePlantilla } from "@/lib/tareas/tipos";
 import type { ID, MiembroEquipo } from "@/lib/types";
 import { useDatosTareas } from "./datos";
-import { IcoMas, OpcionPop, Pop } from "./piezas";
+import { Avatar } from "@/components/ui/ui";
+import { IcoMas, OpcionPop, Pop, PopPersonas } from "./piezas";
 import { useTareas } from "./TareasShell";
 
 /** Un responsable de la plantilla («m_agus», «Trafficker», «closer», «Lili») → alguien del equipo. */
@@ -150,6 +151,9 @@ function EditorPlantilla({ p: inicial, onCerrar }: { p: Plantilla; onCerrar: () 
   const { avisar } = useTareas();
   const [p, setP] = useState(inicial);
   const [depende, setDepende] = useState<{ i: number; ancla: HTMLElement } | null>(null);
+  const [quien, setQuien] = useState<{ i: number; ancla: HTMLElement } | null>(null);
+  const d = useDatosTareas();
+  const resolver = resolverResponsable(d.equipo);
   const poner = (i: number, c: Partial<TareaDePlantilla>) => setP((x) => ({ ...x, tareas: (x.tareas ?? []).map((t, j) => (j === i ? { ...t, ...c } : t)) }));
   const claves = new Set((p.tareas ?? []).map((t) => t.clave));
   const agregar = () => {
@@ -184,7 +188,7 @@ function EditorPlantilla({ p: inicial, onCerrar }: { p: Plantilla; onCerrar: () 
       <input className="bt2-campo" value={p.descripcion} placeholder="Para qué es (opcional)" onChange={(e) => setP({ ...p, descripcion: e.target.value })} />
       <section className="bt2-card" style={{ overflowX: "auto" }}>
         <div style={{ display: "grid", gridTemplateColumns: col, gap: 6, padding: "8px 12px", fontSize: "var(--text-dense)", color: "var(--text-tertiary)", borderBottom: "1px solid var(--border-1)", minWidth: 1000 }}>
-          <span title="Días desde el evento: −10 es diez días antes">Día</span><span>Tarea</span><span>Días</span><span>Horas</span><span>Área</span><span title="Una persona, un puesto (Trafficker) o un rol (closer, director)">Responsable</span><span>Prioridad</span><span>Depende de</span><span />
+          <span title="Días desde el evento: −10 es diez días antes">Día</span><span>Tarea</span><span>Días</span><span>Horas</span><span>Área</span><span title="Quién la hace. En ámbar: el puesto no es de nadie del equipo">Responsable</span><span>Prioridad</span><span>Depende de</span><span />
         </div>
         {orden.map(({ t, i }) => (
           <div key={t.clave} style={{ display: "grid", gridTemplateColumns: col, gap: 6, padding: "5px 12px", alignItems: "center", borderBottom: "1px solid var(--border-1)", minWidth: 1000 }}>
@@ -197,7 +201,24 @@ function EditorPlantilla({ p: inicial, onCerrar }: { p: Plantilla; onCerrar: () 
               {p.areas.map((a) => <option key={a.id} value={a.id}>{a.nombre}</option>)}
               {t.area && !p.areas.some((a) => a.id === t.area) && <option value={t.area}>{t.area}</option>}
             </select>
-            <input className="bt2-campo" value={t.responsable ?? ""} placeholder="Puesto o persona" onChange={(e) => poner(i, { responsable: e.target.value || undefined })} style={celda} />
+            {(() => {
+              /* Se muestra la persona, no el puesto: «growth» → Manuel. Si el puesto no es de nadie
+                 («Trafficker»), queda en ámbar para elegir a alguien. */
+              const id = t.responsable ? resolver(t.responsable) : undefined;
+              const m = id ? d.equipo.find((x) => x.id === id) : undefined;
+              const sinDueno = !!t.responsable && !m;
+              return (
+                <button type="button" className="bt2-campo" onClick={(e) => setQuien({ i, ancla: e.currentTarget })}
+                  title={m ? `${m.nombre}${m.puesto ? ` · ${m.puesto}` : ""}` : sinDueno ? `Nadie del equipo es «${t.responsable}»: elegí a alguien` : "Elegir responsable"}
+                  style={{ ...celda, display: "flex", alignItems: "center", gap: 6, textAlign: "left", cursor: "pointer", overflow: "hidden",
+                    ...(sinDueno ? { background: "var(--warning-bg, rgba(245,158,11,.12))", borderColor: "var(--warning, #f59e0b)" } : {}) }}>
+                  {m && <Avatar nombre={m.nombre} size={18} foto={d.fotos?.[m.id]} />}
+                  <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: m ? undefined : sinDueno ? "var(--warning, #b45309)" : "var(--text-tertiary)" }}>
+                    {m ? m.nombre : sinDueno ? `${t.responsable} · sin nadie` : "—"}
+                  </span>
+                </button>
+              );
+            })()}
             <select className="bt2-campo" value={t.prioridad ?? ""} onChange={(e) => poner(i, { prioridad: (e.target.value || undefined) as Prioridad | undefined })} style={celda}>
               <option value="">—</option>
               {PRIORIDADES.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
@@ -210,6 +231,14 @@ function EditorPlantilla({ p: inicial, onCerrar }: { p: Plantilla; onCerrar: () 
             <button type="button" className="bt2-btn-icono" aria-label={`Quitar ${t.nombre}`} onClick={() => quitar(i)} style={{ background: "none", border: 0, color: "var(--text-tertiary)", cursor: "pointer" }}>✕</button>
           </div>
         ))}
+        {quien && (p.tareas ?? [])[quien.i] && (() => {
+          const actual = (p.tareas ?? [])[quien.i];
+          const id = actual.responsable ? resolver(actual.responsable) : undefined;
+          return (
+            <PopPersonas ancla={quien.ancla} equipo={d.equipo} fotos={d.fotos} elegidos={id ? [id] : []} yo={d.yo} uno etiqueta="Responsable"
+              onCambiar={(ids) => poner(quien.i, { responsable: ids[0] || undefined })} onCerrar={() => setQuien(null)} />
+          );
+        })()}
         {depende && (p.tareas ?? [])[depende.i] && (() => {
           const actual = (p.tareas ?? [])[depende.i];
           const elegidas = actual.dependeDe ?? [];

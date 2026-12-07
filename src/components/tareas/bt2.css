@@ -565,7 +565,8 @@ div + div > .bt2-depto-banda:first-child { margin-top: 22px; }
    `display: block` (como hijo de un flex igual lo sería). */
 .bt2-opt > .avatar { flex: none; width: 13px; height: 13px; display: block; font-size: 0; line-height: 13px; text-align: center; }
 .bt2-opt > .avatar::first-letter { font-size: 12px; }
-.bt2-opt > span:first-of-type:not(.avatar) { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.bt2-opt > .hk-avatar { flex: none; }
+.bt2-opt > span:first-of-type:not(.avatar):not(.hk-avatar) { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .bt2-opt > .avatar + span { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 
 /* El buscador del selector de personas, pegado arriba mientras la lista scrollea. */
