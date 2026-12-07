@@ -166,8 +166,9 @@ test("los crons: sólo el secreto exacto abre; «Bearer undefined» y variantes 
      /cron/telegram-programados (cada minuto manda los mensajes automáticos a los grupos de Telegram). Quince desde el 07/12:
      /cron/wiki-drive (cada 15 minutos trae de las carpetas del Drive lo nuevo, los nombres y el texto de la Documentación). Dieciséis
      desde el 07/12 (3.ª parte): /cron/wiki-notion (cada 15 minutos trae del BOS de Notion las áreas, sus SOPs y recursos). Diecisiete desde el 07/12:
-     /cron/qc (cada 15 minutos analiza con Claude las grabaciones nuevas de los closers, con tope de gasto del mes). */
-  assert.equal(crons.length, 17);
+     /cron/qc (cada 15 minutos analiza con Claude las grabaciones nuevas de los closers, con tope de gasto del mes). Dieciocho desde el 07/12:
+     /cron/qc-informe (cada 15 minutos arma el informe largo de una llamada analizada y deja listo su mensaje de Slack). */
+  assert.equal(crons.length, 18);
   const antes = process.env.CRON_SECRET;
   try {
     await capturandoConsola(async () => {
