@@ -95,15 +95,15 @@ export const NAV: GrupoNav[] = [
       { href: "/equipo", texto: "Equipo y honorarios", icono: Banknote, ayuda: "Quién es quién, con qué entra a la app y cuánto cobra" },
       { href: "/ajustes", texto: "Ajustes", icono: Settings, ayuda: "Cómo funciona la app: el catálogo, el CRM, las conexiones y los datos" },
     ],
-  },  GRUPO_EMPRESA,
+  },
   {
     /* Proyectos y tareas (Martina, 12/2026): el Blue Tasks de Blue OS. Es de todo el equipo (área "comun" en lib/permisos), así que va
-       al final: no es el inicio de nadie. El menú mínimo del closer no lo trae (por link se abre igual). */
+       al final (antes de Documentación): no es el inicio de nadie. El menú mínimo del closer no lo trae (por link se abre igual). */
     titulo: "Equipo",
     items: [
       { href: "/tareas", texto: "Proyectos y tareas", icono: ListTodo, ayuda: "Tus tareas, cada proyecto en lista, tablero o Gantt, los objetivos atados a los KPIs y lo que propone Martina" },
     ],
-  },
+  },  GRUPO_EMPRESA,
 ];
 
 /* El menú del closer (una cuenta que ve sólo lo suyo): pocas entradas y nada
