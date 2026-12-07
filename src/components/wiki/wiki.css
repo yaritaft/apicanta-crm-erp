@@ -276,8 +276,6 @@
 .wiki-lectura-cargando span:nth-child(3n) { width: 82%; }
 @media (prefers-reduced-motion: no-preference) { .wiki-lectura-cargando span { animation: wiki-latido 1.4s ease-in-out infinite; } @keyframes wiki-latido { 50% { opacity: .5; } } }
 @media (max-width: 860px) { .wiki-lectura { padding: var(--space-4) var(--space-4) var(--space-6); font-size: 15px; line-height: 24px; } }
-.wiki-pastillas--vista { flex-wrap: nowrap; }
-.wiki-pastillas--vista .wiki-pastilla { white-space: nowrap; }
 .wiki-lectura ol.wiki-lectura__lista { list-style: decimal outside; }
 .wiki-lectura__lista li { display: list-item; }
 ul.wiki-lectura__lista li[data-nivel="1"], ul.wiki-lectura__lista li[data-nivel="4"], ul.wiki-lectura__lista li[data-nivel="7"] { list-style-type: circle; }

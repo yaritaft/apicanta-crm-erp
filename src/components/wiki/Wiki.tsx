@@ -501,7 +501,6 @@ function Visor({ doc, seccion, editable, quien, onGuardado, onBorrar }: {
   const esDoc = !doc.archivoPath && emb?.tipo === "documento";
   const claveDoc = `${doc.id}|${doc.textoEn ?? ""}|${doc.driveModificado ?? ""}`;
   const [nativo, setNativo] = useState<{ clave: string; doc: DocNativo | null } | null>(null);
-  const [verOriginal, setVerOriginal] = useState<string | null>(null);
   useEffect(() => {
     if (!esDoc) return;
     let vivo = true;
@@ -511,8 +510,7 @@ function Visor({ doc, seccion, editable, quien, onGuardado, onBorrar }: {
   }, [esDoc, claveDoc]);
   const contenido = esDoc && nativo?.clave === claveDoc ? nativo.doc : undefined;
   const cargandoDoc = esDoc && nativo?.clave !== claveDoc;
-  const original = verOriginal === doc.id;
-  const mostrarNativo = esDoc && !original && contenido;
+  const mostrarNativo = esDoc && contenido;
 
   const publicar = async () => {
     try { onGuardado(await guardarDocumento(doc, { estado: "publicado" }, quien)); toast("Publicado: ya lo ve el equipo."); }
@@ -536,12 +534,6 @@ function Visor({ doc, seccion, editable, quien, onGuardado, onBorrar }: {
         </div>
         <div className="wiki-visor__acciones">
           {doc.quitadoDelDrive && <Badge variante="warning" icono={<CloudOff size={13} />}>Ya no está en el Drive</Badge>}
-          {esDoc && contenido && (
-            <div className="wiki-pastillas wiki-pastillas--vista" role="group" aria-label="Cómo ver el documento">
-              <button type="button" className={`wiki-pastilla${original ? "" : " is-on"}`} aria-pressed={!original} onClick={() => setVerOriginal(null)}>En la app</button>
-              <button type="button" className={`wiki-pastilla${original ? " is-on" : ""}`} aria-pressed={original} onClick={() => setVerOriginal(doc.id)}>Como en Google</button>
-            </div>
-          )}
           {href && (doc.archivoPath || emb?.embed) && (
             <a className="hk-btn hk-btn--secondary hk-btn--sm" href={href} target="_blank" rel="noopener noreferrer">
               <ExternalLink size={14} aria-hidden /> {doc.archivoPath ? "Abrir en otra pestaña" : "Abrir en Google"}
