@@ -182,7 +182,7 @@ const enMemoria = new Map<string, DocNativo | null>();
 
 /** El Google Doc en bloques (lo trae la pasada del Drive). null = todavía no está: se ve el de Google. */
 export async function contenidoDe(doc: DocumentoWiki): Promise<DocNativo | null> {
-  const clave = `${doc.id}|${doc.textoEn ?? ""}|${doc.driveModificado ?? ""}`;
+  const clave = `${doc.id}|${doc.textoEn ?? ""}|${doc.driveModificado ?? ""}|${doc.notionEditado ?? ""}`;
   if (enMemoria.has(clave)) return enMemoria.get(clave)!;
   let x: unknown = null;
   if (!nube) {
@@ -194,6 +194,19 @@ export async function contenidoDe(doc: DocumentoWiki): Promise<DocNativo | null>
   }
   const out = docValido(x) && (x.bloques.length > 0 || !x.error) ? x : null;
   enMemoria.set(clave, out);
+  return out;
+}
+
+/* ---------- Las imágenes de Notion ---------- */
+
+const BUCKET_IMAGENES = "wiki-imagenes";
+
+/** Las imágenes que la pasada de Notion copió al bucket (`wiki-img:<ruta>`), firmadas por una hora. Las que no se pueden, no vuelven. */
+export async function firmarImagenes(rutas: string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (!nube || !rutas.length) return out;
+  const r = await nube.storage.from(BUCKET_IMAGENES).createSignedUrls(rutas, 3600);
+  for (const x of r.data ?? []) if (x.path && x.signedUrl) out.set(x.path, x.signedUrl);
   return out;
 }
 
@@ -277,3 +290,24 @@ export interface ResultadoPasada {
   quitados: number;
   errores: string[];
 }
+
+/* ---------- El Notion del BOS (por el servidor) ---------- */
+
+export interface EstadoNotion {
+  conectado: boolean;
+  espacio: string | null;
+  baseId: string | null;
+  conectadoPor: string | null;
+  conectadoEn: string | null;
+  documentos: number;
+  sinTraer: number;
+  ultimaPasada: string | null;
+}
+
+export interface ResultadoNotion { areas: number; nuevos: number; actualizados: number; contenidos: number; quitados: number; pendientes: number; errores: string[] }
+
+export const estadoNotion = () => api<EstadoNotion>("/api/wiki/notion");
+export const conectarNotion = (token: string, base: string, quien: string) =>
+  api<{ ok: true; base: string; resultado: ResultadoNotion }>("/api/wiki/notion", { method: "POST", body: JSON.stringify({ accion: "conectar", token, base, quien }) });
+export const actualizarDesdeNotion = () => api<{ ok: true; resultado: ResultadoNotion }>("/api/wiki/notion", { method: "POST", body: JSON.stringify({ accion: "actualizar" }) });
+export const desconectarNotion = () => api<{ ok: true }>("/api/wiki/notion", { method: "DELETE" });

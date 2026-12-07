@@ -19,16 +19,30 @@ export const VERSION_DOC = 1;
 export interface Tramo {
   x: string;
   b?: 1; i?: 1; u?: 1; s?: 1;
-  /** Sólo http(s), mailto o un ancla del mismo documento (#…). */
+  /** Código en línea (Notion). */
+  k?: 1;
+  /** Sólo http(s), mailto, un ancla del mismo documento (#…) o otro documento de la wiki (/documentacion?doc=…). */
   href?: string;
 }
+/* Los de Notion (07/12, 3.ª parte) suman avisos, desplegables, citas, código y tarjetas de enlace. Sumar tipos no cambia
+   la versión: lo guardado antes sigue valiendo y un visor viejo saltea lo que no conoce. */
 export type Bloque =
   | { t: "h"; n: 1 | 2 | 3 | 4; id?: string; c: Tramo[] }
   | { t: "p"; id?: string; c: Tramo[]; sub?: 1 }
-  | { t: "lista"; ord?: 1; items: { n: number; c: Tramo[] }[] }
-  | { t: "tabla"; filas: Bloque[][][] }
+  /** `chk`: una lista de tareas (0 sin hacer, 1 hecha). */
+  | { t: "lista"; ord?: 1; items: { n: number; c: Tramo[]; chk?: 0 | 1 }[] }
+  | { t: "tabla"; filas: Bloque[][][]; cab?: 1 }
+  /** `src`: https, o `wiki-img:<ruta>` (una imagen de Notion guardada en el bucket wiki-imagenes). */
   | { t: "img"; src: string; alt?: string }
-  | { t: "hr" };
+  | { t: "hr" }
+  /** Un callout de Notion: un recuadro con su emoji. `tono`: el color de Notion, reducido a los de la app. */
+  | { t: "aviso"; ico?: string; tono?: "gris" | "naranja" | "verde" | "rojo" | "azul" | "violeta" | "amarillo"; hijos: Bloque[] }
+  /** Un desplegable (toggle) o un título desplegable. */
+  | { t: "pliegue"; c: Tramo[]; n?: 1 | 2 | 3; hijos: Bloque[] }
+  | { t: "cita"; hijos: Bloque[] }
+  | { t: "codigo"; x: string; lang?: string }
+  /** Un video, un archivo, un marcador o una página: una tarjeta que abre afuera (o en la wiki, si es otro documento suyo). */
+  | { t: "enlace"; href: string; x: string; tipo?: "video" | "archivo" | "pagina" | "web" };
 
 export interface DocNativo { v: number; bloques: Bloque[]; truncado?: 1; error?: string }
 
@@ -227,7 +241,7 @@ function tramos(n: Nodo, ctx: Ctx, heredadas: Marcas, href: string | undefined, 
   }
 }
 
-const igual = (a: Tramo, b: Tramo) => a.b === b.b && a.i === b.i && a.u === b.u && a.s === b.s && a.href === b.href;
+const igual = (a: Tramo, b: Tramo) => a.b === b.b && a.i === b.i && a.u === b.u && a.s === b.s && a.k === b.k && a.href === b.href;
 
 /** Junta tramos iguales seguidos y recorta los espacios de las puntas. */
 export function compactar(ts: Tramo[]): Tramo[] {

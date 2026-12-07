@@ -3,7 +3,7 @@
 import React, { startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
-  AlertTriangle, BookOpen, ChevronRight, CloudOff, ExternalLink, FileText, FolderSync, HardDrive, Link2, Lock, Pencil,
+  AlertTriangle, BookOpen, ChevronRight, CloudOff, ExternalLink, FileText, FolderSync, HardDrive, KeyRound, Link2, Lock, NotebookText, Pencil,
   Plus, RefreshCw, Search, Trash2, X,
 } from "lucide-react";
 import type { DocNativo } from "@/lib/wiki-doc";
@@ -19,8 +19,9 @@ import {
   type DocumentoWiki, type SeccionWiki,
 } from "@/lib/wiki";
 import {
-  actualizarDesdeDrive, agregarCarpeta, borrarDocumento, borrarPdf, buscarAdentro, conectarDrive, contenidoDe, crearDocumento, desconectarDrive,
-  estadoDrive, guardarDocumento, quitarCarpeta, subirPdf, urlDelPdf, useWiki, type EstadoDrive, type Resultado,
+  actualizarDesdeDrive, actualizarDesdeNotion, agregarCarpeta, borrarDocumento, borrarPdf, buscarAdentro, conectarDrive, conectarNotion, contenidoDe,
+  crearDocumento, desconectarDrive, desconectarNotion, estadoDrive, estadoNotion, guardarDocumento, quitarCarpeta, subirPdf, urlDelPdf, useWiki,
+  type EstadoDrive, type EstadoNotion, type ResultadoNotion, type Resultado,
 } from "./wiki-nube";
 import "./wiki.css";
 
@@ -41,6 +42,9 @@ import "./wiki.css";
        cambiarlo, para que la página, el contrato y el guión digan lo mismo.
      · Las carpetas del Drive de la empresa se siguen solas (cada 15 min):
        lo nuevo aparece sin cargarlo a mano.
+     · El BOS de Notion también (cada 15 min): cada área es una sección con
+       la visibilidad que definió Manu, y sus SOPs y recursos se leen con la
+       cara de la app (lib/wiki-notion.ts).
 
    Sin «Editar» la pantalla es para leer. Editan los dueños y quien edita
    Ajustes (la base lo cuida: wiki_edita()).
@@ -65,7 +69,7 @@ export function Wiki() {
   const [pedido, setPedido] = useState<string | null>(docDelLink);
   if (docDelLink !== pedido) { setPedido(docDelLink); if (docDelLink) setAbiertoId(docDelLink); }
 
-  const [vista, setVista] = useState<"doc" | "agregar" | "drive">(driveDelLink ? "drive" : "doc");
+  const [vista, setVista] = useState<"doc" | "agregar" | "drive" | "notion">(driveDelLink ? "drive" : "doc");
   const [agregarEn, setAgregarEn] = useState<string | null>(null);
   const [modoEditar, setModoEditar] = useState(false);
   const [q, setQ] = useState("");
@@ -250,10 +254,12 @@ export function Wiki() {
           }}
           onDrop={soltar}
         >
-          <span className="wiki-doc__ico" aria-hidden>{x.archivoPath ? <FileText size={14} /> : <Link2 size={14} />}</span>
+          <span className="wiki-doc__ico" aria-hidden>{x.archivoPath ? <FileText size={14} /> : x.notionId ? <NotebookText size={14} /> : <Link2 size={14} />}</span>
           <span className="wiki-doc__titulo">{x.titulo}</span>
           {/* Una sola etiqueta, la que más importa: con dos, el nombre no entra. */}
-          {x.quitadoDelDrive ? <span className="wiki-chip wiki-chip--alerta" title="Ya no está en la carpeta del Drive">Fuera del Drive</span>
+          {x.quitadoDelDrive ? (x.notionId
+            ? <span className="wiki-chip wiki-chip--alerta" title="Ya no está en el BOS de Notion">Fuera de Notion</span>
+            : <span className="wiki-chip wiki-chip--alerta" title="Ya no está en la carpeta del Drive">Fuera del Drive</span>)
             : x.estado === "borrador" && <span className="wiki-chip">Borrador</span>}
         </button>
         {editable && (
@@ -279,6 +285,8 @@ export function Wiki() {
         titulo={aBorrar ? `¿Quitar «${aBorrar.titulo}» de la documentación?` : ""}
         texto={aBorrar?.archivoPath
           ? "Se borra también el PDF guardado acá. Deja de estar en el índice para todo el equipo y no se puede deshacer."
+          : aBorrar?.notionId
+            ? "Se quita del índice. La página de Notion no se toca. Ojo: si sigue en el BOS, vuelve a aparecer en la próxima actualización; para sacarla para siempre, sacala de Notion."
           : aBorrar?.carpetaId
             ? "Se quita del índice. El documento original no se toca. Ojo: si sigue en una carpeta del Drive que se sigue, vuelve a aparecer en la próxima actualización."
             : "Se quita del índice para todo el equipo. El documento original no se toca: sigue donde esté."}
@@ -314,6 +322,7 @@ export function Wiki() {
         {modoEditar && puedeEditar && (
           <div className="wiki-rail__drive">
             <Button sm variante="secondary" icono={<HardDrive size={14} />} onClick={() => setVista("drive")}>Drive de la empresa</Button>
+            <Button sm variante="secondary" icono={<NotebookText size={14} />} onClick={() => setVista("notion")}>Notion del BOS</Button>
           </div>
         )}
 
@@ -416,6 +425,8 @@ export function Wiki() {
           />
         ) : vista === "drive" && puedeEditar ? (
           <PanelDrive local={d.local} secciones={d.secciones} quien={quien} onCerrar={() => setVista("doc")} onCambio={d.releer} />
+        ) : vista === "notion" && puedeEditar ? (
+          <PanelNotion local={d.local} quien={quien} onCerrar={() => setVista("doc")} onCambio={d.releer} />
         ) : (
           <>
             {noEncontrado && (
@@ -432,6 +443,7 @@ export function Wiki() {
                 quien={quien}
                 onGuardado={alGuardar}
                 onBorrar={() => setABorrar(mostrado)}
+                onAbrirDoc={abrir}
               />
             ) : (
               <SinDocumentos cargando={d.cargando} error={!!d.error} puedeEditar={puedeEditar} onEditar={() => setModoEditar(true)} />
@@ -481,9 +493,9 @@ function SinDocumentos({ cargando, error, puedeEditar, onEditar }: { cargando: b
 }
 
 /* ---------- El visor ---------- */
-function Visor({ doc, seccion, editable, quien, onGuardado, onBorrar }: {
+function Visor({ doc, seccion, editable, quien, onGuardado, onBorrar, onAbrirDoc }: {
   doc: DocumentoWiki; seccion: SeccionWiki | null; editable: boolean; quien: string;
-  onGuardado: (d: DocumentoWiki) => void; onBorrar: () => void;
+  onGuardado: (d: DocumentoWiki) => void; onBorrar: () => void; onAbrirDoc: (id: string) => void;
 }) {
   const toast = useToast();
   const [editando, setEditando] = useState(false);
@@ -497,9 +509,10 @@ function Visor({ doc, seccion, editable, quien, onGuardado, onBorrar }: {
   const emb = useMemo(() => embebibleDe(doc.enlace), [doc.enlace]);
   const href = doc.archivoPath ? urlPdf ?? undefined : doc.enlace ?? undefined;
 
-  /* Un Google Doc se lee con la cara de la app (lo trae la pasada del Drive); si todavía no está, se ve el de Google. */
-  const esDoc = !doc.archivoPath && emb?.tipo === "documento";
-  const claveDoc = `${doc.id}|${doc.textoEn ?? ""}|${doc.driveModificado ?? ""}`;
+  /* Un Google Doc o una página de Notion se leen con la cara de la app (los trae la pasada); si todavía no está, se ve el de Google. */
+  const deNotion = !!doc.notionId;
+  const esDoc = !doc.archivoPath && (deNotion || emb?.tipo === "documento");
+  const claveDoc = `${doc.id}|${doc.textoEn ?? ""}|${doc.driveModificado ?? ""}|${doc.notionEditado ?? ""}`;
   const [nativo, setNativo] = useState<{ clave: string; doc: DocNativo | null } | null>(null);
   useEffect(() => {
     if (!esDoc) return;
@@ -517,8 +530,9 @@ function Visor({ doc, seccion, editable, quien, onGuardado, onBorrar }: {
     catch (e) { toast(e instanceof Error ? e.message : "No se pudo publicar.", "err"); }
   };
 
-  const tipo = doc.archivoPath ? `PDF · ${pesoLegible(doc.archivoTamano)}` : emb?.nombre ?? "Enlace";
-  const cambio = doc.driveModificado ?? doc.actualizadoEn;
+  const tipo = doc.archivoPath ? `PDF · ${pesoLegible(doc.archivoTamano)}` : deNotion ? "Notion" : emb?.nombre ?? "Enlace";
+  const cambio = doc.notionEditado ?? doc.driveModificado ?? doc.actualizadoEn;
+  const dondeCambio = doc.notionEditado ? "cambiado en Notion" : doc.driveModificado ? "cambiado en Drive" : "actualizado";
 
   return (
     <>
@@ -527,14 +541,20 @@ function Visor({ doc, seccion, editable, quien, onGuardado, onBorrar }: {
           <p className="wiki-visor__donde">{seccion?.nombre ?? "Sin sección"}{doc.grupo ? ` · ${doc.grupo}` : ""}</p>
           <h1 className="wiki-visor__titulo" title={doc.titulo}>{doc.titulo}</h1>
           <p className="wiki-visor__meta">
-            {tipo}{` · ${doc.driveModificado ? "cambiado en Drive" : "actualizado"} ${relativo(cambio)}`}
+            {tipo}{` · ${dondeCambio} ${relativo(cambio)}`}
             {doc.carpetaId && " · se sigue desde el Drive"}
+            {deNotion && " · se sigue desde el BOS"}
             {doc.estado === "borrador" && " · borrador: sólo lo ven quienes editan"}
           </p>
         </div>
         <div className="wiki-visor__acciones">
-          {doc.quitadoDelDrive && <Badge variante="warning" icono={<CloudOff size={13} />}>Ya no está en el Drive</Badge>}
-          {href && (doc.archivoPath || emb?.embed) && (
+          {doc.quitadoDelDrive && <Badge variante="warning" icono={<CloudOff size={13} />}>{deNotion ? "Ya no está en Notion" : "Ya no está en el Drive"}</Badge>}
+          {deNotion && doc.enlace && (
+            <a className="hk-btn hk-btn--secondary hk-btn--sm" href={doc.enlace} target="_blank" rel="noopener noreferrer">
+              <ExternalLink size={14} aria-hidden /> Abrir en Notion
+            </a>
+          )}
+          {!deNotion && href && (doc.archivoPath || emb?.embed) && (
             <a className="hk-btn hk-btn--secondary hk-btn--sm" href={href} target="_blank" rel="noopener noreferrer">
               <ExternalLink size={14} aria-hidden /> {doc.archivoPath ? "Abrir en otra pestaña" : "Abrir en Google"}
             </a>
@@ -544,13 +564,24 @@ function Visor({ doc, seccion, editable, quien, onGuardado, onBorrar }: {
         </div>
       </header>
 
-      {editando && editable && <PanelEditar doc={doc} quien={quien} onGuardado={(x) => { onGuardado(x); setEditando(false); }} onBorrar={onBorrar} />}
+      {editando && editable && deNotion && (
+        <div className="wiki-editar">
+          <p className="t-sm t-muted wiki-editar__campo--ancho">El nombre, la sección y el estado salen de Notion: se cambian ahí y llegan solos en la próxima actualización.</p>
+          <div className="wiki-editar__botones"><Button sm variante="ghost" icono={<Trash2 size={14} />} onClick={onBorrar}>Quitar</Button></div>
+        </div>
+      )}
+      {editando && editable && !deNotion && <PanelEditar doc={doc} quien={quien} onGuardado={(x) => { onGuardado(x); setEditando(false); }} onBorrar={onBorrar} />}
 
       <div className="wiki-visor__marco">
         {cargandoDoc ? (
           <div className="wiki-lectura-cargando" aria-label="Abriendo el documento" role="status"><span /><span /><span /><span /><span /><span /></div>
         ) : mostrarNativo ? (
-          <DocumentoNativo doc={contenido} />
+          <DocumentoNativo doc={contenido} origen={deNotion ? "Notion" : "Google Docs"} onAbrirDoc={onAbrirDoc} />
+        ) : deNotion ? (
+          <div className="wiki-hoja__cuerpo">
+            <h2 className="wiki-h2">Todavía no se trajo de Notion.</h2>
+            <p className="t-sm t-muted">La próxima actualización (cada 15 minutos) lo trae para leerlo acá con la cara de la app. Mientras tanto se puede abrir en Notion, arriba a la derecha.</p>
+          </div>
         ) : doc.archivoPath ? (
           urlPdf === undefined ? <p className="wiki-nota wiki-nota--centro">Abriendo el PDF…</p>
             : urlPdf === null ? (
@@ -879,6 +910,127 @@ function PanelDrive({ local, secciones, quien, onCerrar, onCambio }: {
                 {estado.ultimaPasada && <p className="t-sm t-subtle">Última revisión: {relativo(estado.ultimaPasada)}.</p>}
               </div>
             )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ---------- El BOS de Notion ----------
+   Se conecta con la clave de una integración interna de Notion (la crea un dueño del espacio). La clave se guarda sólo en la base
+   (notion_conexion, sin políticas: la lee el servidor) y nunca vuelve al navegador. */
+const BOS_POR_DEFECTO = "https://www.notion.so/9b7263d65a7383edbf1501f97f86fecd";
+
+function PanelNotion({ local, quien, onCerrar, onCambio }: { local: boolean; quien: string; onCerrar: () => void; onCambio: () => void }) {
+  const toast = useToast();
+  const [estado, setEstado] = useState<EstadoNotion | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [vuelta, setVuelta] = useState(0);
+  const [clave, setClave] = useState("");
+  const [base, setBase] = useState(BOS_POR_DEFECTO);
+  const [ocupado, setOcupado] = useState<null | "conectar" | "actualizar" | "desconectar">(null);
+  const [desconectar, setDesconectar] = useState(false);
+
+  useEffect(() => {
+    if (local) return;
+    let vivo = true;
+    estadoNotion().then((e) => { if (vivo) { setEstado(e); setError(null); } }).catch((e: unknown) => { if (vivo) setError(e instanceof Error ? e.message : String(e)); });
+    return () => { vivo = false; };
+  }, [local, vuelta]);
+
+  const claveMal = !!clave.trim() && !/^(ntn_|secret_)[A-Za-z0-9]{20,}$/.test(clave.trim());
+  const resumen = (r: ResultadoNotion) =>
+    [r.areas && `${r.areas} áreas`, r.nuevos && `${r.nuevos} nuevos`, r.actualizados && `${r.actualizados} cambiados`, r.contenidos && `${r.contenidos} traídos`,
+      r.quitados && `${r.quitados} ya no están`, r.pendientes && `faltan ${r.pendientes} (siguen en la próxima)`]
+      .filter(Boolean).join(" · ") || (r.errores.length ? "" : "Todo estaba al día");
+
+  const correr = async (cual: NonNullable<typeof ocupado>, fn: () => Promise<void>) => {
+    setOcupado(cual);
+    try { await fn(); } catch (e) { toast(e instanceof Error ? e.message : String(e), "err"); }
+    finally { setOcupado(null); setVuelta((v) => v + 1); }
+  };
+
+  return (
+    <div className="wiki-hoja">
+      <Confirmar
+        abierto={desconectar} onCerrar={() => setDesconectar(false)} confirmarTexto="Desconectar"
+        titulo="¿Desconectar Notion?"
+        texto="Se borra la clave y la documentación deja de actualizarse desde el BOS. Lo que ya se trajo se queda y se sigue leyendo."
+        onConfirmar={() => void correr("desconectar", async () => { await desconectarNotion(); toast("Notion desconectado."); })}
+      />
+      <div className="wiki-hoja__cuerpo wiki-hoja__cuerpo--form">
+        <div className="wiki-drive__cabeza">
+          <h1 className="wiki-h1">Notion del BOS</h1>
+          <Button sm variante="ghost" icono={<X size={14} />} onClick={onCerrar}>Cerrar</Button>
+        </div>
+        <p className="t-sm t-muted">
+          Cada área del BOS es una sección, con quién la ve según lo que definió Manu. Entran la página del área, sus subpáginas y las tablas
+          «Sistemas y SOPs» y «Recursos»; no las reuniones ni el semáforo. Lo que se cambia en Notion llega solo cada 15 minutos.
+        </p>
+
+        {local && <div className="wiki-aviso"><AlertTriangle size={15} aria-hidden /> Esta es la app local, sin base: Notion se conecta en la app de verdad.</div>}
+        {error && <div className="wiki-aviso wiki-aviso--error" role="alert"><AlertTriangle size={15} aria-hidden /> {error}</div>}
+        {!local && !estado && !error && <p className="wiki-nota">Mirando la conexión…</p>}
+
+        {estado?.conectado && (
+          <div className="wiki-tarjeta wiki-drive__conexion">
+            <div>
+              <h2 className="wiki-h2">Conectado</h2>
+              <p className="t-sm t-muted">
+                {`Con ${estado.espacio ?? "el espacio de Notion"}${estado.conectadoEn ? `, ${relativo(estado.conectadoEn)}` : ""}${estado.conectadoPor ? ` (lo conectó ${estado.conectadoPor})` : ""}.`}
+              </p>
+              <p className="t-sm t-subtle">
+                {estado.documentos} {estado.documentos === 1 ? "documento" : "documentos"}
+                {estado.sinTraer ? ` · ${estado.sinTraer} por traer` : ""}
+                {estado.ultimaPasada ? ` · última revisión ${relativo(estado.ultimaPasada)}` : ""}
+              </p>
+            </div>
+            <div className="wiki-drive__botones">
+              <Button sm variante="secondary" icono={<RefreshCw size={14} />} cargando={ocupado === "actualizar"} disabled={!!ocupado && ocupado !== "actualizar"}
+                onClick={() => void correr("actualizar", async () => { const r = await actualizarDesdeNotion(); toast(r.resultado.errores[0] ?? resumen(r.resultado), r.resultado.errores.length ? "err" : "ok"); onCambio(); })}>
+                Actualizar ahora
+              </Button>
+              <Button sm variante="ghost" onClick={() => setDesconectar(true)} disabled={!!ocupado}>Desconectar</Button>
+            </div>
+          </div>
+        )}
+
+        {(local || (estado && !estado.conectado)) && (
+          <>
+            <div className="wiki-tarjeta">
+              <h2 className="wiki-h2">Cómo se conecta</h2>
+              <ol className="wiki-pasos">
+                <li>Un dueño del espacio de Notion (Yari o Manu) entra a <a href="https://www.notion.so/profile/integrations" target="_blank" rel="noopener noreferrer">notion.so/profile/integrations</a> y crea una integración <strong>interna</strong> llamada «Apicanta ERP», con permiso de sólo leer contenido.</li>
+                <li>Copia la clave secreta (empieza con <code className="wiki-lectura__code">ntn_</code>).</li>
+                <li>En Notion abre la página <strong>BOS</strong>, toca <strong>⋯ → Conexiones</strong> y agrega «Apicanta ERP». Con eso ve todas las áreas.</li>
+                <li>Pega la clave acá abajo y toca «Conectar».</li>
+              </ol>
+            </div>
+            <div className="wiki-tarjeta">
+              <div className="wiki-drive__agregar">
+                <label className="wiki-editar__campo wiki-editar__campo--ancho">
+                  <span className="hk-label">Clave de la integración</span>
+                  <Input type="password" value={clave} onChange={(e) => setClave(e.currentTarget.value)} placeholder="ntn_…" autoComplete="off" spellCheck={false}
+                    icono={<KeyRound size={14} />} error={claveMal} />
+                </label>
+                <label className="wiki-editar__campo wiki-editar__campo--ancho">
+                  <span className="hk-label">Link del BOS</span>
+                  <Input value={base} onChange={(e) => setBase(e.currentTarget.value)} inputMode="url" spellCheck={false} />
+                </label>
+                <Button variante="brand" icono={<NotebookText size={15} />} cargando={ocupado === "conectar"} disabled={local || !clave.trim() || claveMal || !base.trim()}
+                  onClick={() => void correr("conectar", async () => {
+                    const r = await conectarNotion(clave.trim(), base.trim(), quien);
+                    setClave("");
+                    toast(r.resultado.errores[0] ?? `Notion conectado. ${resumen(r.resultado)}`.trim(), r.resultado.errores.length ? "err" : "ok");
+                    onCambio();
+                  })}>
+                  Conectar
+                </Button>
+              </div>
+              {claveMal && <p className="hk-help hk-help--error">La clave de Notion empieza con ntn_ (o secret_ si es vieja) y sigue con letras y números.</p>}
+              <p className="t-sm t-subtle">La primera vez trae todo el BOS y puede tardar un par de minutos; lo que no llegue a traer sigue en la próxima actualización.</p>
+            </div>
           </>
         )}
       </div>

@@ -38,13 +38,16 @@ export interface DocumentoWiki {
   quitadoDelDrive: boolean;
   textoEn: string | null;
   textoError: string | null;
+  /** De qué página de Notion (del BOS) salió, y cuándo cambió allá. null = no es de Notion. */
+  notionId?: string | null;
+  notionEditado?: string | null;
   actualizadoEn: string;
   actualizadoPor: string | null;
 }
 
 /** Las columnas que lee la lista (el `texto` no: puede ser largo y sólo lo usa la búsqueda, que corre en la base). */
 export const COLUMNAS_WIKI =
-  'id, "seccionId", titulo, enlace, "archivoPath", "archivoNombre", "archivoTamano", grupo, orden, estado, "driveId", "driveMime", "driveModificado", "carpetaId", "quitadoDelDrive", "textoEn", "textoError", "actualizadoEn", "actualizadoPor"';
+  'id, "seccionId", titulo, enlace, "archivoPath", "archivoNombre", "archivoTamano", grupo, orden, estado, "driveId", "driveMime", "driveModificado", "carpetaId", "quitadoDelDrive", "textoEn", "textoError", "notionId", "notionEditado", "actualizadoEn", "actualizadoPor"';
 
 export interface CarpetaWiki {
   id: string;

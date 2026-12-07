@@ -162,8 +162,9 @@ test("los crons: sólo el secreto exacto abre; «Bearer undefined» y variantes 
      /cron/cobros-al-dia (cada 5 minutos trae los cobros nuevos de Whop y Hotmart, que no avisan por webhook). Trece desde el 30/11:
      /cron/wisboo (una vez por día compara quién tiene acceso en Wisboo con las fichas de la app). Catorce desde el 04/12:
      /cron/telegram-programados (cada minuto manda los mensajes automáticos a los grupos de Telegram). Quince desde el 07/12:
-     /cron/wiki-drive (cada 15 minutos trae de las carpetas del Drive lo nuevo, los nombres y el texto de la Documentación). */
-  assert.equal(crons.length, 15);
+     /cron/wiki-drive (cada 15 minutos trae de las carpetas del Drive lo nuevo, los nombres y el texto de la Documentación). Dieciséis
+     desde el 07/12 (3.ª parte): /cron/wiki-notion (cada 15 minutos trae del BOS de Notion las áreas, sus SOPs y recursos). */
+  assert.equal(crons.length, 16);
   const antes = process.env.CRON_SECRET;
   try {
     await capturandoConsola(async () => {
