@@ -17,6 +17,24 @@ const ARCH = path.join(DATOS, "archivo-fathom.json");
 const leer = () => { try { return JSON.parse(fs.readFileSync(ARCH, "utf8")); } catch { return {}; } };
 const guardar = (e) => { fs.mkdirSync(DATOS, { recursive: true }); fs.writeFileSync(ARCH, JSON.stringify(e)); };
 
+const YARI = (process.env.MARTINA_FATHOM_PERSONALES || "yari.taft@gmail.com,yari@apicanta.com").split(",").map((x) => x.trim().toLowerCase());
+let equipoCache = { en: 0, mails: new Set() };
+async function mailsEquipo() {
+  if (Date.now() - equipoCache.en < 30 * 60_000) return equipoCache.mails;
+  const h = { apikey: config.supabaseServicio, Authorization: `Bearer ${config.supabaseServicio}` };
+  const u = config.supabaseUrl.replace(/\/$/, "");
+  const [a, b] = await Promise.all([
+    fetch(`${u}/rest/v1/usuarios_permitidos?select=email`, { headers: h }).then((r) => r.json()),
+    fetch(`${u}/rest/v1/equipo?select=email&activo=is.true`, { headers: h }).then((r) => r.json()),
+  ]);
+  equipoCache = { en: Date.now(), mails: new Set([...a, ...b].map((x) => String(x.email ?? "").toLowerCase()).filter(Boolean)) };
+  return equipoCache.mails;
+}
+const esInterna = (fila, mails) => {
+  const inv = fila.invitados.map((x) => x.email).filter(Boolean);
+  return inv.length >= 2 && inv.every((x) => mails.has(x));
+};
+
 export const hayFathom = () => Boolean(config.fathomKey || (config.erpUrl && config.supabaseServicio));
 
 async function pedirFathom(q) {
@@ -107,6 +125,9 @@ export function crearArchivoFathom({ log, alGuardar = async () => {} }) {
         for (const m of j.items ?? []) {
           const fila = aFila(m);
           if (!fila.id) continue;
+          /* Regla de Yari (30/09): sus reuniones personales nunca se guardan. De lo que graba él, sólo las internas
+             (todos los invitados son del equipo, al menos dos). */
+          if (YARI.includes(fila.grabo_email ?? "") && !esInterna(fila, await mailsEquipo())) continue;
           if (await rpcServicio("martina_guardar_reunion", { p: fila })) nuevas++;
           guardadas++;
           const creado = m.created_at ?? fila.inicio;
