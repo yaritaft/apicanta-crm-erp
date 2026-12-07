@@ -7,6 +7,7 @@
 .ev-barra__izq { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; min-width: 0; }
 .ev-barra__der { display: flex; align-items: center; gap: 10px; }
 .ev-sub { color: var(--ink-muted); font-size: 13px; }
+.ev-aviso { font-size: 13px; color: var(--ink); background: var(--warning-soft); border-radius: var(--radius-md, 10px); padding: 10px 14px; }
 
 .ev-vivo { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; border-radius: 999px; padding: 3px 12px 3px 10px; color: var(--ink-muted); background: var(--surface-200); white-space: nowrap; }
 .ev-vivo--on { color: var(--success); background: var(--success-soft); }

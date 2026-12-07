@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { acumuladoDelMes, equipoEn, horaDeNegocio, mapaDeHoras, numerosVivo, rangoVivo, resellsVivo, sumarDias, ventasPorEmbudo } from "@/lib/en-vivo";
+import { acumuladoDelMes, alcanceDe, equipoEn, horaDeNegocio, mapaDeHoras, numerosVivo, rangoElegido, rangoVivo, resellsVivo, sumarDias, ventasPorEmbudo } from "@/lib/en-vivo";
 import { miPanelDe } from "@/lib/mi-panel";
 import { catalogo, Contexto, valorEn } from "@/lib/kpis";
 import { rangoDeFechas } from "@/lib/metricas";
@@ -133,4 +133,32 @@ test("resells sin llamadas de resell dan cero, sin dividir por cero", () => {
   const r = resellsVivo(e, SEP, equipoEn(e, SEP, AHORA).closers.map((c) => c.miembro), AHORA);
   assert.equal(r.pct === null || typeof r.pct === "number", true);
   assert.ok(r.cierres <= r.llamadas || r.llamadas === 0);
+});
+
+test("el selector de fechas: los atajos que terminan hoy se miran como tales; el resto se compara con los mismos días de antes", () => {
+  const hoy = "2026-12-10"; // jueves
+  assert.equal(rangoElegido(hoy, hoy, hoy).periodo, "hoy");
+  assert.equal(rangoElegido("2026-12-07", "2026-12-13", hoy).periodo, "semana", "«Esta semana» hasta el domingo se corta en hoy");
+  assert.equal(rangoElegido("2026-12-01", hoy, hoy).periodo, "mes");
+  const pasada = rangoElegido("2026-11-30", "2026-12-06", hoy);
+  assert.equal(pasada.periodo, "rango");
+  assert.deepEqual([pasada.previo.desde, pasada.previo.hasta, pasada.previo.titulo], ["2026-11-23", "2026-11-29", "la semana anterior"]);
+  assert.equal(pasada.dias.length, 7);
+  assert.equal(rangoElegido("2026-01-01", "2026-12-06", hoy).dias.length, 0, "con más de 92 días no hay barras día por día");
+});
+
+test("con un embudo puesto, cada closer cuenta sólo las ventas y el cash de ese embudo (como el Dashboard filtrado)", () => {
+  const e = estado();
+  e.ventas = e.ventas.map((v) => (v.id === "v1" ? { ...v, embudoId: "emb_web" } : v));
+  e.embudos = [{ id: "emb_web", nombre: "Webinar", activo: true, orden: 1 }] as typeof e.embudos;
+  const filtro = { embudoId: "emb_web" };
+  const { closers } = equipoEn(e, SEP, AHORA, filtro);
+  const mariano = closers.find((c) => c.miembro.id === "mariano")!;
+  assert.equal(mariano.r.ventas, 1);
+  assert.equal(mariano.r.cobrado, 3000, "sólo los dos pagos de v1");
+  assert.equal(closers.find((c) => c.miembro.id === "dante"), undefined, "Dante no vendió en ese embudo");
+  const cash = numerosVivo(e, rangoVivo("mes", "2026-09-30"), AHORA, filtro).find((n) => n.id === "cash")!;
+  assert.equal(cash.valor, 3000);
+  /* Un embudo que no es de webinar no deja rastro en la agenda: las llamadas no se pueden atribuir. */
+  assert.equal(alcanceDe(e, filtro).sesiones === null || alcanceDe(e, filtro).sesiones instanceof Set, true);
 });

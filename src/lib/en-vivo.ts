@@ -1,5 +1,5 @@
 import type { EstadoApp, ID, MiembroEquipo, Resell, Venta } from "./types";
-import { catalogo, Contexto, valorEn, type Corte, type DefKpi } from "./kpis";
+import { catalogo, Contexto, valorEn, type Corte, type DefKpi, type FiltroKpi } from "./kpis";
 import { rangoDeFechas, type RangoMes } from "./metricas";
 import { comisionesDelMes, pagosDelMes, ventasDelMes } from "./finanzas";
 import { filasTabla, type FilaTabla } from "./crm-tabla";
@@ -33,6 +33,8 @@ import { diaDeNegocio } from "./dia-negocio";
    ================================================================== */
 
 export type PeriodoVivo = "hoy" | "semana" | "mes";
+/* Lo que se está mirando: uno de los atajos (que terminan hoy) o cualquier rango del selector de fechas. */
+export type TipoRango = PeriodoVivo | "rango";
 
 export const PERIODOS_VIVO: { id: PeriodoVivo; titulo: string }[] = [
   { id: "hoy", titulo: "Hoy" },
@@ -57,11 +59,33 @@ const dd = (dia: string) => Number(dia.slice(8, 10));
 export interface Tramo { desde: string; hasta: string; titulo: string }
 
 export interface RangoVivo extends Tramo {
-  periodo: PeriodoVivo;
+  periodo: TipoRango;
   /* Contra qué se compara: los mismos días de la semana o del mes anterior (hasta el mismo día, no el mes entero). */
   previo: Tramo;
-  /* Los días de las barras de cada número: los del período; en «Hoy», la última semana. */
+  /* Los días de las barras de cada número: los del período; en «Hoy», la última semana. Vacío si son más de MAX_DIAS_BARRAS. */
   dias: string[];
+}
+
+export const MAX_DIAS_BARRAS = 92;
+const DIA_MS = 86_400_000;
+const diasEntre = (a: string, b: string) => Math.round((Date.parse(`${b}T12:00:00Z`) - Date.parse(`${a}T12:00:00Z`)) / DIA_MS);
+const fechaCorta = (dia: string) => `${dd(dia)}/${Number(dia.slice(5, 7))}`;
+
+/** Lo que eligió en el selector de fechas. Si es hoy, esta semana o este mes (hasta hoy), se mira como esos atajos; si no, es un
+ *  rango libre que se compara con los mismos días inmediatamente antes (la semana pasada contra la anterior). Lo que todavía no pasó no cuenta. */
+export function rangoElegido(desde: string, hasta: string, hoy: string): RangoVivo {
+  const h = hasta > hoy ? hoy : hasta;
+  const d = desde > h ? h : desde;
+  if (d === hoy && h === hoy) return rangoVivo("hoy", hoy);
+  if (h === hoy && d === sumarDias(hoy, -((diaDeLaSemana(hoy) + 6) % 7))) return rangoVivo("semana", hoy);
+  if (h === hoy && d === `${hoy.slice(0, 7)}-01`) return rangoVivo("mes", hoy);
+  const n = diasEntre(d, h) + 1;
+  const titulo = d === h ? `El ${fechaCorta(d)}` : `Del ${fechaCorta(d)} al ${fechaCorta(h)}`;
+  return {
+    periodo: "rango", desde: d, hasta: h, titulo,
+    previo: { desde: sumarDias(d, -n), hasta: sumarDias(d, -1), titulo: n === 1 ? "el día anterior" : n === 7 ? "la semana anterior" : `los ${n} días anteriores` },
+    dias: n <= MAX_DIAS_BARRAS ? Array.from({ length: n }, (_, i) => sumarDias(d, i)) : [],
+  };
 }
 
 /** El tramo de un período que termina hoy (día de Argentina), con su comparación. */
@@ -94,7 +118,7 @@ export function rangoVivo(periodo: PeriodoVivo, hoy: string): RangoVivo {
   };
 }
 
-const corteDe = (t: Tramo): Corte => ({ clave: `${t.desde}_${t.hasta}`, titulo: t.titulo, desde: t.desde, hasta: t.hasta, foto: false });
+const corteDe = (t: Tramo, filtro: FiltroKpi = {}): Corte => ({ clave: `${t.desde}_${t.hasta}`, titulo: t.titulo, desde: t.desde, hasta: t.hasta, foto: false, ...(filtro.embudoId || filtro.webinarId ? { filtro } : {}) });
 const rangoDe = (t: Tramo): RangoMes => rangoDeFechas(t.desde, t.hasta, t.titulo);
 
 /* ---------- La base: lo que se arma una vez por estado ---------- */
@@ -124,6 +148,41 @@ function baseDe(e: EstadoApp, ahora: number): Base {
   BASES.set(e, { ahora, base });
   return base;
 }
+
+/* ---------- El filtro de embudo o webinar (el mismo del Dashboard) ---------- */
+
+export interface Alcance {
+  general: boolean;
+  /* Una venta es del filtro por su embudo o su webinar (Contexto.ventaEnCorte). */
+  venta: (v: Venta | undefined) => boolean;
+  /* Las llamadas del filtro (Contexto.sesiones). null: con este filtro la agenda no deja rastro (un embudo que no es el de webinar). */
+  sesiones: Set<ID> | null;
+}
+
+const ALCANCES = new WeakMap<EstadoApp, Map<string, Alcance>>();
+
+/** Qué ventas y qué llamadas entran con el filtro: las mismas reglas que la Tabla del Dashboard filtrada. */
+export function alcanceDe(e: EstadoApp, filtro: FiltroKpi = {}): Alcance {
+  const clave = `${filtro.embudoId ?? ""}|${filtro.webinarId ?? ""}`;
+  let m = ALCANCES.get(e);
+  if (!m) { m = new Map(); ALCANCES.set(e, m); }
+  const hay = m.get(clave);
+  if (hay) return hay;
+  const general = !filtro.embudoId && !filtro.webinarId;
+  const ctx = new Contexto(e, { clave: "alcance", titulo: "", desde: "0000-01-01", hasta: "9999-12-31", foto: false, ...(general ? {} : { filtro }) });
+  const ses = general ? null : ctx.sesiones();
+  const a: Alcance = {
+    general,
+    venta: general ? () => true : (v) => ctx.ventaEnCorte(v),
+    sesiones: general ? null : ses ? new Set(ses.map((x) => x.id)) : null,
+  };
+  m.set(clave, a);
+  return a;
+}
+
+/** Si con el filtro se puede decir algo de las llamadas (sin filtro, siempre). */
+export const llamadasAtribuibles = (a: Alcance) => a.general || a.sesiones !== null;
+const filasDe = (b: Base, a: Alcance): FilaTabla[] => (a.general ? b.filas : a.sesiones ? b.filas.filter((f) => a.sesiones!.has(f.sesion.id)) : []);
 
 const enDias = (dia: string, t: Tramo) => dia >= t.desde && dia <= t.hasta;
 const pct = (n: number, d: number): number | null => (d > 0 ? Math.round((n / d) * 1000) / 10 : null);
@@ -160,12 +219,14 @@ export interface Equipo {
 }
 
 /** Cada closer en un tramo, ordenado por cash. Es su Mi panel, uno al lado del otro. */
-export function equipoEn(e: EstadoApp, t: Tramo, ahora = Date.now()): Equipo {
+export function equipoEn(e: EstadoApp, t: Tramo, ahora = Date.now(), filtro: FiltroKpi = {}): Equipo {
   const b = baseDe(e, ahora);
+  const a = alcanceDe(e, filtro);
   const rango = rangoDe(t);
-  const filas = b.filas.filter((f) => enDias(f.dia, t));
-  const ventas = ventasDelMes(e, rango).filter((v) => v.estado !== "cancelada");
-  const comisiones = comisionesDelMes(e, rango);
+  const filas = filasDe(b, a).filter((f) => enDias(f.dia, t));
+  const ventas = ventasDelMes(e, rango).filter((v) => v.estado !== "cancelada" && a.venta(v));
+  const ventaPorId = a.general ? null : new Map(e.ventas.map((v) => [v.id, v] as const));
+  const comisiones = comisionesDelMes(e, rango).filter((c) => !ventaPorId || a.venta(ventaPorId.get(c.ventaId)));
   const desdeMs = rango.desde.getTime(), hastaMs = rango.hasta.getTime();
 
   /* Quién aparece: los que venden (lib/vendedores.ts) y cualquiera que haya vendido en el tramo. */
@@ -179,7 +240,8 @@ export function equipoEn(e: EstadoApp, t: Tramo, ahora = Date.now()): Equipo {
     const susVentas = ventas.filter((v) => v.closerId === m.id);
     const cobrado = comisiones.filter((c) => c.closerId === m.id).reduce((a, c) => a + c.cobradoEnMes, 0);
     const r = rendimientoDe(suyas, susVentas, cobrado);
-    const resell = cierreDeResells(e, m, desdeMs, hastaMs, { ahora });
+    /* Los resells no tienen embudo: con un filtro puesto no se cuentan. */
+    const resell = a.general ? cierreDeResells(e, m, desdeMs, hastaMs, { ahora }) : { llamadas: 0, cierres: 0 };
     if (r.agendas === 0 && r.ventas === 0 && r.cobrado === 0 && resell.llamadas === 0) continue;
     const calif = suyas.filter((f) => valida(f) && vino(f) && b.calificada(f));
     closers.push({
@@ -223,41 +285,43 @@ const DEF_DE: Partial<Record<IdNumero, string>> = { cash: "c_cc", facturado: "v_
 export interface EmbudoVivo { r: Rendimiento; calificadas: number }
 
 /* Todas las llamadas de venta de un tramo: rendimientoDe sobre el equipo entero (con las ventas que tienen closer) y las calificadas. */
-function embudoDe(e: EstadoApp, b: Base, t: Tramo): EmbudoVivo {
-  const filas = b.filas.filter((f) => enDias(f.dia, t));
-  const ventas = ventasDelMes(e, rangoDe(t)).filter((v) => v.estado !== "cancelada" && v.closerId);
+function embudoDe(e: EstadoApp, b: Base, t: Tramo, a: Alcance): EmbudoVivo {
+  const filas = filasDe(b, a).filter((f) => enDias(f.dia, t));
+  const ventas = ventasDelMes(e, rangoDe(t)).filter((v) => v.estado !== "cancelada" && v.closerId && a.venta(v));
   return { r: rendimientoDe(filas, ventas, 0), calificadas: filas.filter((f) => valida(f) && vino(f) && b.calificada(f)).length };
 }
 
 /** De la agenda a la venta en el tramo: agendadas, las que vinieron, las calificadas y las ventas (las mismas cuentas que Mi panel). */
-export const embudoVivo = (e: EstadoApp, t: Tramo, ahora = Date.now()): EmbudoVivo => embudoDe(e, baseDe(e, ahora), t);
+export const embudoVivo = (e: EstadoApp, t: Tramo, ahora = Date.now(), filtro: FiltroKpi = {}): EmbudoVivo => embudoDe(e, baseDe(e, ahora), t, alcanceDe(e, filtro));
 
-function valorDe(e: EstadoApp, b: Base, id: IdNumero, t: Tramo): number | null {
+function valorDe(e: EstadoApp, b: Base, id: IdNumero, t: Tramo, filtro: FiltroKpi, a: Alcance): number | null {
   const def = DEF_DE[id];
   if (def) {
     const d = b.defs.get(def);
-    return d ? valorEn(d, new Contexto(e, corteDe(t))) : null;
+    return d ? valorEn(d, new Contexto(e, corteDe(t, filtro))) : null;
   }
-  const { r } = embudoDe(e, b, t);
+  if (!llamadasAtribuibles(a)) return null;
+  const { r } = embudoDe(e, b, t, a);
   return id === "cierre" ? r.pctCierre : r.pctShowUp;
 }
 
 /** Los cinco números del período, con el de comparación y uno por día para las barras. */
-export function numerosVivo(e: EstadoApp, rv: RangoVivo, ahora = Date.now()): NumeroVivo[] {
+export function numerosVivo(e: EstadoApp, rv: RangoVivo, ahora = Date.now(), filtro: FiltroKpi = {}): NumeroVivo[] {
   const b = baseDe(e, ahora);
+  const a = alcanceDe(e, filtro);
   const ids: IdNumero[] = ["cash", "facturado", "ventas", "cierre", "show"];
   return ids.map((id) => ({
     id,
-    valor: valorDe(e, b, id, rv),
-    previo: valorDe(e, b, id, rv.previo),
-    porDia: rv.dias.map((dia) => valorDe(e, b, id, { desde: dia, hasta: dia, titulo: dia })),
+    valor: valorDe(e, b, id, rv, filtro, a),
+    previo: valorDe(e, b, id, rv.previo, filtro, a),
+    porDia: rv.dias.map((dia) => valorDe(e, b, id, { desde: dia, hasta: dia, titulo: dia }, filtro, a)),
   }));
 }
 
 /** El ticket promedio del período (v_ticket). */
-export function ticketVivo(e: EstadoApp, t: Tramo, ahora = Date.now()): number | null {
+export function ticketVivo(e: EstadoApp, t: Tramo, ahora = Date.now(), filtro: FiltroKpi = {}): number | null {
   const d = baseDe(e, ahora).defs.get("v_ticket");
-  return d ? valorEn(d, new Contexto(e, corteDe(t))) : null;
+  return d ? valorEn(d, new Contexto(e, corteDe(t, filtro))) : null;
 }
 
 /* ---------- El cash del mes, acumulado ---------- */
@@ -276,10 +340,11 @@ export interface Acumulado {
 }
 
 /** El cash collected (c_cc) día por día del mes de hoy y del anterior, acumulado. */
-export function acumuladoDelMes(e: EstadoApp, hoy: string, ahora = Date.now()): Acumulado {
+export function acumuladoDelMes(e: EstadoApp, hoy: string, ahora = Date.now(), filtro: FiltroKpi = {}): Acumulado {
   const b = baseDe(e, ahora);
   const d = b.defs.get("c_cc");
-  const deDia = (dia: string) => (d ? valorEn(d, new Contexto(e, corteDe({ desde: dia, hasta: dia, titulo: dia }))) ?? 0 : 0);
+  const deDia = (dia: string) => (d ? valorEn(d, new Contexto(e, corteDe({ desde: dia, hasta: dia, titulo: dia }, filtro))) ?? 0 : 0);
+  const general = !filtro.embudoId && !filtro.webinarId;
   const acumular = (dias: string[]) => { let s = 0; return dias.map((x) => r2((s += deDia(x)))); };
   const [a, m] = hoy.split("-").map(Number);
   const pa = m === 1 ? a - 1 : a, pm = m === 1 ? 12 : m - 1;
@@ -292,7 +357,8 @@ export function acumuladoDelMes(e: EstadoApp, hoy: string, ahora = Date.now()): 
   return {
     mes: hoy.slice(0, 7), actual, anterior, diasDelMes,
     proyeccion: dd(hoy) >= 3 && va > 0 ? r2((va / dd(hoy)) * diasDelMes) : null,
-    objetivo: meta && meta.objetivo > 0 ? meta.objetivo : null,
+    /* El objetivo es de todo el negocio: con un filtro no se dibuja. */
+    objetivo: general && meta && meta.objetivo > 0 ? meta.objetivo : null,
   };
 }
 
@@ -317,13 +383,14 @@ export interface MapaHoras {
 }
 
 /** Cuándo se vende: las llamadas que vinieron y las que cerraron, por día de la semana y hora (de 9 a 22), en los últimos 90 días. */
-export function mapaDeHoras(e: EstadoApp, hoy: string, ahora = Date.now()): MapaHoras {
+export function mapaDeHoras(e: EstadoApp, hoy: string, ahora = Date.now(), filtro: FiltroKpi = {}): MapaHoras {
   const b = baseDe(e, ahora);
+  const filas = filasDe(b, alcanceDe(e, filtro));
   const t = { desde: sumarDias(hoy, -(DIAS_DEL_MAPA - 1)), hasta: hoy, titulo: "" };
   const celdas: CeldaHora[][] = DIAS_MAPA.map(() => HORAS_MAPA.map(() => ({ ventas: 0, llamadas: 0 })));
   let ventas = 0, llamadas = 0;
   const porHora = HORAS_MAPA.map(() => ({ ventas: 0, llamadas: 0 }));
-  for (const f of b.filas) {
+  for (const f of filas) {
     if (!enDias(f.dia, t) || !valida(f) || !vino(f)) continue;
     const h = horaDeNegocio(f.llamada) - HORAS_MAPA[0];
     if (h < 0 || h >= HORAS_MAPA.length) continue;
@@ -358,9 +425,9 @@ export const SIN_FUENTE = "Sin dato";
 const MAX_FUENTES = 5;
 
 /** El % de cierre de cada closer según de dónde vino la persona (la Fuente del CRM: fuenteDeUtm), en el tramo. */
-export function mapaDeOrigen(e: EstadoApp, t: Tramo, closers: readonly MiembroEquipo[], ahora = Date.now()): MapaOrigen {
+export function mapaDeOrigen(e: EstadoApp, t: Tramo, closers: readonly MiembroEquipo[], ahora = Date.now(), filtro: FiltroKpi = {}): MapaOrigen {
   const b = baseDe(e, ahora);
-  const filas = b.filas.filter((f) => enDias(f.dia, t) && valida(f) && vino(f));
+  const filas = filasDe(b, alcanceDe(e, filtro)).filter((f) => enDias(f.dia, t) && valida(f) && vino(f));
   const fuente = (f: FilaTabla) => f.fuente || SIN_FUENTE;
   const cuenta = new Map<string, number>();
   for (const f of filas) cuenta.set(fuente(f), (cuenta.get(fuente(f)) ?? 0) + 1);

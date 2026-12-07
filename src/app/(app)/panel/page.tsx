@@ -28,7 +28,6 @@ import { money, num } from "@/lib/format";
 import { useRangoURL } from "@/lib/useRango";
 import { useParamsURL } from "@/lib/useParamsURL";
 import { rangoDeFechas, type RangoMes } from "@/lib/metricas";
-import { PERIODOS_VIVO, type PeriodoVivo } from "@/lib/en-vivo";
 import {
   catalogo, conFiltro, conPrevios, Contexto, cortesPorDia, cortesPorMes, SECCIONES, valorEn, webinarsParaFiltro,
   type Corte, type DefKpi, type FiltroKpi, type SeccionKpi,
@@ -53,8 +52,9 @@ const COLUMNAS: { valor: Columnas; texto: string; ayuda: string }[] = [
    - modo: graficos para ver el Dashboard dibujado (components/panel/graficos);
      sin ella, la tabla. Los gráficos respetan todo lo anterior y agregan sus
      propias claves (dim, met y zona). vivo, el Dashboard en vivo
-     (components/panel/en-vivo): hoy, la semana o el mes (?lapso=hoy|semana;
-     sin ella, el mes) del equipo comercial, que se actualiza solo.
+     (components/panel/en-vivo): el equipo comercial en las fechas
+     y el embudo de arriba (los mismos periodo/desde/hasta y embudo/webinar),
+     que se actualiza solo.
    Qué métricas se ven y en qué orden NO va: es de cada uno (useFilasKpi).
 
    ?ver=graficos también se entiende y pasa solo a ?modo=graficos. «ver» no
@@ -68,7 +68,7 @@ const COLUMNAS: { valor: Columnas; texto: string; ayuda: string }[] = [
    escribe ?vista (ventas o servicio): abrir una desde el Desglose pasaba la
    tabla a "Por día", y al cerrarla se perdía "Por mes". Un link viejo con
    ?vista=meses se sigue entendiendo. */
-const VISTA_PANEL = { area: "todo", columnas: "dia", comparar: "", embudo: "", webinar: "", modo: "tabla", lapso: "mes" };
+const VISTA_PANEL = { area: "todo", columnas: "dia", comparar: "", embudo: "", webinar: "", modo: "tabla" };
 
 export default function DashboardKpis() {
   const e = useEstado();
@@ -102,7 +102,6 @@ export default function DashboardKpis() {
   const puedeGraficos = veSeccion(acceso, "ventas") || veSeccion(acceso, "cobranza");
   const ver: "tabla" | "graficos" | "vivo" = !puedeGraficos ? "tabla"
     : vista.modo === "vivo" ? "vivo" : vista.modo === "graficos" || params.get("ver") === "graficos" ? "graficos" : "tabla";
-  const lapso: PeriodoVivo = PERIODOS_VIVO.some((p) => p.id === vista.lapso) ? (vista.lapso as PeriodoVivo) : "mes";
   /* El link con ?ver=graficos pasa a ?modo=graficos (ver el comentario de arriba). */
   const enAlias = params.get("ver") === "graficos";
   useEffect(() => {
@@ -242,7 +241,7 @@ export default function DashboardKpis() {
               opciones={[
                 { id: "tabla", titulo: "Tabla", icono: <Table2 size={14} aria-hidden />, ayuda: "Todas las métricas en una tabla" },
                 { id: "graficos", titulo: "Gráficos", icono: <ChartColumn size={14} aria-hidden />, ayuda: "Lo mismo, dibujado: Revenue y cobro en el tiempo, mora, ticket, desgloses y mapa" },
-                { id: "vivo", titulo: "En vivo", icono: <Radio size={14} aria-hidden />, ayuda: "Hoy, la semana o el mes del equipo comercial, cada closer a lo ancho; se actualiza solo" },
+                { id: "vivo", titulo: "En vivo", icono: <Radio size={14} aria-hidden />, ayuda: "El equipo comercial en las fechas y el embudo que elijas, cada closer a lo ancho; se actualiza solo" },
               ]}
             />
           )}
@@ -269,25 +268,25 @@ export default function DashboardKpis() {
           )}
         </div>
 
-        {ver !== "vivo" && <div className="kpis-barra">
-          <button
+        <div className="kpis-barra">
+          {ver !== "vivo" && <button
             type="button" className={`dp-pill kpis-comparar${comparar ? " kpis-comparar--on" : ""}`}
             aria-pressed={comparar} onClick={() => setVista({ comparar: comparar ? null : "1" })}
             title="Debajo de cada número, cuánto cambió contra el paso anterior: el período anterior, el mes anterior o el webinar anterior"
           >
             <ArrowLeftRight size={14} />
             Comparar períodos
-          </button>
-          <FiltroVista
+          </button>}
+          {ver !== "vivo" && <FiltroVista
             valor={columnas} opciones={COLUMNAS}
             onCambiar={(v) => setVista({ columnas: v }, columnasViejas ? { vista: null } : undefined)}
-          />
+          />}
           <FiltroSegmento
             filtro={filtro} embudos={embudosFiltro} webinars={webinarsFiltro}
             onCambiar={(f) => setVista({ embudo: f.embudoId ?? null, webinar: f.webinarId ?? null })}
           />
           <DateRangePicker value={rango} minDate={minimo} onApply={setRango} footerNota="Días calendario · zona horaria de Argentina" />
-        </div>}
+        </div>
       </div>
 
       {/* Lo que se hace con la tabla entera va arriba, junto a Buscar. */}
@@ -310,7 +309,7 @@ export default function DashboardKpis() {
       {/* En vivo, al traer todo de nuevo (cada minuto) se sigue viendo lo de antes, con «Actualizando…». */}
       {ver === "vivo" && (!cargando || ultimaCargaDeLaNube() > 0) ? (
         <EnVivo
-          moneda={mon} periodo={lapso} onPeriodo={(p) => setVista({ lapso: p })}
+          moneda={mon} rango={rango} onRango={setRango} filtro={filtro} segmento={segmentoTexto}
           verCobranza={veSeccion(acceso, "cobranza")} verVentas={veSeccion(acceso, "ventas")} puedeVerPanel={esDueno} actualizando={cargando}
         />
       ) : cargando ? (

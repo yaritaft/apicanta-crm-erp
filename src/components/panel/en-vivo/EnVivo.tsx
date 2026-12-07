@@ -10,10 +10,12 @@ import { useEstado, ultimaCargaDeLaNube } from "@/lib/store";
 import { iniciales, money, num, pct } from "@/lib/format";
 import type { Moneda } from "@/lib/types";
 import {
-  acumuladoDelMes, DIAS_DEL_MAPA, DIAS_MAPA, DIAS_MAPA_LARGO, embudoVivo, equipoEn, HORAS_MAPA, hoyVivo, mapaDeHoras, mapaDeOrigen,
-  numerosVivo, PERIODOS_VIVO, rangoVivo, resellsVivo, SIN_FUENTE, ticketVivo, ventasPorEmbudo,
+  acumuladoDelMes, alcanceDe, DIAS_DEL_MAPA, DIAS_MAPA, DIAS_MAPA_LARGO, embudoVivo, equipoEn, HORAS_MAPA, hoyVivo, llamadasAtribuibles,
+  mapaDeHoras, mapaDeOrigen, numerosVivo, PERIODOS_VIVO, rangoElegido, resellsVivo, SIN_FUENTE, ticketVivo, ventasPorEmbudo,
   type Acumulado, type FilaCloser, type IdNumero, type NumeroVivo, type PeriodoVivo, type RangoVivo, type ResultadoMentoria,
 } from "@/lib/en-vivo";
+import { rangoDePreset, type RangoFechas } from "@/components/ui/DateRangePicker";
+import type { FiltroKpi } from "@/lib/kpis";
 import { plataCorta } from "@/components/panel/graficos/comun";
 import { useEnVivo } from "./useEnVivo";
 import "./en-vivo.css";
@@ -24,10 +26,14 @@ import "./en-vivo.css";
 
 const ICONO = { size: 15, strokeWidth: 1.5, "aria-hidden": true } as const;
 
-export function EnVivo({ moneda, periodo, onPeriodo, verCobranza, verVentas, puedeVerPanel, actualizando }: {
+export function EnVivo({ moneda, rango, onRango, filtro, segmento, verCobranza, verVentas, puedeVerPanel, actualizando }: {
   moneda: Moneda;
-  periodo: PeriodoVivo;
-  onPeriodo: (p: PeriodoVivo) => void;
+  /* Las fechas del selector de arriba (el de todo el Dashboard) y sus atajos Hoy, Semana y Mes. */
+  rango: RangoFechas;
+  onRango: (r: RangoFechas) => void;
+  /* El embudo o webinar de arriba, y su nombre. */
+  filtro: FiltroKpi;
+  segmento: string;
   /* Sin cobranza no se ve la plata cobrada; sin ventas, lo facturado. */
   verCobranza: boolean;
   verVentas: boolean;
@@ -42,22 +48,26 @@ export function EnVivo({ moneda, periodo, onPeriodo, verCobranza, verVentas, pue
   useEffect(() => { const t = window.setInterval(() => setAhora(Date.now()), 60_000); return () => window.clearInterval(t); }, []);
 
   const hoy = hoyVivo(ahora);
-  const rv = useMemo(() => rangoVivo(periodo, hoy), [periodo, hoy]);
+  const rv = useMemo(() => rangoElegido(rango.desde, rango.hasta, hoy), [rango.desde, rango.hasta, hoy]);
+  const periodo = rv.periodo;
+  const general = !filtro.embudoId && !filtro.webinarId;
   const d = useMemo(() => {
-    const equipo = equipoEn(e, rv, ahora);
+    const equipo = equipoEn(e, rv, ahora, filtro);
     const miembros = equipo.closers.map((c) => c.miembro);
     return {
-      nums: numerosVivo(e, rv, ahora),
-      embudo: embudoVivo(e, rv, ahora),
-      ticket: ticketVivo(e, rv, ahora),
+      atribuibles: llamadasAtribuibles(alcanceDe(e, filtro)),
+      nums: numerosVivo(e, rv, ahora, filtro),
+      embudo: embudoVivo(e, rv, ahora, filtro),
+      ticket: ticketVivo(e, rv, ahora, filtro),
       equipo,
-      acum: acumuladoDelMes(e, hoy, ahora),
-      horas: mapaDeHoras(e, hoy, ahora),
-      origen: mapaDeOrigen(e, rv, miembros, ahora),
-      embudos: ventasPorEmbudo(e, rv, ahora),
-      deResell: resellsVivo(e, rv, miembros, ahora),
+      acum: acumuladoDelMes(e, hoy, ahora, filtro),
+      horas: mapaDeHoras(e, hoy, ahora, filtro),
+      origen: mapaDeOrigen(e, rv, miembros, ahora, filtro),
+      /* De qué embudo vienen las ventas y los resells (que no tienen embudo) sólo se miran con todo el negocio. */
+      embudos: general ? ventasPorEmbudo(e, rv, ahora) : [],
+      deResell: general ? resellsVivo(e, rv, miembros, ahora) : null,
     };
-  }, [e, rv, hoy, ahora]);
+  }, [e, rv, hoy, ahora, filtro, general]);
 
   const M = (n: number) => money(n, moneda, 0);
   const caja = useRef<HTMLDivElement>(null);
@@ -72,21 +82,24 @@ export function EnVivo({ moneda, periodo, onPeriodo, verCobranza, verVentas, pue
     else void caja.current?.requestFullscreen?.();
   };
 
-  const subtitulo = periodo === "hoy" ? `Hoy, ${fechaLarga(hoy)}` : periodo === "semana" ? `Del lunes ${diaMes(rv.desde)} a hoy` : `${rv.titulo}, del 1 al ${Number(hoy.slice(8))}`;
+  const fechas = periodo === "hoy" ? `Hoy, ${fechaLarga(hoy)}` : periodo === "semana" ? `Del lunes ${diaMes(rv.desde)} a hoy` : periodo === "mes" ? `${rv.titulo}, del 1 al ${Number(hoy.slice(8))}` : rv.titulo;
+  const subtitulo = `${fechas}${general ? "" : ` · ${segmento}`}${rv.hasta === hoy ? " · se actualiza solo" : ""}`;
+  const atajo = (p: PeriodoVivo) => { const r = rangoDePreset(p, null); if (r) onRango(r); };
 
   return (
     <div className="ev" ref={caja}>
       <div className="ev-barra">
         <div className="ev-barra__izq">
           <Actualizado conectado={conectado} actualizando={actualizando} />
-          <span className="ev-sub">{subtitulo} · se actualiza solo</span>
+          <span className="ev-sub">{subtitulo}</span>
         </div>
         <div className="ev-barra__der">
-          <div className="gr-selector" role="radiogroup" aria-label="Período">
-            {PERIODOS_VIVO.map((p) => (
+          {/* Atajos al selector de fechas de arriba; con otras fechas no queda ninguno marcado. */}
+          <div className="gr-selector" role="radiogroup" aria-label="Atajos de fechas">
+            {PERIODOS_VIVO.map((p, i) => (
               <button
                 key={p.id} type="button" className="gr-selector__op" role="radio" aria-checked={p.id === periodo}
-                tabIndex={p.id === periodo ? 0 : -1} onClick={() => onPeriodo(p.id)}
+                tabIndex={p.id === periodo || (periodo === "rango" && i === 0) ? 0 : -1} onClick={() => atajo(p.id)}
               >
                 {p.titulo}
               </button>
@@ -99,24 +112,32 @@ export function EnVivo({ moneda, periodo, onPeriodo, verCobranza, verVentas, pue
         </div>
       </div>
 
-      <Numeros nums={d.nums} rv={rv} M={M} verCobranza={verCobranza} verVentas={verVentas} ticket={d.ticket} embudo={d.embudo} acum={periodo === "mes" ? d.acum : null} />
+      {!d.atribuibles && (
+        <div className="ev-aviso" role="note">
+          Con «{segmento}» se ven las ventas y el cash de ese embudo, pero las llamadas no se pueden atribuir: show-up, cierre, el embudo de llamadas y los mapas quedan en «—». Con un webinar sí se atribuyen.
+        </div>
+      )}
+
+      <Numeros nums={d.nums} rv={rv} hoy={hoy} M={M} verCobranza={verCobranza} verVentas={verVentas} ticket={d.ticket} embudo={d.embudo} acum={periodo === "mes" ? d.acum : null} />
 
       <div className={verCobranza ? "ev-fila" : ""}>
         {verCobranza && <CashDelMes acum={d.acum} hoy={hoy} moneda={moneda} />}
         <Embudo d={d.embudo} cobrado={d.equipo.total.r.cobrado} verCobranza={verCobranza} titulo={rv.titulo} M={M} />
       </div>
 
-      <Closers filas={d.equipo.closers} total={d.equipo.total} titulo={rv.titulo} M={M} verCobranza={verCobranza} verVentas={verVentas} puedeVerPanel={puedeVerPanel} />
+      <Closers filas={d.equipo.closers} total={d.equipo.total} conResells={general} titulo={rv.titulo} M={M} verCobranza={verCobranza} verVentas={verVentas} puedeVerPanel={puedeVerPanel} />
 
       <div className="ev-fila ev-fila--mitad">
         <MapaHoras m={d.horas} />
         <MapaOrigen m={d.origen} />
       </div>
 
-      <div className="ev-fila ev-fila--par">
-        <DeDonde xs={d.embudos} M={M} verCobranza={verCobranza} />
-        <Resells r={d.deResell} M={M} verCobranza={verCobranza} titulo={rv.titulo} />
-      </div>
+      {d.deResell && (
+        <div className="ev-fila ev-fila--par">
+          <DeDonde xs={d.embudos} M={M} verCobranza={verCobranza} />
+          <Resells r={d.deResell} M={M} verCobranza={verCobranza} titulo={rv.titulo} />
+        </div>
+      )}
     </div>
   );
 }
@@ -172,9 +193,10 @@ function deltaDe(id: IdNumero, v: number | null, p: number | null): Delta | null
   return { texto: `${num(Math.abs(c))}%`, clase: c > 0 ? "sube" : c < 0 ? "baja" : "igual" };
 }
 
-function Numeros({ nums, rv, M, verCobranza, verVentas, ticket, embudo, acum }: {
+function Numeros({ nums, rv, hoy, M, verCobranza, verVentas, ticket, embudo, acum }: {
   nums: NumeroVivo[];
   rv: RangoVivo;
+  hoy: string;
   M: (n: number) => string;
   verCobranza: boolean;
   verVentas: boolean;
@@ -186,15 +208,16 @@ function Numeros({ nums, rv, M, verCobranza, verVentas, ticket, embudo, acum }: 
   const fmt = (id: IdNumero, v: number | null) => (v === null ? "—" : id === "cash" || id === "facturado" ? M(v) : id === "ventas" ? num(v) : pct(v, 1));
   const r = embudo.r;
   const detalle: Record<IdNumero, string> = {
-    cash: `Cobrado ${rv.periodo === "hoy" ? "hoy" : rv.periodo === "semana" ? "esta semana" : `en ${rv.titulo.toLowerCase()}`}`,
+    cash: `Cobrado ${rv.periodo === "hoy" ? "hoy" : rv.periodo === "semana" ? "esta semana" : rv.periodo === "mes" ? `en ${rv.titulo.toLowerCase()}` : rv.titulo[0].toLowerCase() + rv.titulo.slice(1)}`,
     facturado: ticket !== null ? `Ticket promedio ${M(ticket)}` : "Sin ventas todavía",
     ventas: r.showUps > 0 ? `De ${num(r.showUps)} llamadas que se hicieron` : "Ninguna llamada hecha todavía",
     cierre: r.showUps > 0 ? `${num(r.ventas)} ventas de ${num(r.showUps)} que vinieron` : "Ninguna llamada hecha todavía",
     show: r.pasaron > 0 ? `${num(r.showUps)} de ${num(r.pasaron)} vinieron a la llamada` : "Ninguna llamada pasó todavía",
   };
+  const terminaHoy = rv.periodo !== "rango" || rv.hasta === hoy;
   const etiquetaDia = (dia: string, i: number, n: number) => {
-    if (i === n - 1) return "Hoy";
-    if (rv.periodo === "mes") { const x = Number(dia.slice(8)); return x === 1 || x % 5 === 0 ? String(x) : ""; }
+    if (i === n - 1 && terminaHoy) return "Hoy";
+    if (n > 14) { const x = Number(dia.slice(8)); return x === 1 || (x % 5 === 0 && x < 30) ? String(x) : ""; }
     return DIAS_MAPA[(new Date(`${dia}T12:00:00Z`).getUTCDay() + 6) % 7];
   };
   return (
@@ -226,21 +249,21 @@ function Numeros({ nums, rv, M, verCobranza, verVentas, ticket, embudo, acum }: 
               ) : null}
               <span>{rv.periodo === "hoy" ? `${rv.previo.titulo[0].toUpperCase()}${rv.previo.titulo.slice(1)}, el día entero` : `vs. ${rv.previo.titulo}`}{n.previo !== null ? `: ${fmt(n.id, n.previo)}` : ""}</span>
             </div>
-            <div className="ev-dias">
-              <div className="ev-dias__t"><span>Día por día</span><b>Hoy: {fmt(n.id, hoyV ?? null)}</b></div>
+            {rv.dias.length > 0 && <div className="ev-dias">
+              <div className="ev-dias__t"><span>Día por día</span><b>{terminaHoy ? "Hoy" : `El ${diaMes(rv.dias[rv.dias.length - 1])}`}: {fmt(n.id, hoyV ?? null)}</b></div>
               <div className="ev-bars" style={cols}>
                 {n.porDia.map((x, i) => (
                   <i
-                    key={rv.dias[i]} className={i === n.porDia.length - 1 ? "ev-hoy" : x === null ? "ev-nada" : undefined}
+                    key={rv.dias[i]} className={i === n.porDia.length - 1 && terminaHoy ? "ev-hoy" : x === null ? "ev-nada" : undefined}
                     style={{ height: x === null || tope === 0 ? "2px" : `${Math.max(6, (x / tope) * 100)}%` }}
                     title={`${diaMes(rv.dias[i])}: ${fmt(n.id, x)}`}
                   />
                 ))}
               </div>
               <div className="ev-ejes" style={cols} aria-hidden>
-                {rv.dias.map((dia, i) => <span key={dia} className={i === rv.dias.length - 1 ? "ev-hoy" : undefined}>{etiquetaDia(dia, i, rv.dias.length)}</span>)}
+                {rv.dias.map((dia, i) => <span key={dia} className={i === rv.dias.length - 1 && terminaHoy ? "ev-hoy" : undefined}>{etiquetaDia(dia, i, rv.dias.length)}</span>)}
               </div>
-            </div>
+            </div>}
           </div>
         );
       })}
@@ -422,8 +445,8 @@ type Col = {
   plata?: "cobranza" | "ventas";
 };
 
-function Closers({ filas, total, titulo, M, verCobranza, verVentas, puedeVerPanel }: {
-  filas: FilaCloser[]; total: FilaCloser; titulo: string; M: (n: number) => string; verCobranza: boolean; verVentas: boolean; puedeVerPanel: boolean;
+function Closers({ filas, total, conResells, titulo, M, verCobranza, verVentas, puedeVerPanel }: {
+  filas: FilaCloser[]; total: FilaCloser; conResells: boolean; titulo: string; M: (n: number) => string; verCobranza: boolean; verVentas: boolean; puedeVerPanel: boolean;
 }) {
   const P = (v: number | null) => (v === null ? "—" : pct(v, 1));
   const columnas: Col[] = useMemo(() => ([
@@ -439,7 +462,7 @@ function Closers({ filas, total, titulo, M, verCobranza, verVentas, puedeVerPane
     { id: "ticket", titulo: "Ticket", valor: (c) => c.r.ticket, texto: (c) => (c.r.ticket === null ? "—" : M(c.r.ticket)), plata: "ventas" },
     { id: "cashAgenda", titulo: "Cash / agenda", valor: (c) => c.cashPorAgenda, texto: (c) => (c.cashPorAgenda === null ? "—" : M(c.cashPorAgenda)), marcar: true, plata: "cobranza" },
     { id: "resells", grupo: "Resell", sep: true, titulo: "Cerrados", valor: (c) => c.resells, texto: (c) => <>{num(c.resells)}{c.llamadasResell > 0 && <span className="ev-de">de {num(c.llamadasResell)}</span>}</> },
-  ] as Col[]).filter((c) => (c.plata === "cobranza" ? verCobranza : c.plata === "ventas" ? verVentas : true)), [M, verCobranza, verVentas]);
+  ] as Col[]).filter((c) => (c.id === "resells" ? conResells : c.plata === "cobranza" ? verCobranza : c.plata === "ventas" ? verVentas : true)), [M, verCobranza, verVentas, conResells]);
 
   const porDefecto = verCobranza ? "cobrado" : "ventas";
   const [orden, setOrden] = useState<{ id: string; asc: boolean }>({ id: porDefecto, asc: false });
