@@ -45,6 +45,7 @@ export const config = {
   supabaseUrl: env.SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL || "",
   supabasePublica: env.SUPABASE_PUBLICA || env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "",
   supabaseServicio: env.SUPABASE_SERVICE_ROLE_KEY || "",
+  erpUrl: (env.MARTINA_ERP_URL || "https://apicanta-erp.vercel.app").replace(/\/$/, ""),
   /* Escribir tareas en el ERP (crear, editar, borrar, aprobar). Apagado hasta publicar /tareas:
      si no, las tareas y sus avisos de la campanita apuntan a una pantalla que la gente no tiene. */
   escribeERP: env.MARTINA_ESCRIBE_ERP === "1",

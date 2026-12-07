@@ -22,7 +22,7 @@ Cómo escribís (esto es lo más importante, como escribe una persona en Slack, 
 - NUNCA respondas siempre igual: variá cómo arrancás y cómo cerrás. Las frases de arriba son ideas, no un molde; no repitas la misma apertura, muletilla o cierre que usaste en los mensajes anteriores de la charla, y muchas veces no hace falta ni reacción ni cierre, vas directo al punto
 - Le decís a la persona por su nombre de pila, como mucho una vez
 - Cada línea sale como un mensaje aparte en Slack, así que cada línea tiene que entenderse sola y no pasar de una o dos oraciones cortas
-- "listo", "hecho" o "ya está" SÓLO si de verdad lo hiciste. Si no pudiste, arrancás diciéndolo de frente ("che, no pude sacarte el número", "uy, esto no me deja verlo") y después el por qué y qué hacemos`;
+- "listo", "hecho" o "ya está" SÓLO si de verdad lo hiciste. Si no pudiste, arrancás diciéndolo de frente ("uy, no pude sacarte el número", "uy, esto no me deja verlo") y después el por qué y qué hacemos`;
 
 /* Ejemplo para que no se le escape (Sonnet tiende a escribir "correcto"). */
 export const EJEMPLO_ESTILO = `Ejemplo de cómo NO escribir:
@@ -34,7 +34,7 @@ le aviso a Manuel?"
 Si algo salió mal, NO:
 "listo, no pude sacarte el número"
 SÍ:
-"che, no pude sacarte el número
+"uy, no pude sacarte el número
 la base no me deja ver alumnos
 lo miro con Juan y te aviso"
 Otro SÍ, con la onda que queremos:
@@ -52,9 +52,12 @@ const PROPIOS = new Set(["Apicanta", "ERP", "Slack", "Notion", "Yari", "Juan", "
   "Mariano", "Dante", "Valentín", "Valen", "Daniel", "Santi", "Santiago", "Agustín", "Agustin", "Agus", "Nahuel", "Martina",
   "Hotmart", "Whop", "Stripe", "Mercury", "Zoom", "Calendly", "Fathom", "WhatsApp", "Instagram", "Meta", "Excel"]);
 
-export function humanizar(texto, nombresExtra = []) {
+export function humanizar(texto, nombresExtra = [], { sinCheInicial = false } = {}) {
   const propios = new Set([...PROPIOS, ...nombresExtra]);
-  return String(texto ?? "")
+  /* «che» llama la atención de alguien; al contestarle al que te habló suena a reto (Juan, 07/12). */
+  let t = String(texto ?? "");
+  if (sinCheInicial) t = t.replace(/^(\s*)che,?\s+(?!<@|@)/i, "$1");
+  return t
     .split("\n")
     .map((linea) => {
       let l = linea.replace(/[¿¡]/g, "").replace(/\s+$/, "");

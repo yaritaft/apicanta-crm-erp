@@ -59,7 +59,10 @@ export function crearReuniones({ api, elEquipo, log }) {
     for (let i = 0; i < 5; i++) {
       const q = new URLSearchParams({ created_after: desde, include_transcript: "true", calendar_invitees_domains_type: "only_internal" });
       if (cursor) q.set("cursor", cursor);
-      const r = await fetch(`https://api.fathom.ai/external/v1/meetings?${q}`, { headers: { "X-Api-Key": config.fathomKey } });
+      /* Con clave propia, directo a Fathom; si no, por el ERP, que la tiene secreta en Vercel. */
+      const r = config.fathomKey
+        ? await fetch(`https://api.fathom.ai/external/v1/meetings?${q}`, { headers: { "X-Api-Key": config.fathomKey } })
+        : await fetch(`${config.erpUrl}/api/martina/fathom?${q}`, { headers: { Authorization: `Bearer ${config.supabaseServicio}` } });
       if (r.status === 429) break;
       if (!r.ok) throw new Error(`Fathom ${r.status}`);
       const j = await r.json();
@@ -72,7 +75,7 @@ export function crearReuniones({ api, elEquipo, log }) {
 
   async function correr() {
     if (corriendo) return "ya estoy mirando las reuniones";
-    if (!config.fathomKey) return "falta la clave de Fathom (FATHOM_API_KEY) en el servidor";
+    if (!config.fathomKey && !(config.erpUrl && config.supabaseServicio)) return "no tengo cómo llegar a Fathom (ni clave ni ERP)";
     if (!hayBase()) return "sin base";
     corriendo = true;
     try {
@@ -150,7 +153,8 @@ ${charla}` }],
   return {
     correr,
     arrancar() {
-      if (!config.fathomKey) { log("Reuniones: sin clave de Fathom, no leo reuniones."); return; }
+      if (!config.fathomKey && !(config.erpUrl && config.supabaseServicio)) { log("Reuniones: no tengo cómo llegar a Fathom, no leo reuniones."); return; }
+      log(`Reuniones: leo Fathom ${config.fathomKey ? "con clave propia" : "por el ERP"}.`);
       setTimeout(() => correr().catch(() => {}), 2 * 60_000);
       setInterval(() => correr().catch(() => {}), 20 * 60_000);
     },

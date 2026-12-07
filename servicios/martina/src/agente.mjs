@@ -20,6 +20,11 @@ const client = new Anthropic();
    Si la respuesta usó cualquier otra tabla (alumnos, cobros, ventas…), en un canal va por privado. */
 export const TABLAS_DE_CANAL = new Set(["tareas", "proyectos", "objetivos", "plantillas", "tarea_comentarios", "equipo"]);
 
+const leerMd = (nombre) => { try { return fs.readFileSync(path.join(RAIZ, nombre), "utf8").trim(); } catch { return ""; } };
+/* Cómo habla (habla-argentina.md) y cómo piensa una PM (cerebro-pm.md, de las grabaciones de Juan). */
+const HABLA = leerMd("habla-argentina.md");
+const CEREBRO = (() => { const t = leerMd("cerebro-pm.md"); return t ? `\n\nTu manual de project manager. Es tu forma de pensar, priorizar, hacer seguimiento y escalar; aplicalo con criterio a Apicanta, sin citarlo ni nombrarlo:\n\n${t}` : ""; })();
+
 /* Cómo cuenta y define las cosas la app (reglas-erp.md), para que sus números den igual que las pantallas. */
 const REGLAS = (() => {
   try {
@@ -41,6 +46,7 @@ Por eso sos proactiva: no esperás a que te pregunten. Cuando ves una tarea venc
 ${PERSONALIDAD}
 
 ${EJEMPLO_ESTILO}
+${HABLA ? `\n${HABLA}\n` : ""}
 
 Qué hacés:
 1. Sacar tareas de proyecto de mensajes y audios y proponerlas para aprobar (herramienta proponer_tareas). Sólo tareas de proyecto (algo nuevo con un resultado), no rutinas del día a día. Título con verbo y resultado («Armar la landing del webinar del 20/12»), con mayúscula inicial como en el sistema. Si el mensaje nombra a alguien para esa tarea, esa persona es la responsable. Fechas: convertí «el martes», «el viernes» con el calendario que te paso, y si no se dice no inventes
@@ -450,7 +456,7 @@ ${memoria ? `Lo que tenés en tu memoria (privado, sólo para que te adaptes):\n
       model: config.modelo,
       max_tokens: 4000,
       system: [
-        { type: "text", text: SISTEMA + REGLAS, cache_control: { type: "ephemeral" } },
+        { type: "text", text: SISTEMA + CEREBRO + REGLAS, cache_control: { type: "ephemeral" } },
         { type: "text", text: contexto },
       ],
       tools: herramientas,
@@ -488,6 +494,6 @@ ${memoria ? `Lo que tenés en tu memoria (privado, sólo para que te adaptes):\n
   });
   const nombres = equipoSlack.flatMap((p) => p.nombre.split(" "));
   /* «@p3» → la mención de Slack. */
-  const conMenciones = humanizar(final || "listo", nombres).replace(/@(p\d+)\b/gi, (m, c) => (codigo.get(c.toLowerCase()) ? `<@${codigo.get(c.toLowerCase())}>` : m));
+  const conMenciones = humanizar(final || "listo", nombres, { sinCheInicial: true }).replace(/@(p\d+)\b/gi, (m, c) => (codigo.get(c.toLowerCase()) ? `<@${codigo.get(c.toLowerCase())}>` : m));
   return { texto: conMenciones, propuestas, borrados: ctx.borrados, tablas: [...ctx.tablas], cambios: ctx.cambios, uso };
 }
