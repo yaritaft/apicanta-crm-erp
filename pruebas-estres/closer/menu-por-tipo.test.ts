@@ -43,19 +43,20 @@ function tipoAlAzar(r: Azar, i: number): TipoCuenta {
 
 /* «Clientes del programa» (antes «Seguimiento») es /alumnos?seccion=clientes; la pantalla de Alumnos todavía entiende ?seccion=seguimiento
    como alias (alumnos/page.tsx), pero el menú ya no lo usa. */
-/* Todos menos el closer (menú mínimo) terminan en Proyectos y tareas: es de todo el equipo. */
+/* Todos menos el closer (menú mínimo) terminan en Proyectos y tareas: es de todo el equipo. «QC de llamadas» (07/12) lo tiene
+   quien ve Ventas y el CRM: dueños, equipo y director. */
 const MENU_ESPERADO: Record<string, { menu: string[]; inicio: string }> = {
   dueno: {
-    menu: ["/panel", "/mi-panel", "/leads", "/crm", "/agenda", "/ventas", "/clientes", "/webinars", "/formularios", "/grupos-whatsapp", "/marketing", "/marketing?nivel=conciliacion", "/alumnos", "/alumnos?seccion=pipeline", "/reportes",
+    menu: ["/panel", "/mi-panel", "/leads", "/crm", "/qc-llamadas", "/agenda", "/ventas", "/clientes", "/webinars", "/formularios", "/grupos-whatsapp", "/marketing", "/marketing?nivel=conciliacion", "/alumnos", "/alumnos?seccion=pipeline", "/reportes",
       "/simulacros", "/consultas", "/mensajes-automaticos", "/alumnos?seccion=hoy", "/alumnos?seccion=clientes", "/finanzas", "/finanzas/saldos", "/finanzas/flujo", "/finanzas/end-of-day", "/finanzas/resultados", "/finanzas/transacciones", "/finanzas/ventas-y-cash", "/equipo", "/ajustes", "/tareas"],
     inicio: "/panel",
   },
   equipo: {
-    menu: ["/panel", "/mi-panel", "/leads", "/crm", "/agenda", "/ventas", "/clientes", "/webinars", "/formularios", "/grupos-whatsapp", "/marketing", "/marketing?nivel=conciliacion", "/alumnos", "/alumnos?seccion=pipeline", "/reportes",
+    menu: ["/panel", "/mi-panel", "/leads", "/crm", "/qc-llamadas", "/agenda", "/ventas", "/clientes", "/webinars", "/formularios", "/grupos-whatsapp", "/marketing", "/marketing?nivel=conciliacion", "/alumnos", "/alumnos?seccion=pipeline", "/reportes",
       "/simulacros", "/consultas", "/mensajes-automaticos", "/alumnos?seccion=hoy", "/alumnos?seccion=clientes", "/finanzas", "/finanzas/saldos", "/finanzas/flujo", "/finanzas/end-of-day", "/finanzas/resultados", "/finanzas/transacciones", "/finanzas/ventas-y-cash", "/ajustes", "/tareas"],
     inicio: "/panel",
   },
-  director: { menu: ["/panel", "/mi-panel", "/leads", "/crm", "/agenda", "/ventas", "/clientes", "/webinars", "/formularios", "/grupos-whatsapp", "/tareas"], inicio: "/panel" },
+  director: { menu: ["/panel", "/mi-panel", "/leads", "/crm", "/qc-llamadas", "/agenda", "/ventas", "/clientes", "/webinars", "/formularios", "/grupos-whatsapp", "/tareas"], inicio: "/panel" },
   closer: { menu: ["/mis-llamadas", "/mi-panel", "/crm", "/agenda", "/ventas", "/cerrar-el-dia", "/cargar-venta"], inicio: "/mis-llamadas" },
   setter: { menu: ["/mi-panel", "/leads", "/crm", "/agenda", "/tareas"], inicio: "/mi-panel" },
   admin: { menu: ["/panel", "/ventas", "/clientes", "/finanzas", "/finanzas/saldos", "/finanzas/flujo", "/finanzas/end-of-day", "/finanzas/resultados", "/finanzas/transacciones", "/finanzas/ventas-y-cash", "/ajustes", "/tareas"], inicio: "/panel" },

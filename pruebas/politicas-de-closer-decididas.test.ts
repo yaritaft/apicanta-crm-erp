@@ -19,6 +19,10 @@ import { readdirSync, readFileSync } from "node:fs";
 /** Las tablas que un closer con «ve los leads de todos» ve enteras. */
 const ABIERTAS_CON_LA_LLAMADA = ["leads", "contactos", "sesiones", "comentarios", "chat_lecturas", "grabaciones", "precall_capturas"];
 
+/** Las que no tienen regla propia: su política usa la de otra tabla abierta, con solo_lo_suyo_en('esa'). El QC de una
+    llamada se ve exactamente cuando se ve su grabación (07/12). */
+const SIGUEN_A_OTRA: Record<string, string> = { qc_llamadas: "grabaciones" };
+
 /** Las que siguen «sólo lo suyo» (o sólo para quien no es closer) aunque el closer vea los leads de todos, y por qué. */
 const CERRADAS_A_PROPOSITO: Record<string, string> = {
   ventas: "plata: el closer ve sólo sus ventas",
@@ -98,6 +102,19 @@ test("toda tabla que cuelga de una llamada (\"sesionId\") está anotada como abi
     for (const m of a.sql.matchAll(/alter\s+table\s+(?:if exists\s+)?(?:public\.)?"?(\w+)"?\s+add\s+column\s+(?:if not exists\s+)?"sesionId"/gi)) cuelgan.add(m[1]);
   }
   assert.ok(cuelgan.has("grabaciones") && cuelgan.has("precall_capturas") && cuelgan.has("ventas"), `la búsqueda no encontró las conocidas: ${[...cuelgan].join(", ")}`);
-  const sinAnotar = [...cuelgan].filter((t) => !ABIERTAS_CON_LA_LLAMADA.includes(t) && !(t in CERRADAS_A_PROPOSITO)).sort();
+  const sinAnotar = [...cuelgan].filter((t) => !ABIERTAS_CON_LA_LLAMADA.includes(t) && !(t in CERRADAS_A_PROPOSITO) && !(t in SIGUEN_A_OTRA)).sort();
   assert.deepEqual(sinAnotar, [], "tabla que cuelga de una llamada sin decidir: ¿un closer con «ve los leads de todos» la ve con la llamada, o es plata/ajena?");
+});
+
+test("una tabla que sigue la regla de otra la usa de verdad: su política dice solo_lo_suyo_en('esa') y esa está abierta", () => {
+  for (const [tabla, otra] of Object.entries(SIGUEN_A_OTRA)) {
+    assert.ok(ABIERTAS_CON_LA_LLAMADA.includes(otra), `${tabla} sigue a ${otra}, que no es una tabla abierta`);
+    const politicas = archivos.flatMap((a) => [...a.sql.matchAll(/create\s+policy\s+(?:if not exists\s+)?"?\w+"?\s+on\s+(?:public\.)?"?(\w+)"?([\s\S]*?);/gi)])
+      .filter((m) => m[1] === tabla).map((m) => m[2]);
+    assert.ok(politicas.length > 0, `${tabla} no tiene política`);
+    for (const pol of politicas) {
+      assert.ok(!sueltas.test(pol), `${tabla}: una política usa solo_lo_suyo() a secas`);
+      assert.ok(/for\s+select/i.test(pol) ? pol.includes(`solo_lo_suyo_en('${otra}')`) : true, `${tabla}: la política de lectura no usa solo_lo_suyo_en('${otra}')`);
+    }
+  }
 });

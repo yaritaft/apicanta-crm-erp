@@ -4,7 +4,7 @@ import {
   ClipboardCheck, PhoneCall, ListChecks, FileInput, UserRound, CalendarCheck, TrendingUp, ArrowLeftRight, GitMerge, MessagesSquare, ChartLine,
   CircleDollarSign,
 } from "lucide-react";
-import { BookOpen, ListTodo, MessageCircleQuestion, Mic, Send, SquareKanban } from "lucide-react";
+import { BookOpen, ListTodo, MessageCircleQuestion, Mic, ScanSearch, Send, SquareKanban } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { areaDeRuta, esCuentaDeCloser, nivelDeRuta, nivelEn, type MiAcceso } from "@/lib/permisos";
 
@@ -41,6 +41,7 @@ export const NAV: GrupoNav[] = [
     items: [
       { href: "/leads", texto: "Leads", icono: Users, ayuda: "Toda la gente interesada" },
       { href: "/crm", texto: "CRM", icono: Sheet, ayuda: "Cada llamada con todo lo de la persona: se filtra y se corrige como un Excel" },
+      { href: "/qc-llamadas", texto: "QC de llamadas", icono: ScanSearch, ayuda: "Cada llamada de venta analizada contra el guion" },
       { href: "/agenda", texto: "Agenda", icono: CalendarDays, ayuda: "Las llamadas por día: entran solas desde Calendly" },
       { href: "/ventas", texto: "Ventas", icono: HandCoins, ayuda: "Cada venta con sus cuotas y cobros" },
       { href: "/clientes", texto: "Clientes", icono: UserCheck, ayuda: "La gente que compró: qué compró, cuánto pagó y si está al día" },

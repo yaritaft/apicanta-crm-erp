@@ -336,7 +336,8 @@ test("los tipos de fábrica siguen con su menú de siempre (más Proyectos y tar
   const menus: Record<string, string[]> = {
     closer: ["/mis-llamadas", "/mi-panel", "/crm", "/agenda", "/ventas", "/cerrar-el-dia", "/cargar-venta"],
     setter: ["/mi-panel", "/leads", "/crm", "/agenda", "/tareas"],
-    director: ["/panel", "/mi-panel", "/leads", "/crm", "/agenda", "/ventas", "/clientes", "/webinars", "/formularios", "/grupos-whatsapp", "/tareas"],
+    /* «QC de llamadas» (07/12): el tablero del análisis de todos los closers, para quien dirige la venta. */
+    director: ["/panel", "/mi-panel", "/leads", "/crm", "/qc-llamadas", "/agenda", "/ventas", "/clientes", "/webinars", "/formularios", "/grupos-whatsapp", "/tareas"],
     /* Administración llega a Ajustes por Finanzas (20/11): ve sólo el Catálogo, para las cuentas recaudadoras. */
     admin: ["/panel", "/ventas", "/clientes", "/finanzas", "/finanzas/saldos", "/finanzas/flujo", "/finanzas/end-of-day", "/finanzas/resultados", "/finanzas/transacciones", "/finanzas/ventas-y-cash", "/ajustes", "/tareas"],
     /* El CRM y la Agenda para mirar (Agustín, 26/10); sin «Mi panel», que es de quien trabaja las llamadas. */

@@ -386,6 +386,12 @@ const RUTAS_TAMBIEN: Record<string, AreaId[]> = {
   "/documentacion": ["panel", "leads", "crm", "ventas", "clientes", "webinars", "marketing", "alumnos", "finanzas", "cash", "liquidacion"],
 };
 
+/* Pantallas que piden, además de su área, ver otra: el QC de llamadas es de quien dirige la venta, que ve Ventas Y el CRM
+   (Administración ve Ventas sin el CRM; Marketing, el CRM sin Ventas: ninguno de los dos lo necesita). Con el nivel más bajo de las dos. */
+const RUTAS_PIDEN_TAMBIEN: Record<string, AreaId[]> = {
+  "/qc-llamadas": ["crm"],
+};
+
 /* De qué área es cada pantalla, por el comienzo de la ruta. "equipo" es
    Equipo y honorarios: sólo los dueños, no se reparte. */
 const RUTAS: [string, AreaId | "equipo" | "comun"][] = [
@@ -394,6 +400,8 @@ const RUTAS: [string, AreaId | "equipo" | "comun"][] = [
   ["/crm", "crm"],
   /* La cuenta del closer: sus llamadas, el cierre del día y cargar una venta. */
   ["/mis-llamadas", "crm"],
+  /* QC de llamadas (07/12): de quien dirige la venta (y, por RUTAS_PIDEN_TAMBIEN, también ve el CRM). */
+  ["/qc-llamadas", "ventas"],
   /* Mi panel: lo de cada uno. Lo ve quien ve las llamadas (closer, setter, director y los dueños) y, por RUTAS_TAMBIEN,
      quien ve Alumnos (Customer Success: su panel es el del servicio). */
   ["/mi-panel", "crm"],
@@ -450,6 +458,7 @@ export function nivelDeRuta(a: MiAcceso | null | undefined, ruta: string): 0 | 1
     if (x === "crm" && esMiPanel(ruta) && !trabajaLlamadas(a)) continue;
     nivel = Math.max(nivel, nivelEn(a, x)) as 0 | 1 | 2;
   }
+  for (const x of RUTAS_PIDEN_TAMBIEN[ruta.split("?")[0]] ?? []) nivel = Math.min(nivel, nivelEn(a, x)) as 0 | 1 | 2;
   return nivel;
 }
 
