@@ -1,6 +1,9 @@
-/* Cómo se ve cada propuesta en Slack (Block Kit): la tarea, quién, para cuándo y los botones. */
+/* Cómo se ve cada propuesta en Slack (Block Kit): la tarea, quién, para cuándo y los controles
+   para corregirla ahí mismo (responsable, fecha, prioridad, o todo junto con «Editar»). */
 
 const PRIORIDAD = { urgent: "🔴 Urgente", high: "🟠 Alta", normal: "🔵 Normal", low: "⚪ Baja" };
+const opcion = (k) => ({ text: { type: "plain_text", text: PRIORIDAD[k] }, value: k });
+const OPCIONES_PRIORIDAD = Object.keys(PRIORIDAD).map(opcion);
 
 function fechaLinda(iso) {
   if (!iso) return "sin fecha";
@@ -24,21 +27,70 @@ export function bloquesDeTarea(t, nombreDe) {
     return bloques;
   }
 
+  if (t.alternativas?.length) {
+    bloques.push({ type: "context", elements: [{ type: "mrkdwn", text: `${nombreDe(t.responsable).split(" ")[0] || "quién"} o ${t.alternativas.map((a) => nombreDe(a).split(" ")[0]).join(" o ")}? ${t.porque ?? ""}` }] });
+  }
+
+  /* Fila 1: decidir. */
   const botones = [
     { type: "button", text: { type: "plain_text", text: "Aprobar" }, style: "primary", action_id: "aprobar", value: t.id },
+    { type: "button", text: { type: "plain_text", text: "✏️ Editar" }, action_id: "editar", value: t.id },
   ];
   for (const alt of t.alternativas ?? []) {
     botones.push({ type: "button", text: { type: "plain_text", text: `Mejor ${nombreDe(alt).split(" ")[0]}` }, action_id: "cambiar_responsable", value: `${t.id}|${alt}` });
   }
   botones.push({ type: "button", text: { type: "plain_text", text: "Descartar" }, action_id: "descartar", value: t.id,
-    confirm: { title: { type: "plain_text", text: "¿Descartar?" }, text: { type: "plain_text", text: t.titulo.slice(0, 280) },
+    confirm: { title: { type: "plain_text", text: "Descartar?" }, text: { type: "plain_text", text: t.titulo.slice(0, 280) },
       confirm: { type: "plain_text", text: "Descartar" }, deny: { type: "plain_text", text: "No" } } });
-  if (t.alternativas?.length) {
-    bloques.push({ type: "context", elements: [{ type: "mrkdwn", text: `¿${nombreDe(t.responsable).split(" ")[0] || "Quién"} o ${t.alternativas.map((a) => nombreDe(a).split(" ")[0]).join(" o ")}? ${t.porque ?? ""}` }] });
-  }
-  botones.push({ type: "users_select", action_id: "elegir_responsable", placeholder: { type: "plain_text", text: t.responsable ? "Otra persona" : "Elegir responsable" } });
   bloques.push({ type: "actions", block_id: `t:${t.id}`, elements: botones });
+
+  /* Fila 2: corregir rápido sin abrir nada. */
+  const fecha = { type: "datepicker", action_id: "elegir_fecha", placeholder: { type: "plain_text", text: "Fecha límite" } };
+  if (t.fecha) fecha.initial_date = t.fecha;
+  const prioridad = { type: "static_select", action_id: "elegir_prioridad", placeholder: { type: "plain_text", text: "Prioridad" }, options: OPCIONES_PRIORIDAD };
+  if (PRIORIDAD[t.prioridad]) prioridad.initial_option = opcion(t.prioridad);
+  const persona = { type: "users_select", action_id: "elegir_responsable", placeholder: { type: "plain_text", text: t.responsable ? "Otra persona" : "Elegir responsable" } };
+  if (t.responsable) persona.initial_user = t.responsable;
+  bloques.push({ type: "actions", block_id: `r:${t.id}`, elements: [persona, fecha, prioridad] });
   return bloques;
+}
+
+/** La ventana de «Editar»: todo lo de la tarea en un formulario. */
+export function vistaEditar(t) {
+  const persona = { type: "users_select", action_id: "v", placeholder: { type: "plain_text", text: "Elegir" } };
+  if (t.responsable) persona.initial_user = t.responsable;
+  const fecha = { type: "datepicker", action_id: "v", placeholder: { type: "plain_text", text: "Sin fecha" } };
+  if (t.fecha) fecha.initial_date = t.fecha;
+  const prioridad = { type: "static_select", action_id: "v", options: OPCIONES_PRIORIDAD, initial_option: opcion(PRIORIDAD[t.prioridad] ? t.prioridad : "normal") };
+  return {
+    type: "modal",
+    callback_id: "editar_tarea",
+    private_metadata: t.id,
+    title: { type: "plain_text", text: "Editar tarea" },
+    submit: { type: "plain_text", text: "Guardar" },
+    close: { type: "plain_text", text: "Cancelar" },
+    blocks: [
+      { type: "input", block_id: "titulo", label: { type: "plain_text", text: "Título" },
+        element: { type: "plain_text_input", action_id: "v", initial_value: t.titulo ?? "", max_length: 200 } },
+      { type: "input", block_id: "detalle", optional: true, label: { type: "plain_text", text: "Detalle" },
+        element: { type: "plain_text_input", action_id: "v", multiline: true, initial_value: t.detalle ?? "", max_length: 2000 } },
+      { type: "input", block_id: "responsable", optional: true, label: { type: "plain_text", text: "Responsable" }, element: persona },
+      { type: "input", block_id: "fecha", optional: true, label: { type: "plain_text", text: "Fecha límite" }, element: fecha },
+      { type: "input", block_id: "prioridad", label: { type: "plain_text", text: "Prioridad" }, element: prioridad },
+    ],
+  };
+}
+
+/** Lo que cargaron en la ventana, listo para guardar. */
+export function leerVistaEditar(view) {
+  const v = view.state?.values ?? {};
+  return {
+    titulo: (v.titulo?.v?.value ?? "").trim(),
+    detalle: (v.detalle?.v?.value ?? "").trim(),
+    responsable: v.responsable?.v?.selected_user ?? "",
+    fecha: v.fecha?.v?.selected_date ?? "",
+    prioridad: v.prioridad?.v?.selected_option?.value ?? "normal",
+  };
 }
 
 export function textoPlano(t) {

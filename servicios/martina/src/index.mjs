@@ -5,7 +5,7 @@ import { api, bajarArchivo, conectar, equipoDeSlack } from "./slack.mjs";
 import { esAudio, transcribir, prepararAudio } from "./audio.mjs";
 import { pensar } from "./cerebro.mjs";
 import * as P from "./propuestas.mjs";
-import { bloquesDeTarea, textoPlano } from "./mensajes.mjs";
+import { bloquesDeTarea, textoPlano, vistaEditar, leerVistaEditar } from "./mensajes.mjs";
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 
@@ -42,7 +42,7 @@ async function atenderMensaje(ev) {
   const autor = gente.find((p) => p.id === ev.user);
   if (config.soloPara.length && !config.soloPara.includes(autor?.mail ?? "")) {
     await api("chat.postMessage", { channel: ev.channel, thread_ts: ev.thread_ts ?? ev.ts,
-      text: "¡Hola! Todavía estoy en prueba con Juan Cruz. En unos días ya me vas a poder mandar audios y mensajes." });
+      text: `hola${autor?.nombre ? ` ${autor.nombre.split(" ")[0]}` : ""}!\ntodavía estoy en prueba con Juan Cruz\nen unos días ya me vas a poder mandar audios y mensajes 🫶` });
     return;
   }
 
@@ -59,7 +59,7 @@ async function atenderMensaje(ev) {
       transcripto += (transcripto ? "\n" : "") + t;
     } catch (e) {
       log(`No pude transcribir: ${e.message}`);
-      await api("chat.postMessage", { channel: ev.channel, thread_ts: hilo, text: "No pude escuchar el audio. ¿Me lo mandás de nuevo o me lo escribís?" });
+      await api("chat.postMessage", { channel: ev.channel, thread_ts: hilo, text: "uy, no pude escuchar el audio\nme lo mandás de nuevo o me lo escribís?" });
       return;
     }
   }
@@ -69,7 +69,7 @@ async function atenderMensaje(ev) {
   const r = await pensar({ texto, deQuien: autor?.nombre ?? "alguien del equipo", equipo: gente, hoy: hoyAR(), esAudio: Boolean(transcripto) });
   log(`Mensaje de ${autor?.nombre ?? ev.user}: ${r.tareas.length} tarea(s). Tokens: ${r.uso?.input_tokens ?? "?"} entrada (${r.uso?.cache_read_input_tokens ?? 0} de caché), ${r.uso?.output_tokens ?? "?"} salida.`);
 
-  let encabezado = r.pregunta || r.respuesta || "Listo.";
+  let encabezado = r.pregunta || r.respuesta || "listo";
   if (transcripto) encabezado = `> _${transcripto.length > 600 ? `${transcripto.slice(0, 600)}…` : transcripto}_\n\n${encabezado}`;
   await api("chat.postMessage", { channel: ev.channel, thread_ts: hilo, text: encabezado });
 
@@ -87,28 +87,53 @@ async function atenderMensaje(ev) {
   await api("reactions.add", { channel: ev.channel, timestamp: ev.ts, name: "white_check_mark" }).catch(() => {});
 }
 
+async function refrescar(t, motivo) {
+  if (!t?.slack) return;
+  await elEquipo();
+  await api("chat.update", { channel: t.slack.canal, ts: t.slack.ts, text: textoPlano(t), blocks: bloquesDeTarea(t, nombreDe) });
+  log(`${motivo} → ${t.titulo} (${t.estado})`);
+}
+
 async function atenderBoton(payload) {
   const accion = payload.actions?.[0];
   if (!accion) return;
   const quien = payload.user?.id;
+  const idDelBloque = (accion.block_id ?? "").replace(/^[tr]:/, "");
+  const antes = P.buscar(accion.value?.split("|")[0] || idDelBloque);
+  if (!antes || antes.estado !== "propuesta") return; // ya aprobada o descartada: no se toca desde la tarjeta
   let t;
-  if (accion.action_id === "aprobar") {
-    t = P.cambiar(accion.value, { estado: "aprobada", aprobadaPor: quien, aprobadaEn: new Date().toISOString() });
-  } else if (accion.action_id === "descartar") {
-    t = P.cambiar(accion.value, { estado: "descartada", descartadaPor: quien });
-  } else if (accion.action_id === "elegir_responsable") {
-    const id = (accion.block_id ?? "").replace(/^t:/, "");
-    const antes = P.buscar(id);
-    if (antes && accion.selected_user) t = P.cambiar(id, { responsable: accion.selected_user, alternativas: (antes.alternativas ?? []).filter((a) => a !== accion.selected_user) });
-  } else if (accion.action_id === "cambiar_responsable") {
-    const [id, nuevo] = accion.value.split("|");
-    const antes = P.buscar(id);
-    if (antes) t = P.cambiar(id, { responsable: nuevo, alternativas: [antes.responsable, ...(antes.alternativas ?? []).filter((a) => a !== nuevo)].filter(Boolean) });
+  switch (accion.action_id) {
+    case "aprobar":
+      t = P.cambiar(antes.id, { estado: "aprobada", aprobadaPor: quien, aprobadaEn: new Date().toISOString() }); break;
+    case "descartar":
+      t = P.cambiar(antes.id, { estado: "descartada", descartadaPor: quien }); break;
+    case "elegir_responsable":
+      if (accion.selected_user) t = P.cambiar(antes.id, { responsable: accion.selected_user, alternativas: (antes.alternativas ?? []).filter((a) => a !== accion.selected_user) });
+      break;
+    case "cambiar_responsable": {
+      const nuevo = accion.value.split("|")[1];
+      t = P.cambiar(antes.id, { responsable: nuevo, alternativas: [antes.responsable, ...(antes.alternativas ?? []).filter((a) => a !== nuevo)].filter(Boolean) });
+      break;
+    }
+    case "elegir_fecha":
+      t = P.cambiar(antes.id, { fecha: accion.selected_date ?? "" }); break;
+    case "elegir_prioridad":
+      if (accion.selected_option?.value) t = P.cambiar(antes.id, { prioridad: accion.selected_option.value });
+      break;
+    case "editar":
+      await api("views.open", { trigger_id: payload.trigger_id, view: vistaEditar(antes) });
+      return;
   }
-  if (!t?.slack) return;
-  await elEquipo();
-  await api("chat.update", { channel: t.slack.canal, ts: t.slack.ts, text: textoPlano(t), blocks: bloquesDeTarea(t, nombreDe) });
-  log(`${accion.action_id} → ${t.titulo} (${t.estado})`);
+  await refrescar(t, accion.action_id);
+}
+
+async function guardarEdicion(payload) {
+  const antes = P.buscar(payload.view?.private_metadata);
+  if (!antes || antes.estado !== "propuesta") return;
+  const nuevo = leerVistaEditar(payload.view);
+  if (!nuevo.titulo) return;
+  const t = P.cambiar(antes.id, { ...nuevo, alternativas: (antes.alternativas ?? []).filter((a) => a !== nuevo.responsable), editadaPor: payload.user?.id });
+  await refrescar(t, "editar");
 }
 
 /* En Linux el modelo de Whisper tarda en cargar: lo dejamos listo en segundo plano. */
@@ -120,6 +145,8 @@ conectar(async (sobre) => {
     if (ev.type === "app_mention" || (ev.type === "message" && ev.channel_type === "im")) await atenderMensaje(ev);
   } else if (sobre.type === "interactive" && sobre.payload?.type === "block_actions") {
     await atenderBoton(sobre.payload);
+  } else if (sobre.type === "interactive" && sobre.payload?.type === "view_submission" && sobre.payload.view?.callback_id === "editar_tarea") {
+    await guardarEdicion(sobre.payload);
   }
 }, log);
 
