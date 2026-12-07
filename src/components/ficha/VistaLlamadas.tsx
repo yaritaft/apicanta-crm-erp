@@ -7,7 +7,7 @@ import { Badge, Button, Empty } from "@/components/ui/ui";
 import { Eod } from "@/components/crm-tabla/Eod";
 import { textoFecha } from "@/components/crm-tabla/FiltroColumna";
 import { EstadoDeLlamada, EstadoEditable } from "@/components/estados/EstadoLlamada";
-import { EstadoDeResell, PasoA } from "@/components/estados/EstadoDeResell";
+import { EstadoDeResell, MentoriaEditable, PasoA } from "@/components/estados/EstadoDeResell";
 import { PasarLlamadas } from "@/components/closers/PasarLlamadas";
 import { sePuedePasar, usePuedePasarLlamadas, useTomarLlamada } from "@/components/closers/usePasarLlamadas";
 import type { FilaTabla } from "@/lib/crm-tabla";
@@ -115,7 +115,7 @@ function OtraLlamada({ s, ver, grabaciones, marcada, refLlamada }: {
         </span>
         <span className="spacer" />
         <span className="ficha-ll__estados">
-          {ver.resell ? <EstadoDeResell sesion={s} ver={ver} /> : <EstadoDeLlamada ver={ver} />}
+          {ver.resell ? <><EstadoDeResell sesion={s} ver={ver} sinMentoria /><MentoriaEditable resell={ver.resell} /></> : <EstadoDeLlamada ver={ver} />}
         </span>
       </header>
       <PasoA ver={ver} />
@@ -162,7 +162,7 @@ function Llamada({ f, ver, marcada, refLlamada, grabaciones, onCargar, onPasar, 
         </span>
         <span className="spacer" />
         <span className="ficha-ll__estados">
-          {ver.resell ? <EstadoDeResell sesion={f.sesion} ver={ver} /> : ver.texto === EN_RESELL ? <EstadoDeLlamada ver={ver} /> : (
+          {ver.resell ? <><EstadoDeResell sesion={f.sesion} ver={ver} sinMentoria /><MentoriaEditable resell={ver.resell} /></> : ver.texto === EN_RESELL ? <EstadoDeLlamada ver={ver} /> : (
             <>
               <EstadoEditable sesion={f.sesion} campo="estadoPreCall" vacio="Pre-Call" />
               <EstadoEditable sesion={f.sesion} campo="estadoLlamada" conVenta={Boolean(f.venta)} />

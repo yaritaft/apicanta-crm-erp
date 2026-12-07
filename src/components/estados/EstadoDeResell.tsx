@@ -1,15 +1,17 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { useEstado } from "@/lib/store";
+import { acciones, useEstado } from "@/lib/store";
+import { useToast } from "@/components/ui/Toast";
+import { SelectorOpciones } from "@/components/crm/Editores";
 import { useAcceso } from "@/lib/acceso";
 import { puedeEditar } from "@/lib/permisos";
-import { faltaDeLaLlamada, filasResells, resellAbierto, tonoDelResultadoAlumno, type FilaResell } from "@/lib/clientes-cs";
+import { faltaDeLaLlamada, filasResells, RESULTADOS_ALUMNO, resellAbierto, resultadoDelAlumno, tonoDelResultadoAlumno, type FilaResell, type ResultadoAlumno } from "@/lib/clientes-cs";
 import { colorDeResell, estadoVisible, POR_VENIR, type EstadoVisible } from "@/lib/estados";
 import { CerrarLlamada } from "@/components/mi-panel/CerrarLlamada";
 import { useAbrirFicha } from "@/components/ficha/abrir";
 import { fechaHora } from "@/lib/format";
-import type { Sesion } from "@/lib/types";
+import type { OpcionCrm, Resell, Sesion } from "@/lib/types";
 import { EstadoDeLlamada, PastillaEstado } from "./EstadoLlamada";
 
 /* ==================================================================
@@ -23,7 +25,11 @@ import { EstadoDeLlamada, PastillaEstado } from "./EstadoLlamada";
      abre.
    ================================================================== */
 
-export function EstadoDeResell({ sesion, ver, grande }: { sesion: Sesion; ver: EstadoVisible; grande?: boolean }) {
+export function EstadoDeResell({ sesion, ver, grande, sinMentoria }: {
+  sesion: Sesion; ver: EstadoVisible; grande?: boolean;
+  /* La mentoría va en su propio casillero al lado (MentoriaEditable, la ficha): acá no se repite. */
+  sinMentoria?: boolean;
+}) {
   const e = useEstado();
   const { acceso } = useAcceso();
   const [cerrando, setCerrando] = useState<FilaResell | null>(null);
@@ -32,7 +38,7 @@ export function EstadoDeResell({ sesion, ver, grande }: { sesion: Sesion; ver: E
   const abierto = Boolean(r && resellAbierto(r, ahora));
   const falta = r && abierto ? faltaDeLaLlamada(r).join(", ") : "";
   const puede = Boolean(r) && puedeEditar(acceso, "resells") && Date.parse(sesion.inicia) <= ahora && !r?.cancelada;
-  const pastilla = <PastillasDeResell ver={ver} grande={grande} />;
+  const pastilla = <PastillasDeResell ver={ver} grande={grande} sinMentoria={sinMentoria} />;
   const titulo = falta ? `Falta: ${falta}. Se carga acá o en la solapa Resell.` : "Lo que se cargó en la solapa Resell";
   if (!puede) return <span className="estado-fijo" title={titulo}>{pastilla}</span>;
   return (
@@ -50,11 +56,11 @@ export function EstadoDeResell({ sesion, ver, grande }: { sesion: Sesion; ver: E
 /** Lo que se cargó en Resell, cada cosa en su casillero (Santi, 04/12): en la de testimonio, si grabó y, aparte, el estado de la llamada,
     porque siempre se le ofrece renovar. Antes iban juntos («Grabó · Alumno vige…») y en la ficha el estado quedaba cortado. Mientras no se
     cargó nada, una sola pastilla (Por venir / Sin cargar). */
-export function PastillasDeResell({ ver, grande }: { ver: EstadoVisible; grande?: boolean }) {
+export function PastillasDeResell({ ver, grande, sinMentoria }: { ver: EstadoVisible; grande?: boolean; sinMentoria?: boolean }) {
   const r = ver.resell;
   const testimonio = ver.clase === "testimonio" || Boolean(ver.testimonio);
   /* Cómo le fue en la mentoría (Santi, 04/12), si se cargó: en la de testimonio no se repite el «Caso de éxito» que ya dice la marca. */
-  const mentoria = r?.resultadoAlumno || "";
+  const mentoria = sinMentoria ? "" : r?.resultadoAlumno || "";
   if (!r || (!ver.testimonio && !ver.estadoResell && !mentoria) || (!testimonio && !mentoria)) return <EstadoDeLlamada ver={ver} grande={grande} />;
   const futura = Date.parse(r.fechaHora) > Date.now();
   return (
@@ -81,6 +87,49 @@ export function PastillasDeResell({ ver, grande }: { ver: EstadoVisible; grande?
 }
 
 const COLOR_MENTORIA = { ok: "verde1", malo: "rojo1", aviso: "naranja1" } as const;
+
+const VACIAR = "Vaciar";
+
+/** Cómo le fue al alumno en la mentoría, en su casillero y con las tres opciones a un clic (Santi, 07/12: «no están esos estados,
+    sobre todo en llamada necesitaba que estén, ya que veo todo de ahí»). Antes sólo se veía si ya estaba cargada y se cambiaba
+    en la tabla de Resells o en «Cerrar la llamada». Se guarda en el mismo resell: se ve igual en la tabla, la Agenda y Mi panel.
+    Una de testimonio sin cargar se lee «Caso de éxito» (resultadoDelAlumno). */
+export function MentoriaEditable({ resell, grande }: { resell: Resell; grande?: boolean }) {
+  const { acceso } = useAcceso();
+  const toast = useToast();
+  const [ancla, setAncla] = useState<HTMLButtonElement | null>(null);
+  const [abierto, setAbierto] = useState(false);
+  const valor = resultadoDelAlumno(resell);
+  const pastilla = valor
+    ? <PastillaEstado texto={valor} color={COLOR_MENTORIA[tonoDelResultadoAlumno(valor)]} tenue={!resell.resultadoAlumno} grande={grande} />
+    : <span className="estado__vacio">Mentoría</span>;
+  const titulo = valor ? `Cómo le fue en la mentoría: ${valor}` : "Cómo le fue en la mentoría: sin cargar";
+  if (!puedeEditar(acceso, "resells") || resell.cancelada) return <span className="estado-fijo" title={titulo}>{pastilla}</span>;
+  const opciones: OpcionCrm[] = [
+    ...RESULTADOS_ALUMNO.map((m) => ({ nombre: m, color: COLOR_MENTORIA[tonoDelResultadoAlumno(m)] as OpcionCrm["color"] })),
+    ...(resell.resultadoAlumno ? [{ nombre: VACIAR, color: "gris1" as OpcionCrm["color"] }] : []),
+  ];
+  const elegir = (n: string) => {
+    setAbierto(false);
+    const nuevo: ResultadoAlumno | "" = n === VACIAR ? "" : (RESULTADOS_ALUMNO as readonly string[]).includes(n) ? (n as ResultadoAlumno) : "";
+    if (nuevo === (resell.resultadoAlumno ?? "")) return;
+    acciones.guardarResell({ ...resell, resultadoAlumno: nuevo });
+    toast(`Mentoría de ${resell.nombre || "la llamada"}: ${nuevo || "sin cargar"}.`, "ok", { texto: "Deshacer", onClick: () => acciones.guardarResell(resell) });
+  };
+  return (
+    <>
+      <button ref={setAncla} type="button" className={`estado-boton${abierto ? " estado-boton--abierto" : ""}`}
+        aria-haspopup="listbox" aria-expanded={abierto} aria-label={`Mentoría: ${valor || "sin cargar"}. Cambiar`} title={`${titulo}. Cambiar`}
+        onClick={(ev) => { ev.stopPropagation(); setAbierto((v) => !v); }} onKeyDown={(ev) => ev.stopPropagation()}>
+        {pastilla}
+      </button>
+      {abierto && (
+        <SelectorOpciones ancla={ancla} opciones={opciones} valor={resell.resultadoAlumno ?? ""} ancho={Math.max(230, ancla?.offsetWidth ?? 0)}
+          onElegir={elegir} onCerrar={() => setAbierto(false)} />
+      )}
+    </>
+  );
+}
 
 export function PasoA({ ver }: { ver: EstadoVisible }) {
   const e = useEstado();
