@@ -54,6 +54,9 @@ export interface EsperadoDelArqueo {
   primer: ResultadoPrimerConteo;
   sinVenta: { n: number; monto: number };
   ajusteTotal: number;
+  /* Lo que cambió en dólares lo que hay en pesos (el cambio de hoy contra el del arqueo anterior y el de cada cobro, gasto o pase a dólares). Ya está
+     dentro de `esperado`: si cada cuenta da en su moneda, no falta nada aunque los pesos valgan menos dólares (Aldana, 07/12: 1.450 → 1.600). */
+  cambioDePesos: number;
   /* Lo que tenía que dar el total (null: es el primer arqueo, el punto de partida). */
   esperado: number | null;
   diferencia: number | null;
@@ -122,8 +125,8 @@ export function esperadoDelArqueo(
   const mov = previo ? cajaEsperada(entero, previo, a.fecha, tipoCambio) : null;
   const primer = primerConteo(a.saldos, porCuenta, Boolean(previo), dinero);
   const ajusteTotal = r2(cuentas.reduce((s, c) => s + c.ajuste, 0));
-  const esperado = mov ? r2(mov.enCuentas + primer.totalBase + ajusteTotal) : null;
-  const diferencia = esperado === null ? null : r2(a.total - esperado);
+  /* Lo que da la cuenta de la plata en dólares, sin mirar el cambio de los pesos (se suma abajo, partida por partida). */
+  const enDolares = mov ? r2(mov.enCuentas + primer.totalBase + ajusteTotal) : null;
 
   let conciliacion: ConciliacionDelArqueo | null = null;
   if (mov && previo) {
@@ -179,25 +182,33 @@ export function esperadoDelArqueo(
     conciliacion = {
       sumaDeCuentas, sinCuenta, cambioDePesos: r2(cambioDePesos),
       /* Lo que viaja entre cuentas ya está de los dos lados: en el total como «en camino» y en las cuentas como los pases que salieron y llegaron. */
-      sinExplicar: r2(sumaDeCuentas - cambioDePesos - sinCuenta - (esperado ?? 0)),
+      sinExplicar: r2(sumaDeCuentas - cambioDePesos - sinCuenta - (enDolares ?? 0)),
     };
   }
 
-  return { previo, mov, cuentas, primer, sinVenta: cobrosSinVenta(e, previo?.fecha ?? null, a.fecha, tipoCambio), ajusteTotal, esperado, diferencia, conciliacion };
+  /* El cambio de los pesos no es plata que falte ni que sobre: el total espera lo que valen hoy (Aldana, 07/12: todas las cuentas daban al centavo y
+     marcaba «faltan US$ 6.899», que eran los pesos contados a 1.450 el 01/12 y a 1.600 el 07/12, más el pase de pesos a dólares a ~1.710). */
+  const cambioDePesos = conciliacion?.cambioDePesos ?? 0;
+  const esperado = enDolares === null ? null : r2(enDolares + cambioDePesos);
+  const diferencia = esperado === null ? null : r2(a.total - esperado) || 0;
+
+  return { previo, mov, cuentas, primer, sinVenta: cobrosSinVenta(e, previo?.fecha ?? null, a.fecha, tipoCambio), ajusteTotal, cambioDePesos, esperado, diferencia, conciliacion };
 }
 
 /** Un arqueo guardado, con la diferencia de hoy: si se cargó lo que faltaba (o se arregló una cuenta de la app), se mueve sola. `guardada` es la de
  *  cuando se contó, como constancia. */
-export interface ArqueoVivo { arqueo: Arqueo; esperado: number | null; diferencia: number | null; guardada: { esperado: number | null; diferencia: number | null }; cambio: boolean }
+export interface ArqueoVivo { arqueo: Arqueo; esperado: number | null; diferencia: number | null; cambioDePesos: number; guardada: { esperado: number | null; diferencia: number | null }; cambio: boolean }
 
 export function arqueoVivo(e: EstadoApp, a: Arqueo): ArqueoVivo {
   const guardada = { esperado: a.esperado ?? null, diferencia: a.diferencia ?? null };
   /* El primero no tiene contra qué compararse: es el punto de partida. */
-  if (guardada.esperado === null) return { arqueo: a, esperado: null, diferencia: null, guardada, cambio: false };
+  if (guardada.esperado === null) return { arqueo: a, esperado: null, diferencia: null, cambioDePesos: 0, guardada, cambio: false };
   const x = esperadoDelArqueo(e, a);
   /* Sin el arqueo anterior (se borró) no hay de dónde recalcular: vale lo guardado. */
-  if (x.esperado === null) return { arqueo: a, esperado: guardada.esperado, diferencia: guardada.diferencia, guardada, cambio: false };
-  const cambio = x.diferencia !== null && Math.abs(x.diferencia - (guardada.diferencia ?? 0)) >= 1;
-  return { arqueo: a, esperado: x.esperado, diferencia: x.diferencia, guardada, cambio };
+  if (x.esperado === null) return { arqueo: a, esperado: guardada.esperado, diferencia: guardada.diferencia, cambioDePesos: 0, guardada, cambio: false };
+  /* Los guardados antes del 07/12 esperaban sin el cambio de los pesos: eso no es «se cargó algo de esas fechas», ya se explica aparte. */
+  const cambio = x.diferencia !== null && Math.abs(x.diferencia - (guardada.diferencia ?? 0)) >= 1
+    && Math.abs(x.diferencia + x.cambioDePesos - (guardada.diferencia ?? 0)) >= 1;
+  return { arqueo: a, esperado: x.esperado, diferencia: x.diferencia, cambioDePesos: x.cambioDePesos, guardada, cambio };
 }
 

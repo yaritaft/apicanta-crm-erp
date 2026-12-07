@@ -43,8 +43,8 @@ test("A1 · contando en cada cuenta lo que tendría que haber, el total no marca
     const c = x.conciliacion!;
     const d = (...m: (string | number)[]) => donde(semilla, pesos ? "con pesos" : "en dólares", t0, t1, ...m);
     assert.ok(Math.abs(c.sinExplicar) <= 0.05 + 0.01 * e.procesadores.length, d("sin explicar", c.sinExplicar, JSON.stringify(c)));
-    /* La diferencia es sólo lo que tiene nombre. */
-    const conNombre = c.cambioDePesos + c.sinCuenta;
+    /* La diferencia es sólo lo que tiene nombre: los gastos sin cuenta. El cambio de los pesos ya está en el esperado (07/12): no es plata que falte. */
+    const conNombre = c.sinCuenta;
     assert.ok(Math.abs(x.diferencia! - conNombre) <= 0.05 + 0.01 * e.procesadores.length, d("diferencia", x.diferencia!, "con nombre", conNombre));
     if (!pesos && c.sinCuenta === 0) {
       assert.ok(Math.abs(x.diferencia!) <= 0.05, d("contado justo y en dólares tiene que dar cero", x.diferencia!));

@@ -496,7 +496,7 @@ function NuevoArqueo({ e, onCerrar, onListo, traerAlAbrir = false }: { e: Estado
      cambio en las cuentas con varias monedas. */
   const cambios = new Map(cuentas.filter((p) => monedasDelSaldo(p).length).map((p) => [p.id, lineasDe(p).map((l) => ({ moneda: l.codigo, tipoCambio: l.tipoCambio }))]));
   const calculo = esperadoDelArqueo(eConLlegadas, { fecha, saldos, total, tipoCambio: tipoCambio > 0 ? tipoCambio : undefined }, { previo: previo ?? null, cambios, dinero: (m, mo) => money(m, mo, 2) });
-  const { mov, primer, sinVenta, esperado } = calculo;
+  const { mov, primer, sinVenta, esperado, cambioDePesos } = calculo;
   const deLaCuenta = (p: Procesador) => calculo.cuentas.find((c) => c.procesador.id === p.id);
   const sinVentaDe = (p: Procesador) => deLaCuenta(p)?.sinVenta;
   const cambioDe = (p: Procesador) => deLaCuenta(p)?.cambio ?? { total: 0, lineas: [] };
@@ -818,6 +818,13 @@ function NuevoArqueo({ e, onCerrar, onListo, traerAlAbrir = false }: { e: Estado
             El esperado ya descuenta {M(mov.enCamino)} que están en camino entre cuentas: salieron de una y todavía no se vieron llegar a la otra.
           </span>
         )}
+        {Math.abs(cambioDePesos) >= 1 && (
+          <span className="t-sm t-subtle arqueo-resumen__nota" data-arqueo="cambio-de-pesos">
+            El esperado ya {cambioDePesos < 0 ? "resta" : "suma"} {M(Math.abs(cambioDePesos))} por el tipo de cambio: los pesos valen {cambioDePesos < 0 ? "menos" : "más"} dólares
+            {previo?.tipoCambio && tipoCambio > 0 && previo.tipoCambio !== tipoCambio ? ` (el arqueo anterior los pasó a ${num(previo.tipoCambio)} y éste a ${num(tipoCambio)})` : ""}
+            {" "}y los pases de pesos a dólares se hacen a su propio cambio. No es plata que falte ni que sobre: si cada cuenta da en su moneda, da.
+          </span>
+        )}
         {sinVenta.n > 0 && (
           <span className="t-sm t-subtle arqueo-resumen__nota">
             El esperado ya incluye {sinVenta.n === 1 ? "1 cobro" : `${sinVenta.n} cobros`} por {M(sinVenta.monto)} que {sinVenta.n === 1 ? "entró" : "entraron"} a las cuentas y todavía no tiene{sinVenta.n === 1 ? "" : "n"} su venta cargada
@@ -853,6 +860,11 @@ function VerArqueo({ e, a, onCerrar }: { e: EstadoApp; a: Arqueo; onCerrar: () =
         <dt className="caja-mov__total">Total</dt>
         <dd className="caja-mov__total t-num">{M(a.total)}</dd>
         {v.esperado !== null && (<><dt>Esperado hoy</dt><dd className="t-num">{M(v.esperado)}</dd></>)}
+        {v.esperado !== null && Math.abs(v.cambioDePesos) >= 1 && (
+          <dd className="t-sm t-subtle" data-arqueo="cambio-de-pesos" style={{ gridColumn: "1 / -1", textAlign: "left", marginTop: -4 }}>
+            Ya {v.cambioDePesos < 0 ? "resta" : "suma"} {M(Math.abs(v.cambioDePesos))} por el tipo de cambio de los pesos: no es plata que falte ni que sobre.
+          </dd>
+        )}
         {v.diferencia !== null && (<><dt>Diferencia</dt><dd className="t-num"><Diferencia d={v.diferencia} M={M} /></dd></>)}
         {v.cambio && (
           <dd className="t-sm t-subtle" style={{ gridColumn: "1 / -1", textAlign: "left" }}>
