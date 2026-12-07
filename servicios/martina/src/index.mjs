@@ -1,7 +1,7 @@
 /* Martina en Slack: escucha los mensajes directos y las menciones (@Martina), transcribe los
    audios y se los pasa al agente (agente.mjs), que contesta, lee el ERP con los permisos de
    quien escribe y propone tareas con botones. */
-import { config, faltantes, hoyAR } from "./config.mjs";
+import { config, enLista, faltantes, hoyAR } from "./config.mjs";
 import { api, bajarArchivo, conectar, equipoDeSlack } from "./slack.mjs";
 import { esAudio, transcribir, prepararAudio } from "./audio.mjs";
 import { atender, TABLAS_DE_CANAL } from "./agente.mjs";
@@ -9,6 +9,8 @@ import { cuentaDe, comoPersona, hayBase } from "./base.mjs";
 import * as P from "./propuestas.mjs";
 import { crearRutinas } from "./rutinas.mjs";
 import { contestarConVoz } from "./voz.mjs";
+import { crearCanales } from "./canales.mjs";
+import { crearReuniones } from "./reuniones.mjs";
 import { bloquesDeTarea, textoPlano, vistaEditar, leerVistaEditar, bloquesBorrar } from "./mensajes.mjs";
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
@@ -35,6 +37,8 @@ log(`Soy ${yo.user} (${yo.user_id}) en ${yo.team}. Modelo: ${config.modelo}. Bas
 
 const vistos = new Set();
 const rutinas = crearRutinas({ api, elEquipo, log });
+const canales = crearCanales({ api, elEquipo, yoId: yo.user_id, log });
+const reuniones = crearReuniones({ api, elEquipo, log });
 
 async function atenderMensaje(ev) {
   if (ev.bot_id || ev.user === yo.user_id) return;
@@ -72,8 +76,11 @@ async function atenderMensaje(ev) {
   if (!texto) return;
 
   /* Para probar las rutinas sin esperar a la mañana: «rutina ya» (sólo quien la está probando). */
-  if (/^rutinas?\s+(ya|ahora)\W*$/i.test(texto) && config.soloPara.includes(autor?.mail ?? "")) {
-    const r = await rutinas.correr({ forzar: true });
+  const manual = texto.match(/^(rutina|rutinas|semanal|seguimiento|reuniones)\s+(ya|ahora)\W*$/i);
+  if (manual && config.soloPara.includes(autor?.mail ?? "")) {
+    const que = manual[1].toLowerCase();
+    const r = que === "reuniones" ? await reuniones.correr()
+      : await rutinas.correr({ forzar: true, tipo: que === "semanal" ? "semanal" : que === "seguimiento" ? "tarde" : "manana" });
     await api("chat.postMessage", { channel: ev.channel, thread_ts: hilo, text: r ?? "no había nada para correr" });
     return;
   }
@@ -83,6 +90,8 @@ async function atenderMensaje(ev) {
   if (hayBase()) cuenta = await cuentaDe(autor?.mail).catch((e) => { log(`Cuenta de ${autor?.nombre}: ${e.message}`); return null; });
   const r = await atender({
     clave: `${ev.channel}:${hilo}`, texto, esAudio: Boolean(transcripto), lugar, hoy: hoyAR(), equipoSlack: gente,
+    slackId: ev.user, autonomo: enLista(config.autonomos, autor), esDirector: enLista(config.directores, autor),
+    buscarCanales: (q) => canales.buscar(ev.user, q),
     persona: { nombre: autor?.nombre ?? "alguien del equipo", mail: autor?.mail ?? "", cuenta },
   });
   log(`Mensaje de ${autor?.nombre ?? ev.user} (${lugar}): ${r.propuestas.length} propuesta(s), tablas [${r.tablas.join(", ")}]${r.cambios.length ? `, ${r.cambios.join(", ")}` : ""}. Tokens: ${r.uso.input_tokens} entrada (${r.uso.cache_read_input_tokens} de caché), ${r.uso.output_tokens} salida.`);
@@ -229,6 +238,7 @@ conectar(async (sobre) => {
   if (sobre.type === "events_api") {
     const ev = sobre.payload?.event;
     if (!ev) return;
+    if (ev.type === "message" && ["channel", "group"].includes(ev.channel_type)) await canales.anotar(ev).catch((e) => log(`Canales: ${e.message}`));
     if (ev.type === "app_mention" || (ev.type === "message" && ev.channel_type === "im")) await atenderMensaje(ev);
   } else if (sobre.type === "interactive" && sobre.payload?.type === "block_actions") {
     await atenderBoton(sobre.payload);
@@ -237,5 +247,7 @@ conectar(async (sobre) => {
   }
 }, log);
 rutinas.arrancar();
+canales.arrancar();
+reuniones.arrancar();
 
 process.on("SIGTERM", () => process.exit(0));

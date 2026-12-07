@@ -7,7 +7,13 @@ import { fileURLToPath } from "node:url";
 
 const aqui = path.dirname(fileURLToPath(import.meta.url));
 export const RAIZ = path.resolve(aqui, "..");
-export const DATOS = path.join(RAIZ, "datos");
+export const DATOS = process.env.MARTINA_DATOS || path.join(RAIZ, "datos");
+
+/** ¿Este nombre o mail de Slack está en la lista? (por mail exacto o por el comienzo del nombre) */
+export function enLista(lista, persona) {
+  const n = String(persona?.nombre ?? "").toLowerCase(), m = String(persona?.mail ?? "").toLowerCase();
+  return lista.some((x) => (m && x === m) || (n && (n === x || n.startsWith(`${x} `) || n.startsWith(x))));
+}
 
 function leerJson(archivo) {
   try { return JSON.parse(fs.readFileSync(archivo, "utf8")); } catch { return {}; }
@@ -58,6 +64,16 @@ export const config = {
   rutinaComo: (env.MARTINA_RUTINA_COMO || "").toLowerCase(),
   cooMail: (env.MARTINA_COO || "").toLowerCase(),
   rutinaMaxEmpujones: Number(env.MARTINA_RUTINA_MAX || 8),
+  /* Con quiénes Martina crea las tareas directo, sin tarjetas para aprobar (Juan, 07/12: «cuando Yari mande un audio con todas las tareas,
+     que no le pregunte para aprobar cada tarea»). Nombres o mails de Slack, separados por coma; se compara por el comienzo del nombre. */
+  autonomos: (env.MARTINA_AUTONOMOS ?? "yari,juan cruz").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean),
+  /* Quiénes pueden usar lo que Martina leyó en los canales como contexto (sólo de los canales en los que están). */
+  directores: (env.MARTINA_DIRECTORES ?? "yari,juan cruz,manuel").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean),
+  /* El modelo chico que lee los canales y las reuniones en segundo plano (barato: corre todo el día). */
+  vigiaModelo: env.MARTINA_VIGIA_MODELO || "claude-haiku-5-5",
+  leerCanales: env.MARTINA_LEER_CANALES !== "0",
+  seguimientoHora: Number(env.MARTINA_SEGUIMIENTO_HORA || 16),
+  fathomKey: env.FATHOM_API_KEY || "",
   tieneIA: Boolean(env.ANTHROPIC_API_KEY),
 };
 

@@ -1,0 +1,81 @@
+/* Memoria, autonomía con dirección y quién puede ver lo de los canales. */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+process.env.MARTINA_ENV = "/dev/null";
+process.env.MARTINA_DATOS = fs.mkdtempSync(path.join(os.tmpdir(), "martina-prueba-"));
+process.env.MARTINA_ESCRIBE_ERP = "1";
+process.env.MARTINA_PROYECTO = "pry_sueltas";
+process.env.ANTHROPIC_API_KEY ||= "sk-prueba";
+const { ejecutar } = await import("../src/agente.mjs");
+const { recordar, memoriaPara } = await import("../src/memoria.mjs");
+const { config, enLista } = await import("../src/config.mjs");
+
+const equipoSlack = [
+  { id: "U1", nombre: "Yari Taft", mail: "yari@x.com" },
+  { id: "U2", nombre: "Manuel Pérez", mail: "manu@x.com" },
+  { id: "U3", nombre: "Dante Barbieri", mail: "dante@x.com" },
+];
+const codigo = new Map(equipoSlack.map((p, i) => [`p${i + 1}`, p.id]));
+function falsa() {
+  const pedidos = [];
+  return { email: "yari@x.com", pedidos, pedir: async (ruta, o = {}) => {
+    pedidos.push({ ruta, ...o });
+    if (ruta === "equipo") return { ok: true, status: 200, datos: [{ id: "eq_manu", email: "Manu@x.com", activo: true }, { id: "eq_dante", email: "dante@x.com", activo: true }] };
+    return { ok: true, status: 201, datos: [] };
+  } };
+}
+const ctx = (b, extra = {}) => ({ base: b, propuestas: [], borrados: [], tablas: new Set(), cambios: [], nombre: "Yari Taft", miembroId: "eq_yari",
+  codigo, equipoSlack, autonomo: true, esAudio: true, fuente: "privado", buscarCanales: null, ...extra });
+
+test("dirección: crear_tareas carga directo con el responsable del ERP y cae en Pendientes sueltos si no hay proyecto", async () => {
+  const b = falsa();
+  const c = ctx(b);
+  const r = await ejecutar("crear_tareas", { tareas: [
+    { nombre: "Pasarle el documento a Yari", responsable: "p2", fecha: "2026-12-09", prioridad: "high", proyectoId: "" },
+    { nombre: "Cerrar la llamada de venta", responsable: "p3", fecha: "", prioridad: "normal", proyectoId: "pry_ventas" },
+  ] }, c);
+  const altas = b.pedidos.filter((p) => p.ruta === "tareas" && p.method === "POST").map((p) => p.body);
+  assert.equal(altas.length, 2);
+  assert.deepEqual(altas[0].responsables, ["eq_manu"]);
+  assert.equal(altas[0].proyectoId, "pry_sueltas");
+  assert.equal(altas[0].origen, "audio");
+  assert.equal(altas[0].creadoPor, "eq_yari");
+  assert.equal(altas[1].proyectoId, "pry_ventas");
+  assert.equal(altas[1].fecha, null);
+  assert.equal(r.creadas.every((x) => x.ok), true);
+});
+
+test("sin ser de dirección, crear_tareas no carga nada", async () => {
+  const b = falsa();
+  const r = await ejecutar("crear_tareas", { tareas: [{ nombre: "X", responsable: "p2", fecha: "", prioridad: "low", proyectoId: "" }] }, ctx(b, { autonomo: false }));
+  assert.match(r.error, /proponer_tareas/);
+  assert.equal(b.pedidos.length, 0);
+});
+
+test("buscar en canales sólo con dirección", async () => {
+  const r = await ejecutar("buscar_en_canales", { texto: "dante" }, ctx(falsa(), { buscarCanales: null }));
+  assert.match(r.error, /No tenés acceso/);
+});
+
+test("memoria: no repite, y las decisiones sólo entran con dirección", async () => {
+  assert.equal(recordar({ tipo: "persona", slackId: "U3", nombre: "Dante", texto: "Prefiere que le pasen las cosas por audio" }), true);
+  assert.equal(recordar({ tipo: "persona", slackId: "U3", texto: "prefiere que le pasen las cosas por audio." }), false);
+  recordar({ tipo: "decision", texto: "El webinar del 20 pasa al 27", quien: "Yari" });
+  assert.match(memoriaPara({ slackIds: ["U3"] }), /por audio/);
+  assert.doesNotMatch(memoriaPara({ slackIds: ["U3"] }), /webinar/);
+  assert.match(memoriaPara({ slackIds: [], conDecisiones: true }), /webinar del 20 pasa al 27/);
+  /* La herramienta recordar traduce el código corto. */
+  await ejecutar("recordar", { tipo: "persona", persona: "p2", texto: "Le gusta el resumen a primera hora" }, ctx(falsa()));
+  assert.match(memoriaPara({ slackIds: ["U2"] }), /primera hora/);
+});
+
+test("quién es de dirección y quién crea directo", () => {
+  assert.equal(enLista(config.autonomos, { nombre: "Yari Taft" }), true);
+  assert.equal(enLista(config.autonomos, { nombre: "Juan Cruz Russo" }), true);
+  assert.equal(enLista(config.autonomos, { nombre: "Dante Barbieri" }), false);
+  assert.equal(enLista(config.directores, { nombre: "Manuel Pérez" }), true);
+  assert.equal(enLista(config.directores, { nombre: "Mariano Arias" }), false);
+});
