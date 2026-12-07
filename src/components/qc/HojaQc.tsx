@@ -14,12 +14,13 @@ import { miembroDeCloser } from "@/lib/crm";
 import { vende } from "@/lib/vendedores";
 import { ponerInformeDePrueba, ponerQcDePrueba, useQc } from "@/lib/qc/cliente";
 import { qcDemo } from "@/lib/qc/demo";
-import { CATEGORIAS_OBJECION, ETAPAS_QC, type EtapaQc, type QcLlamada, COLUMNA_NOTA } from "@/lib/qc/prompt";
+import { CATEGORIAS_OBJECION, ETAPAS_QC, type EtapaQc, type QcLlamada } from "@/lib/qc/prompt";
 import { filaEquipo, filasPorCloser, frasesNoCompra, matrizObjeciones, MIN_LLAMADAS, topObjeciones, type FilaCloser } from "@/lib/qc/calculo";
-import { abrirQc, PanelQc } from "./PanelQc";
+import { abrirQc, PanelQc, useAbrirDesdeURL } from "./PanelQc";
+import { TablaQc } from "./TablaQc";
+import { filasQc } from "@/lib/qc/tabla";
 import { abrirCelda, DetalleCelda } from "./DetalleCelda";
-import { Desplegable } from "@/components/ui/Campos";
-import { estiloFrecuencia, estiloNota, estiloResolucion, LeyendaNotas, MiniEtapas, NotaPill, PCT, textoNota } from "./escala";
+import { estiloFrecuencia, estiloNota, estiloResolucion, LeyendaNotas, PCT, textoNota } from "./escala";
 
 /* ==================================================================
    QC de llamadas: el tablero de todos los closers.
@@ -32,7 +33,6 @@ import { estiloFrecuencia, estiloNota, estiloResolucion, LeyendaNotas, MiniEtapa
    Período y closer van en el link.
    ================================================================== */
 
-const FECHA = new Intl.DateTimeFormat("es-AR", { timeZone: "America/Argentina/Buenos_Aires", day: "numeric", month: "short" });
 
 function enRango(lista: QcLlamada[], r: RangoFechas): QcLlamada[] {
   return lista.filter((q) => { const d = diaDeNegocio(q.fecha); return d >= r.desde && d <= r.hasta; });
@@ -44,12 +44,13 @@ export function HojaQc() {
   const demo = useSearchParams().get("demo");
   useEffect(() => {
     if (process.env.NODE_ENV !== "development" || !demo) return;
-    const { lista: l, informes } = qcDemo(Math.min(5000, Number(demo) || 300));
-    informes.forEach((inf, id) => ponerInformeDePrueba(id, inf));
+    const { lista: l, informes, largos } = qcDemo(Math.min(5000, Number(demo) || 300));
+    informes.forEach((inf, id) => ponerInformeDePrueba(id, inf, largos.get(id) ?? null));
     ponerQcDePrueba(l);
   }, [demo]);
   const e = useEstado();
-  const [v, cambiar] = useParamsURL({ closer: "", vista: "resolucion" });
+  const [v, cambiar] = useParamsURL({ seccion: "llamadas", closer: "", vista: "resolucion", pag: "1" });
+  useAbrirDesdeURL();
   const limites = useMemo(() => {
     let min: string | null = null;
     for (const q of lista) { const d = diaDeNegocio(q.fecha); if (d && (!min || d < min)) min = d; }
@@ -80,7 +81,15 @@ export function HojaQc() {
   const equipo = useMemo(() => filaEquipo(listos), [listos]);
   const closer = v.closer && filas.some((f) => f.closer === v.closer) ? v.closer : "";
   const deCloser = useMemo(() => (closer ? listos.filter((q) => (q.closer || "Sin closer") === closer) : listos), [listos, closer]);
-  const cabecera = <Cabecera rango={rango} limites={limites} aplicar={(r) => setRango(r)} />;
+  const tablero = v.seccion === "tablero";
+  const cargadoDe = useMemo(() => { const m = new Map(e.sesiones.map((s) => [s.id, s.estadoLlamada ?? ""])); return (id: string) => m.get(id); }, [e.sesiones]);
+  const filasTodas = useMemo(() => filasQc(lista, cargadoDe), [lista, cargadoDe]);
+  const filasPeriodo = useMemo(() => { const ids = new Set(delPeriodo.map((q) => q.id)); return filasTodas.filter((f) => ids.has(f.id)); }, [filasTodas, delPeriodo]);
+  const pestanas = (
+    <Tabs valor={tablero ? "tablero" : "llamadas"} onChange={(x) => cambiar({ seccion: x === "llamadas" ? null : x, pag: null })}
+      opciones={[{ valor: "llamadas", texto: <>Llamadas <span className="t-num t-subtle">{delPeriodo.length}</span></> }, { valor: "tablero", texto: "Tablero" }]} />
+  );
+  const cabecera = <Cabecera rango={rango} limites={limites} aplicar={(r) => setRango(r)} pestanas={pestanas} />;
 
   if (estado === "error") {
     return (
@@ -102,7 +111,9 @@ export function HojaQc() {
   return (
     <div className="qc-page">
       {cabecera}
-      {listos.length === 0 ? (
+      {!tablero ? (
+        <TablaQc delPeriodo={filasPeriodo} todas={filasTodas} pagina={v.pag} onPagina={(p) => cambiar({ pag: p ? String(p + 1) : null })} />
+      ) : listos.length === 0 ? (
         <Empty icono={<Bot size={22} />} titulo="Todavía no hay llamadas analizadas en este período"
           texto={delPeriodo.length ? `Hay ${delPeriodo.length} en proceso o que no correspondía analizar.` : "Cada grabación de Fathom de un closer se analiza sola, unos minutos después de la llamada."}
           accion={rango.preset !== "max" ? <Button sm onClick={() => setRango(rangoMax(limites.min))}>Ver todo el historial</Button> : undefined} />
@@ -113,7 +124,6 @@ export function HojaQc() {
           <MapaObjeciones listos={listos} vista={v.vista === "frecuencia" ? "frecuencia" : "resolucion"} cambiarVista={(x) => cambiar({ vista: x })} />
           <TopObjeciones listos={deCloser} closer={closer} />
           <Frases listos={deCloser} closer={closer} />
-          <Llamadas listos={deCloser} closer={closer} filas={filas} elegir={(c) => cambiar({ closer: c || null })} />
         </>
       )}
       {/* El detalle va antes que el informe: una llamada abierta desde el detalle queda encima. */}
@@ -123,12 +133,15 @@ export function HojaQc() {
   );
 }
 
-function Cabecera({ rango, limites, aplicar }: { rango: RangoFechas; limites: { min: string | null; max: string | null }; aplicar: (r: RangoFechas) => void }) {
+function Cabecera({ rango, limites, aplicar, pestanas }: { rango: RangoFechas; limites: { min: string | null; max: string | null }; aplicar: (r: RangoFechas) => void; pestanas?: React.ReactNode }) {
   return (
-    <PageHead
-      titulo="QC de llamadas"
-      acciones={<DateRangePicker value={rango} minDate={limites.min} maxDate={limites.max} onApply={aplicar} footerNota="Por el día de la llamada · hora de Argentina" />}
-    />
+    <>
+      <PageHead
+        titulo="QC de llamadas"
+        acciones={<DateRangePicker value={rango} minDate={limites.min} maxDate={limites.max} onApply={aplicar} footerNota="Por el día de la llamada · hora de Argentina" />}
+      />
+      {pestanas}
+    </>
   );
 }
 
@@ -314,66 +327,3 @@ function Frases({ listos, closer }: { listos: QcLlamada[]; closer: string }) {
 }
 
 /* ---------- Lista de llamadas ---------- */
-
-function Llamadas({ listos, closer, filas, elegir }: { listos: QcLlamada[]; closer: string; filas: FilaCloser[]; elegir: (c: string) => void }) {
-  const e = useEstado();
-  const [orden, setOrden] = useState<"fecha" | "peor" | "mejor" | EtapaQc>("fecha");
-  const [cuantas, setCuantas] = useState(25);
-  const cargado = useMemo(() => new Map(e.sesiones.map((s) => [s.id, s.estadoLlamada ?? ""])), [e.sesiones]);
-  const ordenadas = useMemo(() => {
-    const xs = [...listos];
-    const nota = (q: QcLlamada, k: keyof QcLlamada) => (typeof q[k] === "number" ? (q[k] as number) : 99);
-    if (orden === "fecha") xs.sort((a, b) => (b.fecha ?? "").localeCompare(a.fecha ?? ""));
-    else if (orden === "peor") xs.sort((a, b) => nota(a, "notaGeneral") - nota(b, "notaGeneral"));
-    else if (orden === "mejor") xs.sort((a, b) => nota(b, "notaGeneral") % 99 - nota(a, "notaGeneral") % 99);
-    else xs.sort((a, b) => nota(a, COLUMNA_NOTA[orden]) - nota(b, COLUMNA_NOTA[orden]));
-    return xs;
-  }, [listos, orden]);
-  /* Ordenada por una etapa, la columna de la nota muestra la de esa etapa: si no, no se ve por qué quedó ese orden. */
-  const etapaOrden = ETAPAS_QC.find((et) => et.id === orden) ?? null;
-  return (
-    <section className="qc-card">
-      <div className="qc-card__head">
-        <div>
-          <h2 className="qc-card__titulo">Llamadas analizadas <span className="t-num t-subtle">{listos.length}</span></h2>
-        </div>
-        <div className="qc-lista__filtros">
-          <Desplegable aria-label="Closer" value={closer} onChange={(ev) => elegir(ev.target.value)} placeholder="Todos los closers"
-            opciones={[...filas].sort((a, b) => a.closer.localeCompare(b.closer, "es")).map((f) => ({ valor: f.closer, texto: `${f.closer} (${f.n})` }))} />
-          <Desplegable aria-label="Ordenar llamadas" value={orden} onChange={(ev) => setOrden(ev.target.value as typeof orden)}
-            opciones={[{ valor: "fecha", texto: "Más nuevas" }, { valor: "peor", texto: "Peor nota" }, { valor: "mejor", texto: "Mejor nota" },
-              ...ETAPAS_QC.map((et) => ({ valor: et.id, texto: `Peor en ${et.titulo.toLowerCase()}` }))]} />
-        </div>
-      </div>
-      <div style={{ overflowX: "auto" }}>
-        <table className="qc-lista">
-          <thead>
-            <tr><th>Fecha</th><th>Prospecto</th><th>Closer</th><th>{etapaOrden ? etapaOrden.titulo : "Nota"}</th><th>Etapas</th><th>Según la llamada</th><th>Cargado</th></tr>
-          </thead>
-          <tbody>
-            {ordenadas.slice(0, cuantas).map((q) => {
-              const c = q.sesionId ? cargado.get(q.sesionId) ?? "" : "";
-              const difiere = c && q.resultadoSugerido && c !== q.resultadoSugerido;
-              return (
-                <tr key={q.id} data-click tabIndex={0} onClick={() => abrirQc(q.id)} onKeyDown={(ev) => { if (ev.key === "Enter") abrirQc(q.id); }}>
-                  <td className="t-num" style={{ whiteSpace: "nowrap" }}>{q.fecha ? FECHA.format(new Date(q.fecha)) : "—"}</td>
-                  <td style={{ maxWidth: 220 }}><span className="truncate" style={{ display: "block" }} title={q.prospecto ?? ""}>{q.prospecto || "—"}</span></td>
-                  <td style={{ whiteSpace: "nowrap" }}>{q.closer || "—"}</td>
-                  <td><NotaPill n={etapaOrden ? (q[COLUMNA_NOTA[etapaOrden.id]] as number | null) : q.notaGeneral} /></td>
-                  <td><MiniEtapas q={q} clase="qc-lista__mini" /></td>
-                  <td style={{ whiteSpace: "nowrap" }}>{q.resultadoSugerido || "—"}</td>
-                  <td style={{ whiteSpace: "nowrap", color: difiere ? "var(--warning)" : c ? "var(--ink)" : "var(--ink-subtle)" }} title={difiere ? "No coincide con lo que muestra la llamada" : undefined}>{c || "Sin cargar"}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-      {ordenadas.length > cuantas && (
-        <div style={{ marginTop: 12, display: "flex", justifyContent: "center" }}>
-          <Button sm onClick={() => setCuantas((n) => n + 50)}>Ver {Math.min(50, ordenadas.length - cuantas)} más</Button>
-        </div>
-      )}
-    </section>
-  );
-}
