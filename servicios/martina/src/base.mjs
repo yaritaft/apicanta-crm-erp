@@ -68,8 +68,15 @@ async function refrescar(refresh) {
   return r.ok && s.access_token ? s : null;
 }
 
-async function tokenDe(email) {
+/* Una sola sesión en curso por persona: cada link mágico nuevo anula al anterior, así que si tres consultas en paralelo
+   abrían sesión a la vez, dos fallaban con 403. */
+const enCurso = new Map();
+function tokenDe(email) {
   const e = email.toLowerCase();
+  if (!enCurso.has(e)) enCurso.set(e, tokenDeUnaVez(e).finally(() => enCurso.delete(e)));
+  return enCurso.get(e);
+}
+async function tokenDeUnaVez(e) {
   const s = sesiones.get(e);
   if (s && s.vence - Date.now() > 60_000) return s.access;
   let nueva = s?.refresh ? await refrescar(s.refresh) : null;
