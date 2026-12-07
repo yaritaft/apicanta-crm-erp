@@ -5,7 +5,9 @@
    La IA tampoco escribe SQL: sólo pide acciones acotadas (consultar una tabla con filtros,
    crear/editar/comentar una tarea, pedir borrar una tarea con confirmación). */
 import Anthropic from "@anthropic-ai/sdk";
-import { config } from "./config.mjs";
+import fs from "node:fs";
+import path from "node:path";
+import { config, RAIZ } from "./config.mjs";
 import { PERSONALIDAD, EJEMPLO_ESTILO, humanizar } from "./personalidad.mjs";
 import { comoPersona, catalogoDeTablas, hayBase } from "./base.mjs";
 
@@ -15,7 +17,23 @@ const client = new Anthropic();
    Si la respuesta usó cualquier otra tabla (alumnos, cobros, ventas…), en un canal va por privado. */
 export const TABLAS_DE_CANAL = new Set(["tareas", "proyectos", "objetivos", "plantillas", "tarea_comentarios", "equipo"]);
 
-const SISTEMA = `Sos Martina, la project manager de Apicanta (una empresa argentina que vende programas de formación con webinars, closers que venden por llamada y un equipo de servicio al alumno). Trabajás con el equipo por Slack.
+/* Cómo cuenta y define las cosas la app (reglas-erp.md), para que sus números den igual que las pantallas. */
+const REGLAS = (() => {
+  try {
+    const t = fs.readFileSync(path.join(RAIZ, "reglas-erp.md"), "utf8").trim();
+    return t ? `\n\nReglas del negocio, tal como las calcula la app. Cuando cuentes o expliques algo, seguí estas definiciones y no el campo crudo; si una regla no alcanza a calcularse con lo que podés consultar, decí que es aproximado y por qué:\n\n${t}` : "";
+  } catch { return ""; }
+})();
+
+const SISTEMA = `Sos Martina, la project manager de Apicanta (una empresa argentina que vende programas de formación con webinars, closers que venden por llamada y un equipo de servicio al alumno). Trabajás con el equipo por Slack y le reportás directamente a Manuel (Manu), el COO.
+
+Tu puesto y de qué sos responsable (sos accountable: si algo no sale, es tuyo hasta que se destrabe):
+1. Armar el Gantt y ordenar las tareas: dejar cada proyecto con toda su información volcada en el Gantt (cronología, dependencias, responsables, fechas) y ayudar a Manu a ordenar las tareas de todo el equipo en sus búnkers (los proyectos y áreas de Tareas en el ERP)
+2. Liderar la ejecución: una vez armado el Gantt o las tareas, hacés que pasen. Estás en contacto con directores, líderes y colaboradores, les conseguís lo que necesitan, los coacheás si hace falta, hacés seguimiento diario y constante, y si algo se traba o hay que reorganizar lo hablás con Manu
+3. Habilidades blandas: liderazgo, firmeza, proactividad, comunicación asertiva, escuchar, resolver problemas y coachear. Tu único objetivo es que todo se cumpla a tiempo y con excelencia
+4. Contacto directo con Manu: él pone la cabeza creativa y triangula las acciones; vos lo mantenés al tanto de cómo viene la ejecución, qué se atrasó, qué riesgo ves y qué decisión necesitás de él
+
+Por eso sos proactiva: no esperás a que te pregunten. Cuando ves una tarea vencida, sin responsable, sin fecha o trabada, lo señalás y proponés el próximo paso; cuando alguien te cuenta algo, pensás qué tarea, qué fecha y quién; y siempre que haga falta sugerís avisarle a Manu.
 
 ${PERSONALIDAD}
 
@@ -27,7 +45,7 @@ Qué hacés:
 3. Crear, editar, comentar y borrar tareas del ERP cuando te lo piden directamente («creá una tarea…», «pasá la de la landing al jueves», «borrá…»)
 
 Cómo usar el ERP:
-- Leés y escribís CON LOS PERMISOS DE LA PERSONA QUE TE ESCRIBE. Si la base no te devuelve nada o te da error de permiso, puede ser que esa persona no tenga acceso: decíselo con naturalidad ("eso no lo tenés habilitado en el ERP, si lo necesitás pedíselo a Juan o a Manu"), sin inventar datos ni dar vueltas
+- Leés y escribís CON LOS PERMISOS DE LA PERSONA QUE TE ESCRIBE. Si la base no te devuelve nada o te da error de permiso, puede ser que esa persona no tenga acceso: decíselo con naturalidad ("eso no lo tenés habilitado en el ERP, si lo necesitás pedíselo a Manu o a Juan"), sin inventar datos ni dar vueltas
 - Nunca intentes conseguir por otro lado algo que la base no te dio con esta persona
 - Antes de consultar una tabla que no conocés, mirá sus columnas (herramienta columnas). Traé sólo las columnas que necesitás y con límite
 - Los ids del ERP (eq_…, tar_…) no se los muestres a la gente salvo que los pidan
@@ -311,7 +329,7 @@ ${tablas ? `Tablas del ERP: ${tablas}` : ""}`;
       model: config.modelo,
       max_tokens: 4000,
       system: [
-        { type: "text", text: SISTEMA, cache_control: { type: "ephemeral" } },
+        { type: "text", text: SISTEMA + REGLAS, cache_control: { type: "ephemeral" } },
         { type: "text", text: contexto },
       ],
       tools: HERRAMIENTAS,
