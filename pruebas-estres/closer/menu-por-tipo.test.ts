@@ -70,7 +70,8 @@ test("el menú y el inicio de cada tipo de la app son los que dicen sus descripc
     const a = t.id === "dueno" ? ACCESO_DUENO : acceso(t);
     const esperado = MENU_ESPERADO[t.id];
     assert.ok(esperado, `falta el esperado de ${t.id}`);
-    assert.deepEqual(hrefs(a), esperado.menu, `menú de ${t.id}`);
+    /* Documentación la ve todo el que ve algo y va al final (07/12): se prueba en pruebas/wiki.test.ts. */
+    assert.deepEqual(hrefs(a).filter((h) => h !== "/documentacion"), esperado.menu, `menú de ${t.id}`);
     assert.equal(inicioPara(a), esperado.inicio, `inicio de ${t.id}`);
   }
   assert.deepEqual(TIPOS_POR_DEFECTO.map((t) => t.id).sort(), Object.keys(MENU_ESPERADO).sort(), "hay un tipo nuevo sin esperado");

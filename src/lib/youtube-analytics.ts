@@ -41,12 +41,15 @@ function firma(texto: string): string {
   return createHmac("sha256", process.env.GOOGLE_CLIENT_SECRET ?? "").update(texto).digest("base64url");
 }
 
-export function crearEstado(volver: string, quien?: string): string {
-  const cuerpo = Buffer.from(JSON.stringify({ n: randomUUID(), exp: Date.now() + 10 * 60_000, v: volver, q: quien })).toString("base64url");
+/* `para`: de qué es el permiso. El Drive de la wiki usa este mismo cliente y esta misma vuelta (lib/wiki-drive-servidor.ts). */
+export type ParaQue = "youtube" | "drive";
+
+export function crearEstado(volver: string, quien?: string, para: ParaQue = "youtube"): string {
+  const cuerpo = Buffer.from(JSON.stringify({ n: randomUUID(), exp: Date.now() + 10 * 60_000, v: volver, q: quien, p: para })).toString("base64url");
   return `${cuerpo}.${firma(cuerpo)}`;
 }
 
-export function leerEstado(estado: string | null): { volver: string; quien?: string } | null {
+export function leerEstado(estado: string | null): { volver: string; quien?: string; para: ParaQue } | null {
   if (!estado) return null;
   const [cuerpo, f] = estado.split(".");
   if (!cuerpo || !f) return null;
@@ -54,11 +57,11 @@ export function leerEstado(estado: string | null): { volver: string; quien?: str
   const recibida = Buffer.from(f);
   if (esperada.length !== recibida.length || !timingSafeEqual(esperada, recibida)) return null;
   try {
-    const d = JSON.parse(Buffer.from(cuerpo, "base64url").toString()) as { exp: number; v: string; q?: string };
+    const d = JSON.parse(Buffer.from(cuerpo, "base64url").toString()) as { exp: number; v: string; q?: string; p?: string };
     if (Date.now() > d.exp) return null;
     /* Sólo rutas de la app: nada de volver a otro dominio. */
     const volver = typeof d.v === "string" && d.v.startsWith("/") && !d.v.startsWith("//") ? d.v : "/webinars";
-    return { volver, quien: d.q };
+    return { volver, quien: d.q, para: d.p === "drive" ? "drive" : "youtube" };
   } catch {
     return null;
   }

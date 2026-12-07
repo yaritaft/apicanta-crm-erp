@@ -1,0 +1,866 @@
+"use client";
+
+import React, { startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import {
+  AlertTriangle, BookOpen, ChevronRight, CloudOff, ExternalLink, FileText, FolderSync, HardDrive, Link2, Lock, Pencil,
+  Plus, RefreshCw, Search, Trash2, X,
+} from "lucide-react";
+import { Badge, Button, Input } from "@/components/ui/ui";
+import { Confirmar } from "@/components/ui/Modal";
+import { useToast } from "@/components/ui/Toast";
+import { useAcceso } from "@/lib/acceso";
+import { useSesion } from "@/lib/auth";
+import { relativo } from "@/lib/format";
+import {
+  embebibleDe, gruposDe, MAX_PDF_BYTES, ordenAlFinal, ordenarDocumentos, pesoLegible, plano, puedeEditarWiki, trozosResaltados,
+  type DocumentoWiki, type SeccionWiki,
+} from "@/lib/wiki";
+import {
+  actualizarDesdeDrive, agregarCarpeta, borrarDocumento, borrarPdf, buscarAdentro, conectarDrive, crearDocumento, desconectarDrive,
+  estadoDrive, guardarDocumento, quitarCarpeta, subirPdf, urlDelPdf, useWiki, type EstadoDrive, type Resultado,
+} from "./wiki-nube";
+import "./wiki.css";
+
+/* ==================================================================
+   Documentación — la wiki del equipo (07/12/2026).
+
+   Traída de Blue OS (components/documentacion/DocumentacionShell.tsx) y
+   adaptada al design system de Apicanta. Un ÍNDICE, no un editor: a la
+   izquierda lo que hay, a la derecha el documento de verdad —el Google Doc
+   o el PDF— adentro de la app. Los documentos viven en Drive; acá se
+   encuentran y se leen al día (el visor muestra el documento vivo: lo que
+   se cambia en Google se ve acá).
+
+   Lo que suma sobre Blue OS:
+     · Buscar ADENTRO de los documentos («¿dónde dice garantía?»): el texto
+       lo trae el Drive cada vez que un documento cambia. Es lo que Yari
+       pidió el 25/11: saber todos los lugares donde está algo antes de
+       cambiarlo, para que la página, el contrato y el guión digan lo mismo.
+     · Las carpetas del Drive de la empresa se siguen solas (cada 15 min):
+       lo nuevo aparece sin cargarlo a mano.
+
+   Sin «Editar» la pantalla es para leer. Editan los dueños y quien edita
+   Ajustes (la base lo cuida: wiki_edita()).
+   ================================================================== */
+
+type Destino = { id: string; antes: boolean } | { grupo: string; seccionId: string };
+
+export function Wiki() {
+  const d = useWiki();
+  const { acceso } = useAcceso();
+  const sesion = useSesion();
+  const toast = useToast();
+  const router = useRouter();
+  const params = useSearchParams();
+  const quien = sesion.email ?? "";
+  const puedeEditar = d.local || puedeEditarWiki(acceso);
+
+  /* El documento abierto viaja en el link (?doc=), para poder pasarlo por chat. */
+  const docDelLink = params.get("doc");
+  const driveDelLink = params.get("drive");
+  const [abiertoId, setAbiertoId] = useState<string | null>(docDelLink);
+  const [pedido, setPedido] = useState<string | null>(docDelLink);
+  if (docDelLink !== pedido) { setPedido(docDelLink); if (docDelLink) setAbiertoId(docDelLink); }
+
+  const [vista, setVista] = useState<"doc" | "agregar" | "drive">(driveDelLink ? "drive" : "doc");
+  const [agregarEn, setAgregarEn] = useState<string | null>(null);
+  const [modoEditar, setModoEditar] = useState(false);
+  const [q, setQ] = useState("");
+  /* «Limpiar la búsqueda» vacía el campo armándolo de nuevo: el buscador es dueño de lo que se escribe. */
+  const [vueltaBuscador, setVueltaBuscador] = useState(0);
+  const limpiarBusqueda = () => { setQ(""); setVueltaBuscador((v) => v + 1); };
+  const [plegado, setPlegado] = useState<Record<string, boolean>>({});
+  const [renombrando, setRenombrando] = useState<{ id: string; titulo: string } | null>(null);
+  const [aBorrar, setABorrar] = useState<DocumentoWiki | null>(null);
+  const [arrastrando, setArrastrando] = useState<string | null>(null);
+  const [soltarEn, setSoltarEn] = useState<Destino | null>(null);
+  const [railAbierto, setRailAbierto] = useState(true);
+
+  /* Al volver de Google (?drive=conectado), se avisa y se limpia el link. */
+  useEffect(() => {
+    if (!driveDelLink) return;
+    const texto: Record<string, string> = {
+      conectado: "Drive conectado. Ahora elegí qué carpetas seguir.",
+      cancelado: "No se conectó el Drive: se canceló en Google.",
+      "sin-permiso-largo": "Google no dio el permiso permanente. Probá de nuevo y aceptá todo.",
+    };
+    toast(texto[driveDelLink] ?? `No se pudo conectar el Drive (${driveDelLink}).`, driveDelLink === "conectado" ? "ok" : "err");
+    const u = new URLSearchParams(params.toString());
+    u.delete("drive");
+    router.replace(`/documentacion${u.toString() ? `?${u}` : ""}`);
+  }, [driveDelLink, params, router, toast]);
+
+  const ordenados = useMemo(() => ordenarDocumentos(d.documentos), [d.documentos]);
+  const seccionDe = useCallback((id: string | null | undefined) => d.secciones.find((s) => s.id === id) ?? null, [d.secciones]);
+
+  /* ---------- Buscar: por nombre (al instante) y adentro (en la base) ---------- */
+  const limpio = plano(q.trim());
+  const textoDe = useMemo(() => new Map(ordenados.map((x) => [x.id, plano(`${x.titulo}\n${x.grupo ?? ""}\n${x.archivoNombre ?? ""}`)])), [ordenados]);
+  const porNombre = useMemo(
+    () => (limpio ? ordenados.filter((x) => textoDe.get(x.id)!.includes(limpio)) : ordenados),
+    [ordenados, limpio, textoDe],
+  );
+  const [adentro, setAdentro] = useState<{ q: string; resultados: Resultado[]; error: string | null; buscando: boolean }>({ q: "", resultados: [], error: null, buscando: false });
+  useEffect(() => {
+    const t = q.trim();
+    if (t.length < 3) return;
+    let vivo = true;
+    const espera = setTimeout(() => {
+      setAdentro((a) => ({ ...a, buscando: true }));
+      buscarAdentro(t, d.documentos)
+        .then((resultados) => { if (vivo) setAdentro({ q: t, resultados, error: null, buscando: false }); })
+        .catch((e: unknown) => { if (vivo) setAdentro({ q: t, resultados: [], error: e instanceof Error ? e.message : String(e), buscando: false }); });
+    }, 300);
+    return () => { vivo = false; clearTimeout(espera); };
+  }, [q, d.documentos]);
+  const buscandoAdentro = q.trim().length >= 3;
+  const resultadosAdentro = buscandoAdentro && adentro.q === q.trim()
+    ? adentro.resultados.map((r) => ({ r, doc: d.documentos.find((x) => x.id === r.id) })).filter((x) => x.doc)
+    : [];
+
+  const porSeccion = useMemo(() => {
+    const m = new Map<string, DocumentoWiki[]>();
+    for (const x of porNombre) { const l = m.get(x.seccionId); if (l) l.push(x); else m.set(x.seccionId, [x]); }
+    return m;
+  }, [porNombre]);
+
+  /* Lo primero que se abre: el primer documento publicado, en el orden del índice. */
+  const primero = useMemo(() => {
+    const enOrden = d.secciones.flatMap((s) => ordenados.filter((x) => x.seccionId === s.id));
+    return enOrden.find((x) => x.estado === "publicado" && !x.quitadoDelDrive) ?? enOrden[0] ?? null;
+  }, [d.secciones, ordenados]);
+  const abierto = useMemo(() => d.documentos.find((x) => x.id === abiertoId) ?? null, [d.documentos, abiertoId]);
+  const noEncontrado = !!docDelLink && abiertoId === docDelLink && !abierto && !d.cargando && !d.error;
+  const mostrado = abierto ?? primero;
+
+  const abrir = useCallback((id: string) => {
+    setAbiertoId(id);
+    setVista("doc");
+    const u = new URLSearchParams(params.toString());
+    u.set("doc", id);
+    router.replace(`/documentacion?${u}`, { scroll: false });
+    if (typeof window !== "undefined" && window.matchMedia("(max-width: 860px)").matches) setRailAbierto(false);
+  }, [params, router]);
+
+  const alGuardar = useCallback((doc: DocumentoWiki) => {
+    d.setDocumentos((prev) => (prev.some((x) => x.id === doc.id) ? prev.map((x) => (x.id === doc.id ? doc : x)) : [...prev, doc]));
+  }, [d]);
+
+  /* ---------- Mover (arrastrar) ---------- */
+  const mover = useCallback(async (id: string, destino: Destino) => {
+    const doc = ordenados.find((x) => x.id === id);
+    if (!doc) return;
+    const resto = ordenados.filter((x) => x.seccionId === doc.seccionId && x.id !== id);
+    let ins: number; let grupo: string | null;
+    if ("grupo" in destino) {
+      grupo = destino.grupo;
+      const ult = resto.map((x) => x.grupo).lastIndexOf(grupo);
+      ins = ult === -1 ? resto.length : ult + 1;
+    } else {
+      const k = resto.findIndex((x) => x.id === destino.id);
+      if (k === -1) return;
+      grupo = resto[k].grupo;
+      ins = destino.antes ? k : k + 1;
+    }
+    const prev = resto[ins - 1]; const next = resto[ins];
+    const cambios = new Map<string, { orden: number; grupo?: string | null }>();
+    if (prev && next && next.orden - prev.orden < 2) {
+      [...resto.slice(0, ins), doc, ...resto.slice(ins)].forEach((x, i) => {
+        const o = (i + 1) * 10;
+        if (x.id === id) cambios.set(id, { orden: o, grupo });
+        else if (x.orden !== o) cambios.set(x.id, { orden: o });
+      });
+    } else {
+      const o = prev && next ? Math.floor((prev.orden + next.orden) / 2) : prev ? prev.orden + 10 : next ? next.orden - 10 : 10;
+      cambios.set(id, { orden: o, grupo });
+    }
+    const antes = d.documentos;
+    d.setDocumentos((ds) => ds.map((x) => { const c = cambios.get(x.id); return c ? { ...x, ...c } : x; }));
+    try {
+      await Promise.all([...cambios].map(([cid, c]) => { const x = antes.find((y) => y.id === cid)!; return guardarDocumento(x, c, quien); }));
+    } catch (e) {
+      d.setDocumentos(() => antes);
+      toast(`No se movió: ${e instanceof Error ? e.message : "no se pudo guardar."}`, "err");
+    }
+  }, [d, ordenados, quien, toast]);
+
+  const soltar = (e: React.DragEvent) => {
+    e.preventDefault();
+    const id = arrastrando; const destino = soltarEn;
+    setArrastrando(null); setSoltarEn(null);
+    if (id && destino && !("id" in destino && destino.id === id)) void mover(id, destino);
+  };
+  const mismaSeccion = (seccionId: string) => !!arrastrando && d.documentos.find((x) => x.id === arrastrando)?.seccionId === seccionId;
+
+  const guardarNombre = async () => {
+    const r = renombrando;
+    if (!r) return;
+    setRenombrando(null);
+    const doc = d.documentos.find((x) => x.id === r.id);
+    const nuevo = r.titulo.trim();
+    if (!doc || !nuevo || nuevo === doc.titulo) return;
+    d.setDocumentos((ds) => ds.map((x) => (x.id === doc.id ? { ...x, titulo: nuevo } : x)));
+    try { alGuardar(await guardarDocumento(doc, { titulo: nuevo }, quien)); }
+    catch (e) {
+      d.setDocumentos((ds) => ds.map((x) => (x.id === doc.id ? { ...x, titulo: doc.titulo } : x)));
+      toast(`No se cambió el nombre: ${e instanceof Error ? e.message : ""}`, "err");
+    }
+  };
+
+  /* ---------- Una fila del índice ---------- */
+  const filaDoc = (x: DocumentoWiki, editable: boolean) => {
+    const activo = vista === "doc" && x.id === mostrado?.id;
+    const marca = soltarEn && "id" in soltarEn && soltarEn.id === x.id && arrastrando !== x.id ? soltarEn : null;
+    if (renombrando?.id === x.id) {
+      return (
+        <div key={x.id} className="wiki-fila wiki-fila--editando">
+          <Input
+            autoFocus aria-label="Nombre del documento" value={renombrando.titulo} maxLength={200}
+            onChange={(e) => { const v = e.currentTarget.value; setRenombrando((r) => (r ? { ...r, titulo: v } : r)); }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") { e.preventDefault(); void guardarNombre(); }
+              if (e.key === "Escape") { e.preventDefault(); setRenombrando(null); }
+            }}
+            onBlur={() => void guardarNombre()}
+          />
+        </div>
+      );
+    }
+    const arrastrable = editable && !renombrando;
+    return (
+      <div key={x.id} className="wiki-fila">
+        <button
+          type="button"
+          className={`wiki-doc${activo ? " is-activo" : ""}${arrastrando === x.id ? " is-arrastrando" : ""}${marca ? (marca.antes ? " cae-arriba" : " cae-abajo") : ""}`}
+          aria-current={activo ? "page" : undefined}
+          onClick={() => abrir(x.id)}
+          title={x.titulo}
+          draggable={arrastrable}
+          onDragStart={arrastrable ? (e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", x.id); setArrastrando(x.id); } : undefined}
+          onDragEnd={() => { setArrastrando(null); setSoltarEn(null); }}
+          onDragOver={(e) => {
+            if (!mismaSeccion(x.seccionId)) return;
+            e.preventDefault();
+            const r = e.currentTarget.getBoundingClientRect();
+            const antes = e.clientY < r.top + r.height / 2;
+            if (!marca || marca.antes !== antes) setSoltarEn({ id: x.id, antes });
+          }}
+          onDrop={soltar}
+        >
+          <span className="wiki-doc__ico" aria-hidden>{x.archivoPath ? <FileText size={14} /> : <Link2 size={14} />}</span>
+          <span className="wiki-doc__titulo">{x.titulo}</span>
+          {/* Una sola etiqueta, la que más importa: con dos, el nombre no entra. */}
+          {x.quitadoDelDrive ? <span className="wiki-chip wiki-chip--alerta" title="Ya no está en la carpeta del Drive">Fuera del Drive</span>
+            : x.estado === "borrador" && <span className="wiki-chip">Borrador</span>}
+        </button>
+        {editable && (
+          <>
+            <button type="button" className="wiki-accion" title="Cambiar el nombre" aria-label={`Cambiar el nombre de ${x.titulo}`}
+              onClick={() => setRenombrando({ id: x.id, titulo: x.titulo })}><Pencil size={13} /></button>
+            <button type="button" className="wiki-accion wiki-accion--peligro" title="Quitar de la documentación" aria-label={`Quitar ${x.titulo}`}
+              onClick={() => setABorrar(x)}><X size={14} /></button>
+          </>
+        )}
+      </div>
+    );
+  };
+
+  const filtrando = !!q.trim();
+  const seccionesConResultado = d.secciones.filter((s) => (porSeccion.get(s.id) ?? []).length > 0).length;
+
+  return (
+    <div className={`wiki${railAbierto ? "" : " wiki--rail-cerrado"}`}>
+      <Confirmar
+        abierto={!!aBorrar}
+        onCerrar={() => setABorrar(null)}
+        titulo={aBorrar ? `¿Quitar «${aBorrar.titulo}» de la documentación?` : ""}
+        texto={aBorrar?.archivoPath
+          ? "Se borra también el PDF guardado acá. Deja de estar en el índice para todo el equipo y no se puede deshacer."
+          : aBorrar?.carpetaId
+            ? "Se quita del índice. El documento original no se toca. Ojo: si sigue en una carpeta del Drive que se sigue, vuelve a aparecer en la próxima actualización."
+            : "Se quita del índice para todo el equipo. El documento original no se toca: sigue donde esté."}
+        confirmarTexto="Quitar"
+        onConfirmar={() => {
+          const x = aBorrar;
+          if (!x) return;
+          void borrarDocumento(x)
+            .then(() => { d.setDocumentos((prev) => prev.filter((y) => y.id !== x.id)); if (abiertoId === x.id) setAbiertoId(null); toast("Quitado de la documentación."); })
+            .catch((e: unknown) => toast(e instanceof Error ? e.message : "No se quitó.", "err"));
+        }}
+      />
+
+      <aside className="wiki-rail" aria-label="Índice de la documentación">
+        <div className="wiki-rail__cabeza">
+          <span className="wiki-rail__logo" aria-hidden><BookOpen size={16} /></span>
+          <h2 className="wiki-rail__titulo">Documentación</h2>
+          {puedeEditar && (
+            <button type="button" className={`wiki-link${modoEditar ? " is-on" : ""}`} aria-pressed={modoEditar}
+              onClick={() => { setModoEditar((v) => !v); setRenombrando(null); if (vista === "agregar") setVista("doc"); }}>
+              {modoEditar ? "Listo" : "Editar"}
+            </button>
+          )}
+          <button type="button" className="wiki-link wiki-rail__plegar" onClick={() => setRailAbierto((v) => !v)} aria-expanded={railAbierto}>
+            {railAbierto ? "Ocultar" : "Índice"}
+          </button>
+        </div>
+
+        <div className="wiki-rail__buscar">
+          <Buscador key={vueltaBuscador} inicial={q} onCambio={setQ} />
+        </div>
+
+        {modoEditar && puedeEditar && (
+          <div className="wiki-rail__drive">
+            <Button sm variante="secondary" icono={<HardDrive size={14} />} onClick={() => setVista("drive")}>Drive de la empresa</Button>
+          </div>
+        )}
+
+        <nav className="wiki-rail__lista">
+          {d.cargando && <p className="wiki-nota">Cargando…</p>}
+          {!d.cargando && d.error && <p className="wiki-nota wiki-nota--error" role="alert">No se pudo cargar: {d.error}</p>}
+
+          {!d.cargando && !d.error && filtrando && <p className="wiki-seccion__nombre wiki-seccion__nombre--suelto">Por nombre</p>}
+
+          {!d.cargando && !d.error && d.secciones.map((s) => {
+            const suyos = porSeccion.get(s.id) ?? [];
+            if (filtrando && suyos.length === 0) return null;
+            const editable = modoEditar && puedeEditar && !filtrando;
+            const grupos = gruposDe(suyos);
+            const sueltos = grupos.length ? suyos.filter((x) => !x.grupo) : suyos;
+            return (
+              <div key={s.id} className="wiki-seccion">
+                <p className="wiki-seccion__nombre">
+                  {s.nombre}
+                  {s.areas && s.areas.length > 0 && <span title="Sólo la ven las áreas que la tienen" className="wiki-seccion__candado"><Lock size={11} /></span>}
+                </p>
+                {suyos.length === 0 && <p className="wiki-nota">{puedeEditar ? "Todavía vacía." : "Todavía no hay nada acá."}</p>}
+                {sueltos.map((x) => filaDoc(x, editable))}
+                {grupos.map((g) => {
+                  const clave = `${s.id}|${g}`;
+                  const deEste = suyos.filter((x) => x.grupo === g);
+                  const tieneAbierto = vista === "doc" && deEste.some((x) => x.id === mostrado?.id);
+                  const abiertoG = filtrando || (plegado[clave] ?? tieneAbierto);
+                  const cae = soltarEn && "grupo" in soltarEn && soltarEn.grupo === g && soltarEn.seccionId === s.id;
+                  return (
+                    <div key={clave}>
+                      <button
+                        type="button" aria-expanded={abiertoG}
+                        className={`wiki-grupo${tieneAbierto ? " is-activo" : ""}${cae ? " cae" : ""}`}
+                        onClick={() => setPlegado((p) => ({ ...p, [clave]: !abiertoG }))}
+                        onDragOver={(e) => { if (!mismaSeccion(s.id)) return; e.preventDefault(); if (!cae) setSoltarEn({ grupo: g, seccionId: s.id }); }}
+                        onDrop={soltar}
+                      >
+                        <ChevronRight size={13} className={`wiki-grupo__flecha${abiertoG ? " is-abierta" : ""}`} aria-hidden />
+                        <span className="wiki-grupo__nombre">{g}</span>
+                        <span className="wiki-grupo__n">{deEste.length}</span>
+                      </button>
+                      {abiertoG && <div className="wiki-grupo__docs">{deEste.map((x) => filaDoc(x, editable))}</div>}
+                    </div>
+                  );
+                })}
+                {editable && (
+                  <button type="button" className={`wiki-agregar${vista === "agregar" && agregarEn === s.id ? " is-activo" : ""}`}
+                    onClick={() => { setAgregarEn(s.id); setVista("agregar"); }}>
+                    <Plus size={13} aria-hidden /> Agregar documento
+                  </button>
+                )}
+              </div>
+            );
+          })}
+
+          {!d.cargando && !d.error && filtrando && seccionesConResultado === 0 && (
+            <div className="wiki-vacio-filtro">
+              <p className="t-sm">Ningún nombre coincide con «{q.trim()}».</p>
+              <Button sm variante="ghost" onClick={limpiarBusqueda}>Limpiar la búsqueda</Button>
+            </div>
+          )}
+          {/* Adentro de los documentos: lo que dice el texto, con el pedazo donde aparece. */}
+          {!d.cargando && !d.error && buscandoAdentro && (
+            <div className="wiki-seccion">
+              <p className="wiki-seccion__nombre">Lo dicen adentro</p>
+              {adentro.buscando && adentro.q !== q.trim() && <p className="wiki-nota">Buscando…</p>}
+              {adentro.error && <p className="wiki-nota wiki-nota--error">{adentro.error}</p>}
+              {!adentro.buscando && adentro.q === q.trim() && !adentro.error && resultadosAdentro.length === 0 && (
+                <p className="wiki-nota">{d.local ? "En la app local se busca sólo por nombre." : "Ningún documento lo dice (de los que ya tienen su texto)."}</p>
+              )}
+              {resultadosAdentro.map(({ r, doc }) => (
+                <button key={r.id} type="button" className={`wiki-resultado${vista === "doc" && mostrado?.id === r.id ? " is-activo" : ""}`} onClick={() => abrir(r.id)}>
+                  <span className="wiki-resultado__titulo">{doc!.titulo}</span>
+                  <span className="wiki-resultado__donde">{seccionDe(doc!.seccionId)?.nombre ?? ""}{doc!.grupo ? ` · ${doc!.grupo}` : ""}</span>
+                  {r.fragmento && r.fragmento !== doc!.titulo && (
+                    <span className="wiki-resultado__fragmento">
+                      {trozosResaltados(r.fragmento).map((t, i) => (t.marcado ? <mark key={i}>{t.texto}</mark> : <React.Fragment key={i}>{t.texto}</React.Fragment>))}
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {!d.cargando && !d.error && d.secciones.length === 0 && <p className="wiki-nota">Todavía no hay secciones.</p>}
+          {d.truncado && <p className="wiki-nota">Se muestran los primeros 1.000 documentos.</p>}
+        </nav>
+      </aside>
+
+      <section className="wiki-main" aria-live="polite">
+        {vista === "agregar" && agregarEn ? (
+          <FormNuevo
+            key={agregarEn}
+            seccion={seccionDe(agregarEn)}
+            docsSeccion={ordenados.filter((x) => x.seccionId === agregarEn)}
+            quien={quien}
+            onListo={(doc) => { alGuardar(doc); abrir(doc.id); toast("Documento agregado."); }}
+            onCancelar={() => setVista("doc")}
+          />
+        ) : vista === "drive" && puedeEditar ? (
+          <PanelDrive local={d.local} secciones={d.secciones} quien={quien} onCerrar={() => setVista("doc")} onCambio={d.releer} />
+        ) : (
+          <>
+            {noEncontrado && (
+              <div className="wiki-aviso" role="status">
+                <AlertTriangle size={15} aria-hidden /> No encontré ese documento. Puede que no tengas acceso a su sección o que lo hayan quitado.
+              </div>
+            )}
+            {mostrado ? (
+              <Visor
+                key={mostrado.id}
+                doc={mostrado}
+                seccion={seccionDe(mostrado.seccionId)}
+                editable={modoEditar && puedeEditar}
+                quien={quien}
+                onGuardado={alGuardar}
+                onBorrar={() => setABorrar(mostrado)}
+              />
+            ) : (
+              <SinDocumentos cargando={d.cargando} error={!!d.error} puedeEditar={puedeEditar} onEditar={() => setModoEditar(true)} />
+            )}
+          </>
+        )}
+      </section>
+    </div>
+  );
+}
+
+/* ---------- El buscador ----------
+   Con mil documentos, filtrar y redibujar el índice lleva su tiempo (medido: ~1 s por tecla con 1.500, en desarrollo). El campo guarda lo
+   que escribís al instante y el índice se actualiza detrás, sin trabar el teclado. */
+function Buscador({ inicial, onCambio }: { inicial: string; onCambio: (v: string) => void }) {
+  const [texto, setTexto] = useState(inicial);
+  return (
+    <Input
+      icono={<Search size={15} />} value={texto} type="search"
+      onChange={(e) => { const v = e.currentTarget.value; setTexto(v); startTransition(() => onCambio(v)); }}
+      placeholder="Buscar en los documentos" aria-label="Buscar en la documentación"
+    />
+  );
+}
+
+/* ---------- Sin nada que abrir ---------- */
+function SinDocumentos({ cargando, error, puedeEditar, onEditar }: { cargando: boolean; error: boolean; puedeEditar: boolean; onEditar: () => void }) {
+  return (
+    <div className="wiki-hoja">
+      <div className="wiki-hoja__cuerpo">
+        <h1 className="wiki-h1">Documentación</h1>
+        {cargando && <p className="t-sm t-subtle">Cargando…</p>}
+        {!cargando && !error && (
+          <div className="wiki-tarjeta">
+            <h2 className="wiki-h2">Todavía no hay ningún documento.</h2>
+            <p className="t-sm t-muted">
+              {puedeEditar
+                ? "Tocá «Editar» para conectar el Drive de la empresa y elegir qué carpetas seguir, o para pegar el enlace de un documento."
+                : "Cuando los dueños agreguen el primero, va a aparecer acá."}
+            </p>
+            {puedeEditar && <Button variante="brand" icono={<Pencil size={15} />} onClick={onEditar}>Editar</Button>}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ---------- El visor ---------- */
+function Visor({ doc, seccion, editable, quien, onGuardado, onBorrar }: {
+  doc: DocumentoWiki; seccion: SeccionWiki | null; editable: boolean; quien: string;
+  onGuardado: (d: DocumentoWiki) => void; onBorrar: () => void;
+}) {
+  const toast = useToast();
+  const [editando, setEditando] = useState(false);
+  const [urlPdf, setUrlPdf] = useState<string | null | undefined>(undefined);
+  useEffect(() => {
+    if (!doc.archivoPath) return;
+    let vivo = true;
+    urlDelPdf(doc.archivoPath).then((u) => { if (vivo) setUrlPdf(u); }).catch(() => { if (vivo) setUrlPdf(null); });
+    return () => { vivo = false; };
+  }, [doc.archivoPath]);
+  const emb = useMemo(() => embebibleDe(doc.enlace), [doc.enlace]);
+  const href = doc.archivoPath ? urlPdf ?? undefined : doc.enlace ?? undefined;
+
+  const publicar = async () => {
+    try { onGuardado(await guardarDocumento(doc, { estado: "publicado" }, quien)); toast("Publicado: ya lo ve el equipo."); }
+    catch (e) { toast(e instanceof Error ? e.message : "No se pudo publicar.", "err"); }
+  };
+
+  const tipo = doc.archivoPath ? `PDF · ${pesoLegible(doc.archivoTamano)}` : emb?.nombre ?? "Enlace";
+  const cambio = doc.driveModificado ?? doc.actualizadoEn;
+
+  return (
+    <>
+      <header className="wiki-visor__cabeza">
+        <div className="wiki-visor__datos">
+          <p className="wiki-visor__donde">{seccion?.nombre ?? "Sin sección"}{doc.grupo ? ` · ${doc.grupo}` : ""}</p>
+          <h1 className="wiki-visor__titulo" title={doc.titulo}>{doc.titulo}</h1>
+          <p className="wiki-visor__meta">
+            {tipo}{` · ${doc.driveModificado ? "cambiado en Drive" : "actualizado"} ${relativo(cambio)}`}
+            {doc.carpetaId && " · se sigue desde el Drive"}
+            {doc.estado === "borrador" && " · borrador: sólo lo ven quienes editan"}
+          </p>
+        </div>
+        <div className="wiki-visor__acciones">
+          {doc.quitadoDelDrive && <Badge variante="warning" icono={<CloudOff size={13} />}>Ya no está en el Drive</Badge>}
+          {href && (doc.archivoPath || emb?.embed) && (
+            <a className="hk-btn hk-btn--secondary hk-btn--sm" href={href} target="_blank" rel="noopener noreferrer">
+              <ExternalLink size={14} aria-hidden /> {doc.archivoPath ? "Abrir en otra pestaña" : "Abrir en Google"}
+            </a>
+          )}
+          {editable && <Button sm variante="ghost" icono={<Pencil size={14} />} onClick={() => setEditando((v) => !v)}>{editando ? "Cerrar" : "Editar"}</Button>}
+          {editable && doc.estado !== "publicado" && <Button sm variante="brand" onClick={() => void publicar()}>Publicar</Button>}
+        </div>
+      </header>
+
+      {editando && editable && <PanelEditar doc={doc} quien={quien} onGuardado={(x) => { onGuardado(x); setEditando(false); }} onBorrar={onBorrar} />}
+
+      <div className="wiki-visor__marco">
+        {doc.archivoPath ? (
+          urlPdf === undefined ? <p className="wiki-nota wiki-nota--centro">Abriendo el PDF…</p>
+            : urlPdf === null ? (
+              <div className="wiki-hoja__cuerpo">
+                <h2 className="wiki-h2">No se pudo abrir el PDF.</h2>
+                <p className="t-sm t-muted">Puede ser la conexión, o que ya no tengas acceso a esta sección. El archivo sigue guardado.</p>
+              </div>
+            ) : <iframe src={urlPdf} title={doc.titulo} className="wiki-iframe" />
+        ) : emb?.embed ? (
+          <>
+            {/* Sin `sandbox`: Google no se dibuja en un marco restringido, y lo hace en silencio (medido en Blue OS). */}
+            <iframe
+              src={emb.embed} title={doc.titulo} className="wiki-iframe"
+              allow="autoplay; fullscreen; clipboard-write" allowFullScreen referrerPolicy="strict-origin-when-cross-origin"
+            />
+            <p className="wiki-visor__pie">
+              ¿Ves «Necesitás acceso»? El documento no está compartido con tu cuenta de Google: pedíselo al dueño del documento o abrilo en Google.
+            </p>
+          </>
+        ) : (
+          <div className="wiki-hoja__cuerpo">
+            <h2 className="wiki-h2">Este documento se abre en otra pestaña.</h2>
+            <p className="t-sm t-muted">Su sitio no deja mostrarlo adentro de la app. Los de Google (documentos, hojas, presentaciones y archivos de Drive) y los PDF sí se ven acá.</p>
+            {doc.enlace && <p className="wiki-enlace-crudo">{doc.enlace}</p>}
+            {doc.enlace && (
+              <a className="hk-btn hk-btn--primary" href={doc.enlace} target="_blank" rel="noopener noreferrer">
+                <ExternalLink size={15} aria-hidden /> Abrir el documento
+              </a>
+            )}
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
+
+/* ---------- Editar: el nombre y de dónde sale ---------- */
+function PanelEditar({ doc, quien, onGuardado, onBorrar }: { doc: DocumentoWiki; quien: string; onGuardado: (d: DocumentoWiki) => void; onBorrar: () => void }) {
+  const toast = useToast();
+  const [titulo, setTitulo] = useState(doc.titulo);
+  const [enlace, setEnlace] = useState(doc.enlace ?? "");
+  const [guardando, setGuardando] = useState(false);
+  const [reemplazando, setReemplazando] = useState(false);
+  const esEnlace = !doc.archivoPath;
+  const enlaceMal = esEnlace && !/^https?:\/\/\S+$/.test(enlace.trim());
+  const cambioTitulo = titulo.trim() !== "" && titulo.trim() !== doc.titulo;
+  const cambioEnlace = esEnlace && enlace.trim() !== (doc.enlace ?? "");
+
+  const guardar = async () => {
+    setGuardando(true);
+    try {
+      onGuardado(await guardarDocumento(doc, { ...(cambioTitulo ? { titulo: titulo.trim() } : {}), ...(cambioEnlace ? { enlace: enlace.trim() } : {}) }, quien));
+      toast("Guardado.");
+    } catch (e) { toast(e instanceof Error ? e.message : "No se pudo guardar.", "err"); }
+    finally { setGuardando(false); }
+  };
+
+  /* Sube el nuevo, apunta el documento al nuevo y recién ahí borra el viejo: si algo falla en el medio, nunca queda apuntando a la nada. */
+  const reemplazarPdf = async (file: File) => {
+    setReemplazando(true);
+    const viejo = doc.archivoPath;
+    try {
+      const sub = await subirPdf(doc.seccionId, file);
+      onGuardado(await guardarDocumento(doc, { enlace: null, archivoPath: sub.path, archivoNombre: sub.nombre, archivoTamano: sub.tamano }, quien));
+      if (viejo && viejo !== sub.path) await borrarPdf(viejo);
+      toast("PDF reemplazado.");
+    } catch (e) { toast(e instanceof Error ? e.message : "No se pudo reemplazar el PDF.", "err"); }
+    finally { setReemplazando(false); }
+  };
+
+  return (
+    <div className="wiki-editar">
+      <label className="wiki-editar__campo">
+        <span className="hk-label">Cómo se llama en el índice</span>
+        <Input value={titulo} onChange={(e) => setTitulo(e.currentTarget.value)} maxLength={200} />
+      </label>
+      {esEnlace && (
+        <label className="wiki-editar__campo wiki-editar__campo--ancho">
+          <span className="hk-label">Dirección del documento</span>
+          <Input value={enlace} onChange={(e) => setEnlace(e.currentTarget.value)} inputMode="url" error={enlaceMal} />
+        </label>
+      )}
+      <div className="wiki-editar__botones">
+        <Button sm variante="brand" cargando={guardando} disabled={enlaceMal || (!cambioTitulo && !cambioEnlace)} onClick={() => void guardar()}>Guardar</Button>
+        {doc.archivoPath && (
+          <label className="hk-btn hk-btn--secondary hk-btn--sm">
+            {reemplazando ? "Subiendo…" : "Reemplazar el PDF"}
+            <input type="file" accept="application/pdf" hidden disabled={reemplazando}
+              onChange={(e) => { const f = e.currentTarget.files?.[0]; e.currentTarget.value = ""; if (f) void reemplazarPdf(f); }} />
+          </label>
+        )}
+        <Button sm variante="ghost" icono={<Trash2 size={14} />} onClick={onBorrar}>Quitar</Button>
+      </div>
+      {enlaceMal && <p className="hk-help hk-help--error">La dirección tiene que empezar con http:// o https://.</p>}
+    </div>
+  );
+}
+
+/* ---------- Agregar: un enlace o un PDF ---------- */
+function FormNuevo({ seccion, docsSeccion, quien, onListo, onCancelar }: {
+  seccion: SeccionWiki | null; docsSeccion: DocumentoWiki[]; quien: string;
+  onListo: (d: DocumentoWiki) => void; onCancelar: () => void;
+}) {
+  const grupos = useMemo(() => gruposDe(docsSeccion), [docsSeccion]);
+  const [grupo, setGrupo] = useState<string | null>(null);
+  const [modo, setModo] = useState<"enlace" | "pdf">("enlace");
+  const [titulo, setTitulo] = useState("");
+  const [enlace, setEnlace] = useState("");
+  const [archivo, setArchivo] = useState<File | null>(null);
+  const [guardando, setGuardando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const urlMal = modo === "enlace" && enlace.trim().length > 0 && !/^https?:\/\/\S+$/.test(enlace.trim());
+  const pesaDeMas = !!archivo && archivo.size > MAX_PDF_BYTES;
+  const tituloFinal = titulo.trim() || (modo === "pdf" && archivo ? archivo.name.replace(/\.pdf$/i, "") : "");
+  const listo = !!seccion && tituloFinal.length > 0 && !urlMal && !pesaDeMas && (modo === "enlace" ? enlace.trim().length > 0 : !!archivo);
+
+  const guardar = async () => {
+    if (!seccion || !listo) return;
+    setGuardando(true); setError(null);
+    const lugar = { grupo, orden: ordenAlFinal(docsSeccion, grupo) };
+    try {
+      if (modo === "pdf" && archivo) {
+        const sub = await subirPdf(seccion.id, archivo);
+        try { onListo(await crearDocumento(seccion.id, { titulo: tituloFinal, archivo: sub, ...lugar }, quien)); }
+        catch (e) { await borrarPdf(sub.path); throw e; }
+      } else {
+        onListo(await crearDocumento(seccion.id, { titulo: tituloFinal, enlace: enlace.trim(), ...lugar }, quien));
+      }
+    } catch (e) { setError(e instanceof Error ? e.message : "No se pudo agregar."); }
+    finally { setGuardando(false); }
+  };
+
+  return (
+    <div className="wiki-hoja">
+      <div className="wiki-hoja__cuerpo wiki-hoja__cuerpo--form">
+        <p className="wiki-visor__donde">{seccion?.nombre ?? "Sin sección"}</p>
+        <h1 className="wiki-h1">Agregar un documento</h1>
+        <p className="t-sm t-muted">Los documentos no se escriben acá: se enlazan o se suben. Lo que está en Drive se pega como enlace; un PDF suelto se sube.</p>
+
+        {grupos.length > 0 && (
+          <div className="wiki-form__bloque">
+            <span className="hk-label">Subsección</span>
+            <div className="wiki-pastillas">
+              <button type="button" className={`wiki-pastilla${grupo === null ? " is-on" : ""}`} onClick={() => setGrupo(null)}>Sin subsección</button>
+              {grupos.map((g) => <button key={g} type="button" className={`wiki-pastilla${grupo === g ? " is-on" : ""}`} onClick={() => setGrupo(g)}>{g}</button>)}
+            </div>
+          </div>
+        )}
+
+        <div className="wiki-form__bloque"><div className="wiki-pastillas" role="tablist" aria-label="De dónde sale el documento">
+          <button type="button" role="tab" aria-selected={modo === "enlace"} className={`wiki-pastilla${modo === "enlace" ? " is-on" : ""}`} onClick={() => setModo("enlace")}>Pegar un enlace</button>
+          <button type="button" role="tab" aria-selected={modo === "pdf"} className={`wiki-pastilla${modo === "pdf" ? " is-on" : ""}`} onClick={() => setModo("pdf")}>Subir un PDF</button>
+        </div></div>
+
+        {modo === "enlace" ? (
+          <label className="wiki-form__bloque">
+            <span className="hk-label">Dirección del documento</span>
+            <Input value={enlace} onChange={(e) => setEnlace(e.currentTarget.value)} placeholder="https://docs.google.com/document/d/…" inputMode="url" autoFocus error={urlMal} />
+            <span className={`hk-help${urlMal ? " hk-help--error" : ""}`}>{urlMal ? "Tiene que empezar con http:// o https://." : "Los de Google y los de Drive se ven acá adentro. El resto se abre en otra pestaña."}</span>
+          </label>
+        ) : (
+          <div className="wiki-form__bloque">
+            <span className="hk-label">El archivo</span>
+            <div className="wiki-archivo">
+              <label className="hk-btn hk-btn--secondary hk-btn--sm">
+                {archivo ? "Elegir otro" : "Elegir un PDF"}
+                <input type="file" accept="application/pdf" hidden onChange={(e) => { const f = e.currentTarget.files?.[0] ?? null; e.currentTarget.value = ""; setArchivo(f); }} />
+              </label>
+              <span className={`t-sm ${archivo ? "" : "t-subtle"}`}>{archivo ? `${archivo.name} · ${pesoLegible(archivo.size)}` : "Todavía no elegiste ninguno."}</span>
+            </div>
+            <span className={`hk-help${pesaDeMas ? " hk-help--error" : ""}`}>{pesaDeMas ? "Pasa los 100 MB: subilo a Drive y pegá el enlace." : "Sólo PDF, hasta 100 MB. Lo ve quien vea esta sección."}</span>
+          </div>
+        )}
+
+        <label className="wiki-form__bloque">
+          <span className="hk-label">Cómo se llama en el índice{modo === "pdf" && archivo ? " (opcional)" : ""}</span>
+          <Input value={titulo} onChange={(e) => setTitulo(e.currentTarget.value)} maxLength={200}
+            placeholder={modo === "pdf" && archivo ? archivo.name.replace(/\.pdf$/i, "") : "Oferta vigente: precios y garantía"} />
+        </label>
+
+        {error && <p className="hk-help hk-help--error" role="alert">{error}</p>}
+        <div className="wiki-form__botones">
+          <Button variante="primary" cargando={guardando} disabled={!listo} onClick={() => void guardar()}>Agregar</Button>
+          <Button variante="ghost" onClick={onCancelar} disabled={guardando}>Cancelar</Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ---------- El Drive de la empresa ---------- */
+function PanelDrive({ local, secciones, quien, onCerrar, onCambio }: {
+  local: boolean; secciones: SeccionWiki[]; quien: string; onCerrar: () => void; onCambio: () => void;
+}) {
+  const toast = useToast();
+  const [estado, setEstado] = useState<EstadoDrive | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [vuelta, setVuelta] = useState(0);
+  const [link, setLink] = useState("");
+  const [seccionId, setSeccionId] = useState<string>(secciones[0]?.id ?? "");
+  const [ocupado, setOcupado] = useState<null | "conectar" | "agregar" | "actualizar" | "desconectar">(null);
+  const [aQuitar, setAQuitar] = useState<{ id: string; nombre: string } | null>(null);
+  const [desconectar, setDesconectar] = useState(false);
+  const primera = useRef(true);
+
+  useEffect(() => {
+    if (local) return;
+    let vivo = true;
+    estadoDrive().then((e) => { if (vivo) { setEstado(e); setError(null); } }).catch((e: unknown) => { if (vivo) setError(e instanceof Error ? e.message : String(e)); });
+    return () => { vivo = false; };
+  }, [local, vuelta]);
+  useEffect(() => { if (primera.current && secciones[0] && !seccionId) { primera.current = false; setSeccionId(secciones[0].id); } }, [secciones, seccionId]);
+
+  const resumen = (r: { nuevos: number; renombrados: number; textos: number; quitados: number; errores: string[] }) =>
+    [r.nuevos && `${r.nuevos} nuevos`, r.renombrados && `${r.renombrados} renombrados`, r.textos && `${r.textos} textos al día`, r.quitados && `${r.quitados} ya no están`]
+      .filter(Boolean).join(" · ") || (r.errores.length ? "" : "Todo estaba al día");
+
+  const correr = async (cual: NonNullable<typeof ocupado>, fn: () => Promise<void>) => {
+    setOcupado(cual);
+    try { await fn(); } catch (e) { toast(e instanceof Error ? e.message : String(e), "err"); }
+    finally { setOcupado(null); setVuelta((v) => v + 1); }
+  };
+
+  const nombreSeccion = (id: string) => secciones.find((s) => s.id === id)?.nombre ?? "Sección que ya no está";
+
+  return (
+    <div className="wiki-hoja">
+      <Confirmar
+        abierto={!!aQuitar} onCerrar={() => setAQuitar(null)} confirmarTexto="Dejar de seguir"
+        titulo={aQuitar ? `¿Dejar de seguir «${aQuitar.nombre}»?` : ""}
+        texto="Los documentos que ya trajo se quedan en la documentación; sólo deja de traer lo nuevo y los cambios de nombre."
+        onConfirmar={() => { const c = aQuitar; if (c) void correr("agregar", async () => { await quitarCarpeta(c.id); toast("Ya no se sigue esa carpeta."); }); }}
+      />
+      <Confirmar
+        abierto={desconectar} onCerrar={() => setDesconectar(false)} confirmarTexto="Desconectar"
+        titulo="¿Desconectar el Drive?"
+        texto="La documentación deja de actualizarse sola y de traer el texto para buscar. Los documentos que ya están se quedan y el visor los sigue mostrando."
+        onConfirmar={() => void correr("desconectar", async () => { await desconectarDrive(); toast("Drive desconectado."); })}
+      />
+      <div className="wiki-hoja__cuerpo wiki-hoja__cuerpo--form">
+        <div className="wiki-drive__cabeza">
+          <h1 className="wiki-h1">Drive de la empresa</h1>
+          <Button sm variante="ghost" icono={<X size={14} />} onClick={onCerrar}>Cerrar</Button>
+        </div>
+        <p className="t-sm t-muted">
+          Se conecta una vez con la cuenta de Google que tiene el Drive de Apicanta (permiso de sólo lectura). Después elegís qué carpetas seguir:
+          cada 15 minutos aparece lo nuevo, se actualizan los nombres y se trae el texto para poder buscar adentro de todos los documentos.
+        </p>
+
+        {local && <div className="wiki-aviso"><AlertTriangle size={15} aria-hidden /> Esta es la app local, sin base: el Drive se conecta en la app de verdad.</div>}
+        {error && <div className="wiki-aviso wiki-aviso--error" role="alert"><AlertTriangle size={15} aria-hidden /> {error}</div>}
+        {!local && !estado && !error && <p className="wiki-nota">Mirando la conexión…</p>}
+
+        {estado && (
+          <>
+            <div className="wiki-tarjeta wiki-drive__conexion">
+              <div>
+                <h2 className="wiki-h2">{estado.conectado ? "Conectado" : "Sin conectar"}</h2>
+                <p className="t-sm t-muted">
+                  {!estado.configurado ? "Falta el cliente de Google en el proyecto (GOOGLE_CLIENT_ID y GOOGLE_CLIENT_SECRET)."
+                    : estado.conectado ? `Con ${estado.cuenta ?? "una cuenta de Google"}${estado.conectadoEn ? `, ${relativo(estado.conectadoEn)}` : ""}${estado.conectadoPor ? ` (lo conectó ${estado.conectadoPor})` : ""}.`
+                      : "Entrá con la cuenta de Google que tiene las carpetas de la empresa."}
+                </p>
+              </div>
+              {estado.configurado && (estado.conectado ? (
+                <div className="wiki-drive__botones">
+                  <Button sm variante="secondary" icono={<RefreshCw size={14} />} cargando={ocupado === "actualizar"}
+                    onClick={() => void correr("actualizar", async () => { const r = await actualizarDesdeDrive(); toast(r.resultado.errores[0] ?? resumen(r.resultado), r.resultado.errores.length ? "err" : "ok"); onCambio(); })}>
+                    Actualizar ahora
+                  </Button>
+                  <Button sm variante="ghost" onClick={() => setDesconectar(true)} disabled={!!ocupado}>Desconectar</Button>
+                </div>
+              ) : (
+                <Button variante="brand" icono={<HardDrive size={15} />} cargando={ocupado === "conectar"}
+                  onClick={() => void correr("conectar", async () => { const r = await conectarDrive(quien); window.location.href = r.url; })}>
+                  Conectar el Drive
+                </Button>
+              ))}
+            </div>
+
+            {estado.conectado && (
+              <div className="wiki-tarjeta">
+                <h2 className="wiki-h2">Carpetas que se siguen</h2>
+                {estado.carpetas.length === 0 && <p className="t-sm t-muted">Todavía ninguna. Pegá el link de una carpeta del Drive y elegí en qué sección van sus documentos.</p>}
+                {estado.carpetas.length > 0 && (
+                  <ul className="wiki-carpetas">
+                    {estado.carpetas.map((c) => (
+                      <li key={c.id} className="wiki-carpeta">
+                        <FolderSync size={16} aria-hidden className="wiki-carpeta__ico" />
+                        <div className="wiki-carpeta__datos">
+                          <span className="t-strong">{c.nombre || c.id}</span>
+                          <span className="t-sm t-subtle">
+                            {nombreSeccion(c.seccionId)} · {c.documentos} {c.documentos === 1 ? "documento" : "documentos"} · {c.ultimaPasada ? `revisada ${relativo(c.ultimaPasada)}` : "todavía no se revisó"}
+                          </span>
+                          {c.ultimoError && <span className="t-sm wiki-carpeta__error">{c.ultimoError}</span>}
+                        </div>
+                        <a className="wiki-accion" href={`https://drive.google.com/drive/folders/${c.id}`} target="_blank" rel="noopener noreferrer" title="Abrir en Drive" aria-label={`Abrir ${c.nombre} en Drive`}><ExternalLink size={14} /></a>
+                        <button type="button" className="wiki-accion wiki-accion--peligro" title="Dejar de seguir" aria-label={`Dejar de seguir ${c.nombre}`} onClick={() => setAQuitar({ id: c.id, nombre: c.nombre || c.id })}><X size={14} /></button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <div className="wiki-drive__agregar">
+                  <label className="wiki-editar__campo wiki-editar__campo--ancho">
+                    <span className="hk-label">Link de la carpeta</span>
+                    <Input value={link} onChange={(e) => setLink(e.currentTarget.value)} placeholder="https://drive.google.com/drive/folders/…" inputMode="url" />
+                  </label>
+                  <label className="wiki-editar__campo">
+                    <span className="hk-label">Va en la sección</span>
+                    <select className="wiki-select" value={seccionId} onChange={(e) => setSeccionId(e.currentTarget.value)}>
+                      {secciones.map((s) => <option key={s.id} value={s.id}>{s.nombre}</option>)}
+                    </select>
+                  </label>
+                  <Button variante="primary" icono={<Plus size={15} />} cargando={ocupado === "agregar"} disabled={!link.trim() || !seccionId}
+                    onClick={() => void correr("agregar", async () => {
+                      const r = await agregarCarpeta(link, seccionId);
+                      setLink("");
+                      toast(`«${r.carpeta?.nombre ?? "Carpeta"}» agregada. ${resumen(r.resultado)}`.trim());
+                      onCambio();
+                    })}>
+                    Seguir la carpeta
+                  </Button>
+                </div>
+                <p className="t-sm t-subtle">Cada subcarpeta queda como subsección. Entran documentos, hojas y presentaciones de Google, PDFs y Word; no imágenes ni videos.</p>
+                {estado.ultimaPasada && <p className="t-sm t-subtle">Última revisión: {relativo(estado.ultimaPasada)}.</p>}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

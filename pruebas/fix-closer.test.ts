@@ -275,7 +275,8 @@ test("una llamada cancelada o en no-show sin estado no queda «tarde» por la ma
 /* ---------- 2. El menú del closer ---------- */
 
 const acceso = (areas: AreasDeTipo, soloLoSuyo: boolean): MiAcceso => ({ tipo: "x", nombre: "x", areas, soloLoSuyo });
-const rutas = (a: MiAcceso) => navPara(a).flatMap((g) => g.items.map((i) => i.href));
+/* Sin Documentación, que la ve todo el que ve algo y va al final de cada menú (07/12; su prueba está en wiki.test.ts). */
+const rutas = (a: MiAcceso) => navPara(a).flatMap((g) => g.items.map((i) => i.href)).filter((h) => h !== "/documentacion");
 
 test("«Cargar venta» y «Cerrar el día» sólo están en el menú del closer si su tipo edita Ventas y el CRM; «Mis llamadas», con verlo alcanza", () => {
   assert.deepEqual(rutas(acceso({ crm: "editar", ventas: "editar" }, true)), ["/mis-llamadas", "/mi-panel", "/crm", "/agenda", "/ventas", "/cerrar-el-dia", "/cargar-venta"]);

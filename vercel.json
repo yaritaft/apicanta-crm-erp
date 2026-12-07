@@ -60,6 +60,10 @@
     {
       "path": "/api/cron/telegram-programados",
       "schedule": "* * * * *"
+    },
+    {
+      "path": "/api/cron/wiki-drive",
+      "schedule": "7,22,37,52 * * * *"
     }
   ]
 }

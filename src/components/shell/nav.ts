@@ -4,7 +4,7 @@ import {
   ClipboardCheck, PhoneCall, ListChecks, FileInput, UserRound, CalendarCheck, TrendingUp, ArrowLeftRight, GitMerge, MessagesSquare, ChartLine,
   CircleDollarSign,
 } from "lucide-react";
-import { MessageCircleQuestion, Mic, Send, SquareKanban } from "lucide-react";
+import { BookOpen, MessageCircleQuestion, Mic, Send, SquareKanban } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { esCuentaDeCloser, nivelDeRuta, nivelEn, type MiAcceso } from "@/lib/permisos";
 
@@ -18,6 +18,14 @@ export interface ItemNav {
   edita?: boolean;
 }
 export interface GrupoNav { titulo: string; items: ItemNav[] }
+
+/* La wiki (07/12, traída de Blue OS): los documentos del Drive de la empresa, leídos adentro de la app y al día. La ve todo el que entra
+   (la base esconde las secciones que no le tocan), así que va al final de cada menú en su propio grupo y nunca es la pantalla de inicio. */
+export const RUTA_DOCUMENTACION = "/documentacion";
+const GRUPO_EMPRESA: GrupoNav = {
+  titulo: "Empresa",
+  items: [{ href: RUTA_DOCUMENTACION, texto: "Documentación", icono: BookOpen, ayuda: "Los documentos de la empresa (la oferta vigente, los guiones, los manuales): se leen acá, al día con el Drive, y se busca adentro de todos" }],
+};
 
 export const NAV: GrupoNav[] = [
   {
@@ -87,7 +95,7 @@ export const NAV: GrupoNav[] = [
       { href: "/equipo", texto: "Equipo y honorarios", icono: Banknote, ayuda: "Quién es quién, con qué entra a la app y cuánto cobra" },
       { href: "/ajustes", texto: "Ajustes", icono: Settings, ayuda: "Cómo funciona la app: el catálogo, el CRM, las conexiones y los datos" },
     ],
-  },
+  },  GRUPO_EMPRESA,
 ];
 
 /* El menú del closer (una cuenta que ve sólo lo suyo): pocas entradas y nada
@@ -110,7 +118,7 @@ export const NAV_CLOSER: GrupoNav[] = [
       { href: "/cerrar-el-dia", texto: "Cerrar el día", icono: ClipboardCheck, ayuda: "Pasá por tus llamadas y contá cómo terminó cada una", edita: true },
       { href: "/cargar-venta", texto: "Cargar venta", icono: HandCoins, ayuda: "Cargá una venta nueva: pasa a cliente", edita: true },
     ],
-  },
+  },  GRUPO_EMPRESA,
 ];
 
 export const TODOS_LOS_ITEMS = [...NAV, ...NAV_CLOSER].flatMap((g) => g.items);
@@ -162,5 +170,5 @@ export function inicioPara(a: MiAcceso | null): string {
   /* Customer Success (Alumnos y Clientes, sin Dashboard, CRM ni Ventas)
      arranca en Mi panel (lo que le toca hoy), no en Clientes. */
   if (nivelDeRuta(a, "/alumnos") > 0 && ["/panel", "/crm", "/leads", "/ventas"].every((r) => nivelDeRuta(a, r) === 0)) return "/mi-panel";
-  return navPara(a)[0]?.items[0]?.href ?? "/panel";
+  return navPara(a).flatMap((g) => g.items).find((i) => i.href !== RUTA_DOCUMENTACION)?.href ?? "/panel";
 }

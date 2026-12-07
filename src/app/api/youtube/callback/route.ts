@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { nubeServidor } from "@/lib/servidor";
 import { analyticsConfigurado, canalPropio, canjearCodigo, leerEstado } from "@/lib/youtube-analytics";
+import { cuentaDeDrive } from "@/lib/wiki-drive-servidor";
 
 /* Vuelta de Google con el permiso del canal: se canjea por un refresh
    token y se guarda en yt_conexion (sólo la lee el servidor). */
@@ -14,7 +15,7 @@ export async function GET(req: Request) {
   const estado = leerEstado(url.searchParams.get("state"));
   const volver = (resultado: string) => {
     const destino = new URL(estado?.volver ?? "/webinars", origen);
-    destino.searchParams.set("youtube", resultado);
+    destino.searchParams.set(estado?.para === "drive" ? "drive" : "youtube", resultado);
     return NextResponse.redirect(destino.toString());
   };
 
@@ -29,6 +30,17 @@ export async function GET(req: Request) {
   /* Sin refresh token no sirve: el acceso dura una hora. Pasa si la cuenta
      ya había dado permiso y Google no lo repitió. */
   if (!t.refresh) return volver("sin-permiso-largo");
+
+  /* El Drive de la wiki: el mismo cliente y la misma vuelta, otro permiso (lib/wiki-drive-servidor.ts). */
+  if (estado.para === "drive") {
+    const db = nubeServidor();
+    if (!db) return volver("sin-base");
+    const cuenta = await cuentaDeDrive(t.acceso);
+    const r = await db.from("drive_conexion").upsert({
+      id: "drive", refreshToken: t.refresh, cuenta, conectadoPor: estado.quien ?? null, conectadoEn: new Date().toISOString(),
+    });
+    return volver(r.error ? "error-base" : "conectado");
+  }
 
   const canal = await canalPropio(t.acceso);
   if (!canal.id) return volver("sin-canal");

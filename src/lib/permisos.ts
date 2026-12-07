@@ -378,6 +378,9 @@ const RUTAS_TAMBIEN: Record<string, AreaId[]> = {
   "/mi-panel": ["alumnos"],
   /* Ajustes → Catálogo → Cuentas recaudadoras lo usa también Finanzas; el resto de las secciones las filtra la propia pantalla. */
   "/ajustes": ["finanzas"],
+  /* Documentación (la wiki, 07/12): la lee cualquiera que vea algo de la app; la base esconde las secciones que no le tocan (wiki_ve) y
+     editar es sólo de los dueños y de quien edita Ajustes (wiki_edita), no de este nivel. */
+  "/documentacion": ["panel", "leads", "crm", "ventas", "clientes", "webinars", "marketing", "alumnos", "finanzas", "cash", "liquidacion"],
 };
 
 /* De qué área es cada pantalla, por el comienzo de la ruta. "equipo" es
@@ -412,6 +415,7 @@ const RUTAS: [string, AreaId | "equipo"][] = [
   ["/conciliacion", "finanzas"],
   ["/equipo", "equipo"],
   ["/ajustes", "ajustes"],
+  ["/documentacion", "ajustes"],
 ];
 
 /** Todas las áreas que dejan ver una pantalla: la suya y, si las tiene, las de `RUTAS_TAMBIEN`. */

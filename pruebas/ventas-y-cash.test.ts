@@ -45,7 +45,8 @@ test("quien tiene sólo «Ventas y cash» lee lo vendido y lo cobrado, y nada de
   for (const t of SENSIBLES) assert.equal(puedeLeer(a, t), false, t);
   for (const t of Object.keys(EDITAN)) assert.equal(puedeEditar(a, t), false, `no edita ${t}`);
   const menu = navPara(a).flatMap((g) => g.items.map((i) => i.href));
-  assert.deepEqual(menu, ["/finanzas/ventas-y-cash"], "su menú es esa pantalla y nada más");
+  /* Y Documentación, que la ve todo el que ve algo (07/12). */
+  assert.deepEqual(menu, ["/finanzas/ventas-y-cash", "/documentacion"], "su menú es esa pantalla y nada más");
 });
 
 test("quien ve Finanzas ya ve Ventas y cash, y al revés no", () => {
