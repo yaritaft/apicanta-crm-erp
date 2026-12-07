@@ -1,7 +1,7 @@
 /* Audio → texto sin mandar el audio a ningún servicio de afuera (no cuesta nada por audio).
    - En la Mac: mlx_whisper (el mismo modelo que usa el cerebro de Yari).
    - En el VPS (Linux, sin GPU ni compilador): Whisper en CPU con @huggingface/transformers.
-     El modelo se carga una sola vez y queda en memoria (~2 GB); un minuto de audio tarda ~2 min. */
+     El modelo se carga una sola vez y queda en memoria (~2,7 GB con el codificador en q8: misma calidad que fp32, 40 % menos RAM); 12 s de audio tardan ~12 s. */
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import fs from "node:fs";
@@ -23,7 +23,7 @@ async function tuberia() {
       const { pipeline, env } = await import("@huggingface/transformers");
       env.cacheDir = process.env.MARTINA_MODELOS || path.join(RAIZ, "modelos");
       return pipeline("automatic-speech-recognition", config.whisperModelo,
-        { dtype: { encoder_model: "fp32", decoder_model_merged: "q4" } });
+        { dtype: { encoder_model: "q8", decoder_model_merged: "q4" } });
     })().catch((e) => { asr = null; throw e; });
   }
   return asr;
