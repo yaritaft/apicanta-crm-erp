@@ -34,3 +34,12 @@
 .tgp-onoff--on .tgp-onoff__texto { color: var(--success, #1a7f4b); }
 .tgp-onoff--grande .tgp-onoff__texto { font-size: 16px; }
 .tgp-onoff-fila { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border: 1px solid var(--border, var(--surface-300)); border-radius: var(--radius-lg); }
+
+/* Todas las semanas o sólo en fechas puntuales (07/12). */
+.tgp-modo { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+.tgp-modo__op { display: flex; flex-direction: column; gap: 2px; padding: var(--space-3) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface-100); color: var(--ink); text-align: left; cursor: pointer; font: inherit; }
+.tgp-modo__op span { font-size: 13px; color: var(--ink-subtle); }
+.tgp-modo__op:hover { border-color: var(--brand); }
+.tgp-modo__op--on { border-color: var(--brand); box-shadow: inset 0 0 0 1px var(--brand); background: color-mix(in srgb, var(--brand) 8%, var(--surface-100)); }
+.tgp-modo__op:focus:not(:focus-visible) { outline: none; }
+@media (max-width: 560px) { .tgp-modo { grid-template-columns: 1fr; } }

@@ -114,7 +114,15 @@ function ejemplo(): Pick<DatosMensajes, "programados" | "envios" | "info"> {
       { ...base, id: `tgp_${d}_15`, orden: 50 + i * 10, nombre: `${n}: en 15 minutos empieza`, grupos: [...g], dias: [d], hora: "17:45", texto: `⏰ En 15 minutos iniciamos la clase. ¡Te esperamos!\n{${z}}` },
       { ...base, id: `tgp_${d}_vivo`, orden: 80 + i * 10, nombre: `${n}: estamos en vivo`, grupos: [...g], dias: [d], hora: "18:00", texto: `🔴 ¡Estamos en vivo! Sumate: {${z}}` },
     ]),
+    /* Lili (07/12): las salas de Hackear AI del 9 y 16/12 pasan al viernes 11 y 18. */
+    { ...base, id: "tgp_ia_cambio_dic", orden: 200, nombre: "Aviso: las clases de Hackear IA del 9 y 16/12 pasan al viernes", grupos: [IA], dias: [], fechas: ["2026-12-09", "2026-12-16"], hora: "10:00",
+      texto: "📢 Aviso importante – Modificación de fechas de clases\n\nCLASES HACKEAR IA\n\nLas clases de los miércoles 9 y 16 de diciembre pasan al viernes 11 y 18.\n🕕 18:00 h (Argentina), misma sala de Zoom." },
+    { ...base, id: "tgp_ia_vie_manana_dic", orden: 210, nombre: "Viernes 11 y 18/12: hoy a las 18 h es la sala de IA", grupos: [IA], dias: [], fechas: ["2026-12-11", "2026-12-18"], hora: "10:00",
+      texto: "🤖 Buen día! Hoy viernes a las 18 h (Argentina) es la sala exclusiva de IA.\nLink de la sala: {zoom_miercoles}" },
+    { ...base, id: "tgp_ia_vie_15_dic", orden: 220, nombre: "Viernes 11 y 18/12: en 15 minutos empieza", grupos: [IA], dias: [], fechas: ["2026-12-11", "2026-12-18"], hora: "17:45", texto: "⏰ En 15 minutos iniciamos la clase.\n{zoom_miercoles}" },
+    { ...base, id: "tgp_ia_vie_vivo_dic", orden: 230, nombre: "Viernes 11 y 18/12: estamos en vivo", grupos: [IA], dias: [], fechas: ["2026-12-11", "2026-12-18"], hora: "18:00", texto: "🔴 Estamos en vivo! Sumate: {zoom_miercoles}" },
   ];
+  for (const p of programados) if (p.dias.includes(3)) p.saltear = ["2026-12-09", "2026-12-16"];
   return {
     programados: programados.map((p) => ({ ...p, horas: [p.hora] })),
     envios: [],

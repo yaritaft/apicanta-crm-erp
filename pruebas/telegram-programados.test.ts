@@ -2,7 +2,7 @@ import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
-  completarTexto, cuandoEs, cuandoSale, enArgentina, idDeEnvio, instanteDe, noSalieron, pendientesAhora, problemaDe, proximoEnvio, variablesSinValor,
+  completarTexto, cuandoEs, cuandoSale, enArgentina, esPorFechas, idDeEnvio, yaTermino, instanteDe, noSalieron, pendientesAhora, problemaDe, proximoEnvio, variablesSinValor,
   type MensajeProgramado,
 } from "@/lib/telegram-programados";
 import { pasadaDeProgramados } from "@/lib/telegram-programados-servidor";
@@ -71,6 +71,37 @@ test("el próximo envío y los textos de la pantalla", () => {
   assert.equal(cuandoEs(LUNES_10, LUNES_10 - 3600_000), "hoy a las 10:00");
   assert.equal(cuandoEs(LUNES_10 + 86_400_000, LUNES_10), "mañana a las 10:00");
   assert.equal(cuandoEs(LUNES_10 + 3 * 86_400_000, LUNES_10), "el jueves 10/12 a las 10:00");
+});
+
+/* Lili (07/12): las salas de Hackear AI de los miércoles 9 y 16/12 pasan al viernes 11 y 18. Mensajes que salen sólo esas fechas. */
+test("un mensaje de fechas puntuales sale sólo esos días, a cada hora, y después no sale más", () => {
+  const VIE_11_10 = instanteDe("2026-12-11", "10:00");
+  const p = msj({ id: "tgp_vie", dias: [], fechas: ["2026-12-18", "2026-12-11"], hora: "10:00", horas: ["10:00", "17:45", "18:00"] });
+  assert.ok(esPorFechas(p));
+  assert.equal(pendientesAhora([p], new Map(), VIE_11_10).length, 2, "el viernes 11 a las 10, a los dos grupos");
+  assert.equal(pendientesAhora([p], new Map(), instanteDe("2026-12-11", "17:45")).length, 2, "y a las 17:45");
+  assert.equal(pendientesAhora([p], new Map(), instanteDe("2026-12-04", "10:00")).length, 0, "el viernes anterior, no");
+  assert.equal(pendientesAhora([p], new Map(), instanteDe("2026-12-25", "10:00")).length, 0, "el viernes 25, tampoco");
+  assert.equal(pendientesAhora([msj({ dias: [5], fechas: ["2026-12-11"] })], new Map(), instanteDe("2026-12-25", "10:00")).length, 0, "con fechas, los días de la semana no cuentan");
+  assert.equal(proximoEnvio(p, LUNES_10), VIE_11_10);
+  assert.equal(proximoEnvio(p, instanteDe("2026-12-11", "18:00")), instanteDe("2026-12-18", "10:00"));
+  assert.equal(proximoEnvio(p, instanteDe("2026-12-18", "18:00")), null, "después del último, ninguno");
+  assert.equal(yaTermino(p, instanteDe("2026-12-18", "18:10")), false, "todavía en la ventana del último");
+  assert.equal(yaTermino(p, instanteDe("2026-12-18", "18:15")), true);
+  assert.equal(yaTermino(msj(), LUNES_10 + 900 * 86_400_000), false, "los semanales nunca terminan");
+  assert.equal(cuandoSale(p), "Sólo el viernes 11/12 y el viernes 18/12 a las 10:00, 17:45 y 18:00");
+  assert.equal(problemaDe({ ...p, texto: "Hola" }), null, "sin días pero con fechas, se puede guardar");
+  assert.match(problemaDe({ ...p, texto: "Hola", fechas: [] }) ?? "", /un día o una fecha/);
+  assert.match(problemaDe({ ...p, texto: "Hola", fechas: ["11/12/2026"] }) ?? "", /fecha mal escrita/);
+  const tarde = noSalieron([p], new Map(), VIE_11_10 + 20 * MIN);
+  assert.deepEqual(tarde.map((x) => x.hora), ["10:00", "10:00"], "si no salió a su hora, avisa igual que los semanales");
+});
+
+test("los de todas las semanas se saltean en las fechas que se mueven y vuelven después", () => {
+  const mie = msj({ id: "tgp_mie", dias: [3], saltear: ["2026-12-09", "2026-12-16"] });
+  assert.equal(pendientesAhora([mie], new Map(), instanteDe("2026-12-09", "10:00")).length, 0);
+  assert.equal(pendientesAhora([mie], new Map(), instanteDe("2026-12-16", "10:00")).length, 0);
+  assert.equal(proximoEnvio(mie, LUNES_10), instanteDe("2026-12-23", "10:00"), "vuelve el miércoles 23");
 });
 
 test("los links se completan solos y se frena lo que no se podría completar", () => {

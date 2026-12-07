@@ -26,8 +26,11 @@ export interface MensajeProgramado {
   /* Todas las horas a las que sale (Argentina, «HH:MM»), de menor a mayor. Juan Cruz (04/12): un mensaje puede salir a varias horas. */
   horas?: string[];
   activo: boolean;
-  /* Días en que no sale (un feriado), «aaaa-mm-dd». */
+  /* Días en que no sale (un feriado, una clase que se mueve), «aaaa-mm-dd». */
   saltear: string[];
+  /* Sólo esos días, «aaaa-mm-dd» (Lili, 07/12: las salas de Hackear AI del 9 y el 16/12 pasan al viernes). Con fechas, `dias` no
+     cuenta: sale esos días y nunca más. Vacío: sale todas las semanas los `dias`. */
+  fechas?: string[];
   orden: number;
   creadoEn?: string;
   creadoPor?: string | null;
@@ -73,6 +76,7 @@ export const NOMBRE_DIA_CORTO = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sá
 export const DIAS_EN_ORDEN = [1, 2, 3, 4, 5, 6, 0] as const;
 
 export const HORA_VALIDA = /^([01]\d|2[0-3]):[0-5]\d$/;
+export const FECHA_VALIDA = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 
 /** El día (aaaa-mm-dd), el día de la semana y los minutos desde las 0 h, en Argentina, de un instante. */
 export function enArgentina(ms: number): { fecha: string; dia: number; minutos: number } {
@@ -102,11 +106,29 @@ export function horasDe(p: Pick<MensajeProgramado, "hora" | "horas">): string[] 
   return [...new Set(l.filter((h) => HORA_VALIDA.test(h)))].sort();
 }
 
-type ParaCalendario = Pick<MensajeProgramado, "activo" | "dias" | "saltear" | "grupos" | "hora" | "horas">;
+type ParaCalendario = Pick<MensajeProgramado, "activo" | "dias" | "saltear" | "grupos" | "hora" | "horas" | "fechas">;
 
-/** Si le toca salir ese día (activo, ese día de la semana, no salteado, con grupos y alguna hora). */
+/** Las fechas puntuales en que sale, válidas, sin repetir y en orden (vacío: es de todas las semanas). */
+export function fechasDe(p: Pick<MensajeProgramado, "fechas">): string[] {
+  return [...new Set((p.fechas ?? []).filter((f) => FECHA_VALIDA.test(f)))].sort();
+}
+
+/** Si sale sólo en fechas puntuales (y no todas las semanas). */
+export const esPorFechas = (p: Pick<MensajeProgramado, "fechas">): boolean => fechasDe(p).length > 0;
+
+/** Si ese día está en su calendario, sin mirar si está prendido ni salteado: ese día de la semana o una de sus fechas. */
+const estaEnElCalendario = (p: Pick<MensajeProgramado, "dias" | "fechas">, fecha: string): boolean =>
+  esPorFechas(p) ? fechasDe(p).includes(fecha) : p.dias.includes(diaDeFecha(fecha));
+
+/** Si le toca salir ese día (activo, en su calendario, no salteado, con grupos y alguna hora). */
 export function leTocaElDia(p: ParaCalendario, fecha: string): boolean {
-  return p.activo && horasDe(p).length > 0 && p.grupos.length > 0 && p.dias.includes(diaDeFecha(fecha)) && !p.saltear.includes(fecha);
+  return p.activo && horasDe(p).length > 0 && p.grupos.length > 0 && estaEnElCalendario(p, fecha) && !p.saltear.includes(fecha);
+}
+
+/** Si es de fechas puntuales y ya pasaron todas (con su ventana): no va a salir más. */
+export function yaTermino(p: Pick<MensajeProgramado, "fechas" | "hora" | "horas">, ahora: number): boolean {
+  const f = fechasDe(p), h = horasDe(p);
+  return f.length > 0 && h.length > 0 && ahora >= instanteDe(f[f.length - 1], h[h.length - 1]) + VENTANA_MIN * MIN_MS;
 }
 
 export interface Pendiente { programado: MensajeProgramado; fecha: string; hora: string; chatId: string; debiaSalir: number; id: string }
@@ -160,10 +182,12 @@ export function noSalieron(programados: readonly MensajeProgramado[], envios: Re
 
 /** El próximo momento en que sale (ms), o null si no tiene días, grupos o está pausado. */
 export function proximoEnvio(p: ParaCalendario, ahora: number): number | null {
-  if (!p.activo || !p.grupos.length || !p.dias.length || !horasDe(p).length) return null;
+  if (!p.activo || !p.grupos.length || !horasDe(p).length) return null;
   const hoy = enArgentina(ahora).fecha;
-  for (let n = 0; n <= 370; n++) {
-    const fecha = sumarDias(hoy, n);
+  const porFechas = esPorFechas(p);
+  if (!porFechas && !p.dias.length) return null;
+  const candidatas = porFechas ? fechasDe(p).filter((f) => f >= hoy) : Array.from({ length: 371 }, (_, n) => sumarDias(hoy, n));
+  for (const fecha of candidatas) {
     if (!leTocaElDia(p, fecha)) continue;
     for (const hora of horasDe(p)) {
       const t = instanteDe(fecha, hora);
@@ -212,14 +236,24 @@ export function completarTexto(texto: string, v: Partial<Variables>): string {
 
 const hhmm = (min: number) => `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
 
-/** «Lunes a las 10:00», «Martes, miércoles y jueves a las 17:45 y 18:00», «Todos los días a las 9:00». */
-export function cuandoSale(p: Pick<MensajeProgramado, "dias" | "hora" | "horas">): string {
+const yLista = (l: string[]) => l.join(", ").replace(/, ([^,]+)$/, " y $1");
+
+/** «miércoles 09/12». */
+export function fechaCorta(fecha: string): string {
+  return `${NOMBRE_DIA[diaDeFecha(fecha)].toLowerCase()} ${fecha.slice(8, 10)}/${fecha.slice(5, 7)}`;
+}
+
+/** «Lunes a las 10:00», «Martes, miércoles y jueves a las 17:45 y 18:00», «Todos los días a las 9:00»,
+    «Sólo el viernes 11/12 y el viernes 18/12 a las 10:00». */
+export function cuandoSale(p: Pick<MensajeProgramado, "dias" | "hora" | "horas" | "fechas">): string {
+  const fechas = fechasDe(p);
+  if (fechas.length) return `Sólo ${yLista(fechas.map((f) => `el ${fechaCorta(f)}`))} a las ${yLista(horasDe(p))}`;
   const dias = DIAS_EN_ORDEN.filter((d) => p.dias.includes(d));
   if (!dias.length) return "Sin días elegidos";
   const nombres = dias.length === 7 ? "Todos los días"
     : dias.length === 5 && dias.every((d) => d >= 1 && d <= 5) ? "De lunes a viernes"
       : dias.map((d, i) => (i === 0 ? NOMBRE_DIA[d] : NOMBRE_DIA[d].toLowerCase())).join(", ").replace(/, ([^,]+)$/, " y $1");
-  return `${nombres} a las ${horasDe(p).join(", ").replace(/, ([^,]+)$/, " y $1")}`;
+  return `${nombres} a las ${yLista(horasDe(p))}`;
 }
 
 /** «hoy a las 17:45», «mañana a las 10:00», «el lunes 07/12 a las 10:00». */
@@ -232,11 +266,12 @@ export function cuandoEs(t: number, ahora: number): string {
 }
 
 /** Lo que hay que corregir antes de guardar, o null. */
-export function problemaDe(p: Pick<MensajeProgramado, "texto" | "grupos" | "dias" | "hora" | "horas">, v?: Partial<Variables>): string | null {
+export function problemaDe(p: Pick<MensajeProgramado, "texto" | "grupos" | "dias" | "hora" | "horas" | "fechas">, v?: Partial<Variables>): string | null {
   if (!p.texto.trim()) return "Escribí el mensaje.";
   if (p.texto.length > 4000) return "El mensaje es muy largo para Telegram (hasta 4.000 letras).";
   if (!p.grupos.length) return "Elegí al menos un grupo.";
-  if (!p.dias.length) return "Elegí al menos un día.";
+  if ((p.fechas ?? []).some((f) => !FECHA_VALIDA.test(f))) return "Hay una fecha mal escrita.";
+  if (!p.dias.length && !esPorFechas(p)) return "Elegí al menos un día o una fecha.";
   if ((p.horas ?? []).some((h) => !HORA_VALIDA.test(h)) || !horasDe(p).length) return "Elegí al menos una hora (como 10:00).";
   const conocidas = new Set(VARIABLES.map((x) => x.clave as string));
   const raras = [...p.texto.matchAll(/\{([a-z_]+)\}/g)].map((m) => m[1]).filter((c) => !conocidas.has(c));

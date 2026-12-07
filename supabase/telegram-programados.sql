@@ -173,5 +173,13 @@ alter table public.telegram_programados add constraint telegram_programados_hora
   cardinality(horas) between 1 and 24
   and array_to_string(horas, ',') ~ '^([01][0-9]|2[0-3]):[0-5][0-9](,([01][0-9]|2[0-3]):[0-5][0-9])*$');
 
+-- ---------- Fechas puntuales (Lili, 07/12) ----------
+-- Las salas de Hackear AI del miércoles 9 y 16/12 pasaban al viernes 11 y 18 y no había cómo: sólo existían mensajes de todas las
+-- semanas. `fechas`: si tiene alguna, el mensaje sale sólo esos días («aaaa-mm-dd») y `dias` no cuenta; vacío, como siempre.
+alter table public.telegram_programados add column if not exists fechas text[] not null default '{}';
+alter table public.telegram_programados drop constraint if exists telegram_programados_fechas;
+alter table public.telegram_programados add constraint telegram_programados_fechas check (
+  cardinality(fechas) = 0 or array_to_string(fechas, ',') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}(,[0-9]{4}-[0-9]{2}-[0-9]{2})*$');
+
 -- ---------- Diagnóstico ----------
-select id, horas, dias, array_length(grupos, 1) as grupos, activo from public.telegram_programados order by orden;
+select id, horas, dias, fechas, array_length(grupos, 1) as grupos, activo from public.telegram_programados order by orden;
