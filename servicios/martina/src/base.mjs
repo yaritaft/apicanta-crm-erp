@@ -102,13 +102,17 @@ export function comoPersona(email) {
 /* ---------- el catálogo de tablas (nombres y columnas, no datos) ---------- */
 
 let catalogo = null;
-/** { tabla: [columnas] } de lo que expone la API. Se lee una vez con la sesión de alguien. */
-export async function catalogoDeTablas(email) {
+/** { tabla: [columnas] } de lo que expone la API. Supabase sólo entrega el esquema
+ *  (nombres de tablas y columnas, sin datos) a la clave de servicio; los datos se
+ *  siguen pidiendo con la sesión de quien pregunta, así que los permisos no cambian. */
+export async function catalogoDeTablas(_email) {
   if (catalogo) return catalogo;
-  const token = await tokenDe(email);
-  const r = await fetch(`${URL()}/rest/v1/`, { headers: { apikey: config.supabasePublica, Authorization: `Bearer ${token}`, Accept: "application/openapi+json" } });
+  const k = config.supabaseServicio;
+  const r = await fetch(`${URL()}/rest/v1/`, { headers: { apikey: k, Authorization: `Bearer ${k}`, Accept: "application/openapi+json" } });
   const spec = await r.json().catch(() => ({}));
   const defs = spec.definitions ?? spec.components?.schemas ?? {};
-  catalogo = Object.fromEntries(Object.entries(defs).map(([t, d]) => [t, Object.keys(d.properties ?? {})]));
+  const leido = Object.fromEntries(Object.entries(defs).map(([t, d]) => [t, Object.keys(d.properties ?? {})]));
+  if (!Object.keys(leido).length) { console.error(`Catálogo vacío (HTTP ${r.status}).`); return leido; }
+  catalogo = leido;
   return catalogo;
 }
