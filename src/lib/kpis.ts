@@ -1,5 +1,6 @@
 import { evaluarAgenda } from "./calificacion";
 import { fueraDelResultado } from "./gastos";
+import { embudoDeContacto, embudoDeLead, embudoDeLlamada } from "./embudo-de-llamada";
 import type { Contacto, Cuota, EstadoApp, ID, Lead, Pago, Sesion, Venta, Webinar, Devolucion } from "./types";
 import {
   calcularPyL, comisionesDelMes, costosDelMes, cuotasPorCobrar, cuotasVencidas, devolucionesDelMes, gastosDelMes, gastosDePublicidad, pagosDelMes, type ComisionVenta, type PyL,
@@ -316,23 +317,24 @@ export class Contexto {
     });
   }
 
-  /* De dónde viene una persona, una oportunidad o una llamada. null: con
-     este filtro no se puede saber (un embudo que no es el de webinar
-     todavía no deja rastro en los contactos ni en la agenda). */
+  /* De dónde viene una persona, una oportunidad o una llamada. Con un
+     webinar, del webinar que dice su origen; con un embudo, del embudo que
+     dicen sus UTMs, su agenda o su venta (lib/embudo-de-llamada.ts; hasta
+     el 07/12 sólo se sabía «vino de un webinar»). */
   private contactoEsDelFiltro(c: Contacto | undefined): boolean {
     if (!c) return false;
     if (this.filtro.webinarId) return c.origenWebinarId === this.filtro.webinarId;
-    return c.origenCanal === "webinar" || Boolean(c.origenWebinarId);
+    return embudoDeContacto(this.e, c) === this.filtro.embudoId;
   }
   private leadEsDelFiltro(l: Lead | undefined): boolean {
     if (!l) return false;
-    return this.filtro.webinarId ? l.webinarId === this.filtro.webinarId : Boolean(l.webinarId);
+    if (this.filtro.webinarId) return l.webinarId === this.filtro.webinarId;
+    return embudoDeLead(this.e, l) === this.filtro.embudoId;
   }
 
   /** Las personas que entraron en el período. */
   contactos(): Contacto[] | null {
     return this.memo("contactos", () => {
-      if (this.alcanceWebinar === "ninguno") return null;
       const xs = this.e.contactos.filter((x) => this.enDias(x.creadoEn));
       return this.general ? xs : xs.filter((x) => this.contactoEsDelFiltro(x));
     });
@@ -341,7 +343,6 @@ export class Contexto {
   /** Las oportunidades que se abrieron en el período. */
   leadsNuevos(): Lead[] | null {
     return this.memo("leads", () => {
-      if (this.alcanceWebinar === "ninguno") return null;
       const xs = leadsMes(this.e, this.m);
       return this.general ? xs : xs.filter((l) => this.leadEsDelFiltro(l));
     });
@@ -351,11 +352,10 @@ export class Contexto {
       (Servicio), no una agenda de venta (Lili, 26/11; lib/llamadas-de-venta.ts). Las de resell siguen contando, como siempre. */
   sesiones(): Sesion[] | null {
     return this.memo("sesiones", () => {
-      if (this.alcanceWebinar === "ninguno") return null;
       const deVenta = this.e.sesiones.filter((s) => !esSesionUnoAUno(s));
       if (this.general) return deVenta;
+      if (!this.filtro.webinarId) return deVenta.filter((s) => embudoDeLlamada(this.e, s) === this.filtro.embudoId);
       return deVenta.filter((s) =>
-        (!this.filtro.webinarId && s.canal === "webinar") ||
         this.contactoEsDelFiltro(s.contactoId ? this.ix.contactoPorId.get(s.contactoId) : undefined) ||
         this.leadEsDelFiltro(s.leadId ? this.ix.leadPorId.get(s.leadId) : undefined));
     });

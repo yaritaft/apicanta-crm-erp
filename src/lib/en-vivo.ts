@@ -155,7 +155,7 @@ export interface Alcance {
   general: boolean;
   /* Una venta es del filtro por su embudo o su webinar (Contexto.ventaEnCorte). */
   venta: (v: Venta | undefined) => boolean;
-  /* Las llamadas del filtro (Contexto.sesiones). null: con este filtro la agenda no deja rastro (un embudo que no es el de webinar). */
+  /* Las llamadas del filtro (Contexto.sesiones, con el embudo de cada llamada de lib/embudo-de-llamada.ts). null: sin rastro. */
   sesiones: Set<ID> | null;
 }
 

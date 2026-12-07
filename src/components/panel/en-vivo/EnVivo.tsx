@@ -10,7 +10,7 @@ import { useEstado, ultimaCargaDeLaNube } from "@/lib/store";
 import { iniciales, money, num, pct } from "@/lib/format";
 import type { Moneda } from "@/lib/types";
 import {
-  acumuladoDelMes, alcanceDe, DIAS_DEL_MAPA, DIAS_MAPA, DIAS_MAPA_LARGO, embudoVivo, equipoEn, HORAS_MAPA, hoyVivo, llamadasAtribuibles,
+  acumuladoDelMes, DIAS_DEL_MAPA, DIAS_MAPA, DIAS_MAPA_LARGO, embudoVivo, equipoEn, HORAS_MAPA, hoyVivo,
   mapaDeHoras, mapaDeOrigen, numerosVivo, PERIODOS_VIVO, rangoElegido, resellsVivo, SIN_FUENTE, ticketVivo, ventasPorEmbudo,
   type Acumulado, type FilaCloser, type IdNumero, type NumeroVivo, type PeriodoVivo, type RangoVivo, type ResultadoMentoria,
 } from "@/lib/en-vivo";
@@ -55,7 +55,6 @@ export function EnVivo({ moneda, rango, onRango, filtro, segmento, verCobranza, 
     const equipo = equipoEn(e, rv, ahora, filtro);
     const miembros = equipo.closers.map((c) => c.miembro);
     return {
-      atribuibles: llamadasAtribuibles(alcanceDe(e, filtro)),
       nums: numerosVivo(e, rv, ahora, filtro),
       embudo: embudoVivo(e, rv, ahora, filtro),
       ticket: ticketVivo(e, rv, ahora, filtro),
@@ -111,12 +110,6 @@ export function EnVivo({ moneda, rango, onRango, filtro, segmento, verCobranza, 
           </button>
         </div>
       </div>
-
-      {!d.atribuibles && (
-        <div className="ev-aviso" role="note">
-          Con «{segmento}» se ven las ventas y el cash de ese embudo, pero las llamadas no se pueden atribuir: show-up, cierre, el embudo de llamadas y los mapas quedan en «—». Con un webinar sí se atribuyen.
-        </div>
-      )}
 
       <Numeros nums={d.nums} rv={rv} hoy={hoy} M={M} verCobranza={verCobranza} verVentas={verVentas} ticket={d.ticket} embudo={d.embudo} acum={periodo === "mes" ? d.acum : null} />
 
