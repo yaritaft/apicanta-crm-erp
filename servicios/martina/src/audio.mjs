@@ -1,11 +1,13 @@
-/* Audio → texto, todo en la Mac: Whisper (mlx, el mismo modelo que usa el cerebro de Yari).
-   No cuesta nada por audio y el audio no sale de la máquina. */
+/* Audio → texto sin mandar el audio a ningún servicio de afuera (no cuesta nada por audio).
+   - En la Mac: mlx_whisper (el mismo modelo que usa el cerebro de Yari).
+   - En el VPS (Linux, sin GPU ni compilador): Whisper en CPU con @huggingface/transformers.
+     El modelo se carga una sola vez y queda en memoria (~2 GB); un minuto de audio tarda ~2 min. */
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { config } from "./config.mjs";
+import { config, RAIZ } from "./config.mjs";
 
 const correr = promisify(execFile);
 
@@ -14,12 +16,39 @@ export function esAudio(archivo) {
   return m.startsWith("audio/") || archivo?.subtype === "slack_audio" || /\.(m4a|mp3|wav|ogg|opus|webm|aac)$/i.test(archivo?.name || "");
 }
 
+let asr = null; // la tubería de transformers.js, una sola por proceso
+async function tuberia() {
+  if (!asr) {
+    asr = (async () => {
+      const { pipeline, env } = await import("@huggingface/transformers");
+      env.cacheDir = process.env.MARTINA_MODELOS || path.join(RAIZ, "modelos");
+      return pipeline("automatic-speech-recognition", config.whisperModelo,
+        { dtype: { encoder_model: "fp32", decoder_model_merged: "q4" } });
+    })().catch((e) => { asr = null; throw e; });
+  }
+  return asr;
+}
+
+/** Para precargar el modelo al arrancar y que el primer audio no espere la carga. */
+export async function prepararAudio() {
+  if (config.whisperMotor === "transformers") await tuberia();
+}
+
 export async function transcribir(bytes, nombre = "audio") {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "martina-"));
   try {
     const crudo = path.join(dir, `crudo${path.extname(nombre) || ".bin"}`);
-    const wav = path.join(dir, "audio.wav");
     fs.writeFileSync(crudo, bytes);
+    if (config.whisperMotor === "transformers") {
+      const pcm = path.join(dir, "audio.f32");
+      await correr("ffmpeg", ["-y", "-loglevel", "error", "-i", crudo, "-ac", "1", "-ar", "16000", "-f", "f32le", pcm]);
+      const b = fs.readFileSync(pcm);
+      const n = Math.floor(b.length / 4); // copia alineada: el Buffer puede no empezar en múltiplo de 4
+      const audio = new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + n * 4));
+      const r = await (await tuberia())(audio, { language: "spanish", task: "transcribe", chunk_length_s: 30 });
+      return (r?.text || "").trim();
+    }
+    const wav = path.join(dir, "audio.wav");
     await correr("ffmpeg", ["-y", "-loglevel", "error", "-i", crudo, "-ac", "1", "-ar", "16000", wav]);
     await correr("mlx_whisper", [wav, "--model", config.whisperModelo, "--language", "es",
       "--output-format", "txt", "--output-dir", dir, "--output-name", "texto", "--verbose", "False"],

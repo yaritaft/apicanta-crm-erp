@@ -2,7 +2,7 @@
    audios, propone las tareas con botones y registra lo que se aprueba o descarta. */
 import { config, faltantes, hoyAR } from "./config.mjs";
 import { api, bajarArchivo, conectar, equipoDeSlack } from "./slack.mjs";
-import { esAudio, transcribir } from "./audio.mjs";
+import { esAudio, transcribir, prepararAudio } from "./audio.mjs";
 import { pensar } from "./cerebro.mjs";
 import * as P from "./propuestas.mjs";
 import { bloquesDeTarea, textoPlano } from "./mensajes.mjs";
@@ -111,6 +111,8 @@ async function atenderBoton(payload) {
   log(`${accion.action_id} → ${t.titulo} (${t.estado})`);
 }
 
+/* En Linux el modelo de Whisper tarda en cargar: lo dejamos listo en segundo plano. */
+prepararAudio().then(() => log("Whisper listo.")).catch((e) => log(`Whisper no cargó: ${e.message}`));
 conectar(async (sobre) => {
   if (sobre.type === "events_api") {
     const ev = sobre.payload?.event;

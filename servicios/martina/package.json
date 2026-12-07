@@ -2,7 +2,7 @@
   "name": "martina",
   "private": true,
   "type": "module",
-  "description": "Martina, la project manager de Apicanta en Slack (corre en la Mac con Socket Mode).",
+  "description": "Martina, la project manager de Apicanta en Slack (Socket Mode; corre en la Mac o en un VPS).",
   "scripts": {
     "start": "node src/index.mjs",
     "test": "node --test test/"
@@ -12,5 +12,8 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0"
+  },
+  "optionalDependencies": {
+    "@huggingface/transformers": "^4.2.0"
   }
 }

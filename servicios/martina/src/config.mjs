@@ -19,7 +19,9 @@ function leerEnv(archivo) {
   return fuera;
 }
 
-const env = { ...leerEnv(path.resolve(RAIZ, "../../.env.local")), ...process.env };
+/* En la Mac, el .env.local del ERP; en el VPS, el archivo que diga MARTINA_ENV (chmod 600, fuera del código). */
+const archivoEnv = process.env.MARTINA_ENV || path.resolve(RAIZ, "../../.env.local");
+const env = { ...leerEnv(archivoEnv), ...process.env };
 
 export const config = {
   slackApp: env.SLACK_APP_TOKEN ?? "",
@@ -29,7 +31,9 @@ export const config = {
   soloPara: (env.MARTINA_SOLO ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean),
   /* Juan Cruz pidió usar la IA con criterio («modelos chicos para clasificar»): por eso Haiku por defecto. */
   modelo: env.MARTINA_MODELO || "claude-haiku-5-5",
-  whisperModelo: env.MARTINA_WHISPER || "mlx-community/whisper-large-v3-turbo",
+  /* Audio: en la Mac mlx_whisper (Apple); en Linux, Whisper en CPU con transformers.js (sin compilar nada). */
+  whisperMotor: env.MARTINA_WHISPER_MOTOR || (process.platform === "darwin" ? "mlx" : "transformers"),
+  whisperModelo: env.MARTINA_WHISPER || (process.platform === "darwin" ? "mlx-community/whisper-large-v3-turbo" : "onnx-community/whisper-large-v3-turbo"),
   zona: "America/Argentina/Buenos_Aires",
   tieneIA: Boolean(env.ANTHROPIC_API_KEY),
 };
