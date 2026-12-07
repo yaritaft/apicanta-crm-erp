@@ -413,6 +413,15 @@ export function Shell({ children }: { children: React.ReactNode }) {
                 texto="Entraste, pero tu correo no está entre los accesos a la app, o no se pudo saber qué podés ver. Pediles a los dueños que te den acceso, o recargá la página."
               />
             </Card>
+          ) : nivelRuta === 0 && /^\/documentacion(\/|$)/.test(ruta) && acceso.wikiAbierta !== true ? (
+            /* Documentación en prueba (07/12): no es un permiso que falte, así que no se ofrece pedirlo. */
+            <Card>
+              <Empty
+                icono={<Lock size={22} />} titulo="Documentación está en prueba"
+                texto="Todavía no está abierta para el equipo. Cuando esté lista va a aparecer en el menú."
+                accion={<Link href={inicio}><Button variante="ghost">Ir a mi inicio</Button></Link>}
+              />
+            </Card>
           ) : nivelRuta === 0 ? (
             <Card>
               <Empty
