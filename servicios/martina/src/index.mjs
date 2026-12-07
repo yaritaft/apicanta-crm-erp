@@ -7,6 +7,7 @@ import { esAudio, transcribir, prepararAudio } from "./audio.mjs";
 import { atender, TABLAS_DE_CANAL } from "./agente.mjs";
 import { cuentaDe, comoPersona, hayBase } from "./base.mjs";
 import * as P from "./propuestas.mjs";
+import { crearRutinas } from "./rutinas.mjs";
 import { bloquesDeTarea, textoPlano, vistaEditar, leerVistaEditar, bloquesBorrar } from "./mensajes.mjs";
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
@@ -32,6 +33,7 @@ const yo = await api("auth.test");
 log(`Soy ${yo.user} (${yo.user_id}) en ${yo.team}. Modelo: ${config.modelo}. Base: ${hayBase() ? "conectada" : "sin conectar"}. Escribe en el ERP: ${config.escribeERP ? "sí" : "no"}.${config.soloPara.length ? ` En prueba: sólo para ${config.soloPara.length} persona(s).` : ""}`);
 
 const vistos = new Set();
+const rutinas = crearRutinas({ api, elEquipo, log });
 
 async function atenderMensaje(ev) {
   if (ev.bot_id || ev.user === yo.user_id) return;
@@ -67,6 +69,13 @@ async function atenderMensaje(ev) {
   }
   if (transcripto) texto = [texto, transcripto].filter(Boolean).join("\n\n");
   if (!texto) return;
+
+  /* Para probar las rutinas sin esperar a la mañana: «rutina ya» (sólo quien la está probando). */
+  if (/^rutinas?\s+(ya|ahora)\W*$/i.test(texto) && config.soloPara.includes(autor?.mail ?? "")) {
+    const r = await rutinas.correr({ forzar: true });
+    await api("chat.postMessage", { channel: ev.channel, thread_ts: hilo, text: r ?? "no había nada para correr" });
+    return;
+  }
 
   const lugar = ev.channel_type === "im" ? "privado" : "canal";
   let cuenta = null;
@@ -218,5 +227,6 @@ conectar(async (sobre) => {
     await guardarEdicion(sobre.payload);
   }
 }, log);
+rutinas.arrancar();
 
 process.on("SIGTERM", () => process.exit(0));

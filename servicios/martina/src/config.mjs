@@ -49,6 +49,11 @@ export const config = {
   whisperMotor: env.MARTINA_WHISPER_MOTOR || (process.platform === "darwin" ? "mlx" : "transformers"),
   whisperModelo: env.MARTINA_WHISPER || (process.platform === "darwin" ? "mlx-community/whisper-large-v3-turbo" : "onnx-community/whisper-large-v3-turbo"),
   zona: "America/Argentina/Buenos_Aires",
+  /* Rutinas (rutinas.mjs): a qué hora de Argentina arrancan, con la sesión de quién leen el ERP, quién es el COO y a cuántos empuja como mucho. */
+  rutinaHora: Number(env.MARTINA_RUTINA_HORA || 9),
+  rutinaComo: (env.MARTINA_RUTINA_COMO || "").toLowerCase(),
+  cooMail: (env.MARTINA_COO || "").toLowerCase(),
+  rutinaMaxEmpujones: Number(env.MARTINA_RUTINA_MAX || 8),
   tieneIA: Boolean(env.ANTHROPIC_API_KEY),
 };
 
