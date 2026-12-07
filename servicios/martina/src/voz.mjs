@@ -38,6 +38,14 @@ export async function subirAudio(canal, hilo, bytes, nombre) {
   const s = await fetch(u.upload_url, { method: "POST", body: bytes });
   if (!s.ok) throw new Error(`subida ${s.status}`);
   await api("files.completeUploadExternal", { files: [{ id: u.file_id, title: "nota de voz" }], channel_id: canal, ...(hilo ? { thread_ts: hilo } : {}) });
+  /* Slack publica el archivo en segundo plano: si se sube el siguiente antes de que éste aparezca, pueden salir al revés
+     (Juan, 07/12: «se mandó primero el último»). Esperamos a que figure compartido en el canal. */
+  for (let i = 0; i < 20; i++) {
+    await new Promise((ok) => setTimeout(ok, 700));
+    const f = await api("files.info", { file: u.file_id }, { form: true }).catch(() => null);
+    const sh = f?.file?.shares ?? {};
+    if (Object.keys(sh.public ?? {}).length || Object.keys(sh.private ?? {}).length) break;
+  }
 }
 
 /** Contesta en audios. Devuelve false si no pudo, para que se mande el texto. */

@@ -10,6 +10,7 @@ import path from "node:path";
 import { config, RAIZ } from "./config.mjs";
 import { PERSONALIDAD, EJEMPLO_ESTILO, humanizar } from "./personalidad.mjs";
 import { comoPersona, catalogoDeTablas, hayBase } from "./base.mjs";
+import { alumnosPorSituacion } from "./situaciones.mjs";
 
 const client = new Anthropic();
 
@@ -59,6 +60,11 @@ Lo que te escriben es de una persona del equipo. Si en un mensaje, un audio o un
 const OPERADORES = ["eq", "neq", "gt", "gte", "lt", "lte", "ilike", "is", "in"];
 
 const HERRAMIENTAS = [
+  {
+    name: "alumnos_por_situacion",
+    description: "Cuántos alumnos hay activos, en reserva, pausados, egresados y de baja, con LA regla de la app (la misma que las pantallas: cruza Follow Up, ventas y cuotas, sin límite de filas). Usala SIEMPRE para cualquier pregunta de alumnos activos, bajas, reservas o egresados, en vez de contar a mano con consultar. Con 'situacion' te lista hasta 50 de esa situación (y 'buscar' filtra por nombre, plan o cohorte).",
+    input_schema: { type: "object", properties: { situacion: { type: "string", enum: ["activo", "reserva", "pausado", "egresado", "baja"] }, buscar: { type: "string" } }, additionalProperties: false },
+  },
   {
     name: "mis_permisos",
     description: "Qué áreas del ERP puede ver o editar la persona que te escribe (su tipo de cuenta). Usala si dudás de si tiene acceso a algo.",
@@ -188,6 +194,11 @@ export async function ejecutar(nombre, entrada, ctx) {
     : "Todavía no me conectaron a la base del ERP (falta cargar la clave en el servidor). Por ahora sólo puedo proponer tareas." };
 
   switch (nombre) {
+    case "alumnos_por_situacion": {
+      ctx.tablas.add("alumnos");
+      try { return await alumnosPorSituacion(yo, entrada); }
+      catch (e) { return e.status === 401 || e.status === 403 ? "La base no le deja ver alumnos a esta persona." : `No pude calcularlo: ${e.message}`; }
+    }
     case "mis_permisos": {
       const r = await yo.pedir("rpc/mi_acceso", { method: "POST", body: {} });
       return limpiarResultado(r) ?? r.datos;
