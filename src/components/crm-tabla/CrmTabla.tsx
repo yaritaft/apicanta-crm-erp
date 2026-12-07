@@ -52,6 +52,9 @@ import { CeldaCobros } from "./CeldaCobros";
 import { FiltroColumna, textoFecha } from "./FiltroColumna";
 import { ResumenCrm } from "./ResumenCrm";
 import { Eod } from "./Eod";
+import { CeldaQc } from "@/components/qc/CeldaQc";
+import { PanelQc } from "@/components/qc/PanelQc";
+import { useQc } from "@/lib/qc/cliente";
 
 /* ==================================================================
    El CRM: una tabla, fácil como un Excel.
@@ -104,6 +107,8 @@ export function CrmTabla({ misLlamadas = false }: { misLlamadas?: boolean } = {}
   const e = useEstado();
   /* Antes que nada: las columnas propias al día (todo lo de abajo las busca en COLUMNA). `propias` cambia cuando cambian. */
   const propias = registrarCamposPropios(e.campos);
+  /* El QC se trae aparte (lib/qc/cliente): al llegar, la columna QC se vuelve a pintar, filtrar y ordenar. */
+  const qc = useQc();
   const params = useSearchParams();
   const escribir = useEscribirURL();
   const abrirFicha = useAbrirFicha();
@@ -172,7 +177,8 @@ export function CrmTabla({ misLlamadas = false }: { misLlamadas?: boolean } = {}
      las que sólo tienen el estado que pone la app, como «2da Agenda»). */
   const soloSinCargar = params.get("pendientes") === "1";
   const base = useMemo(() => (soloSinCargar ? enPeriodo.filter((f) => f.sinCargar) : enPeriodo), [enPeriodo, soloSinCargar]);
-  const filtradas = useMemo(() => base.filter((f) => pasaFiltros(f, filtros)), [base, filtros]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- qc.porSesion: la columna QC filtra con lo que trajo
+  const filtradas = useMemo(() => base.filter((f) => pasaFiltros(f, filtros)), [base, filtros, qc.porSesion]);
 
   /* Las opciones de los estados, las del Airtable: las mismas que en la grilla. */
   const estados = useMemo(() => Object.fromEntries(
@@ -587,6 +593,7 @@ export function CrmTabla({ misLlamadas = false }: { misLlamadas?: boolean } = {}
       </Card>
 
       {eod && <Eod onCerrar={() => setEod(false)} />}
+      <PanelQc />
       {pasando && <PasarLlamadas lote llamadas={filas.map((f) => f.sesion)} onCerrar={() => setPasando(false)} />}
     </div>
   );
@@ -670,6 +677,7 @@ function Celda({ clave, f, color }: { clave: ClaveColumna; f: FilaTabla; color?:
     case "grabacion": return f.grabacion
       ? <a className="link t-sm" href={f.grabacion} target="_blank" rel="noopener noreferrer" onClick={(ev) => ev.stopPropagation()}><ExternalLink size={13} /> Ver</a>
       : nada;
+    case "qc": return <CeldaQc sesionId={f.sesion.id} conGrabacion={Boolean(f.grabacion)} />;
     case "venta": return f.venta ? <span className="crm-t__venta">{f.venta}</span>
       : f.sesion.ventaPorOtro
         ? <span className="crm-t__venta crm-t__venta--otra" title={`Avisó ${f.sesion.ventaPorOtro.por} (${textoFecha(diaDeNegocio(f.sesion.ventaPorOtro.en))}): la venta de esta compra la carga otra persona.`}>La carga otra persona</span>
