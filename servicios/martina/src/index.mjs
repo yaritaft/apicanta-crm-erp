@@ -100,7 +100,8 @@ async function atenderMensaje(ev) {
   let pendientes = partes;
   if (quiereAudio && !sensible) {
     if (transcripto) { await enviar(partes[0]); pendientes = partes.slice(1); }
-    if (await contestarConVoz(ev.channel, hilo, r.texto, log)) pendientes = [];
+    const tareas = r.propuestas.map((t) => `${t.titulo}${t.responsable ? ` → ${nombreDe(t.responsable) || "sin dueño"}` : " (sin dueño)"}`);
+    if (await contestarConVoz(ev.channel, hilo, r.texto, log, { mensaje: texto, tareas })) pendientes = [];
   }
   for (const [i, parte] of pendientes.entries()) {
     if (i) await new Promise((ok) => setTimeout(ok, Math.min(2200, 500 + parte.length * 25)));

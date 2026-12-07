@@ -86,7 +86,10 @@ Reglas:
 - El cierre puede estirar la última vocal ("quedo atentaaa", "dale, besooo"), sin exagerar y no siempre
 - Números y fechas como se dicen ("ciento veinte", "el jueves 12"), nada de listas, símbolos, links ni emojis
 - Si es largo, partilo en 2 o 3 audios como haría una persona: cada audio es una idea, separados por una línea que diga sólo ---
-- No agregues datos que no estén en la respuesta escrita y no cambies los números
+- Si te saludaron, arrancá saludando ("holaa, todo bien, ¿vos?") antes de ir al tema
+- Si hay tareas propuestas, contalas en corto como se cuenta hablando (quién quedó con qué, sin leer títulos) y pedí que las aprueben en las tarjetas
+- El audio tiene que entenderse solo, sin leer el chat: nunca mandes sólo un detalle suelto
+- No agregues datos que no estén en la respuesta escrita, el mensaje o las tareas, y no cambies los números
 - Variá: no arranques ni cierres siempre igual
 
 Ejemplo (de forma, no lo copies). Escrito:

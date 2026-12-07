@@ -10,11 +10,15 @@ const client = new Anthropic();
 export const hayVoz = () => Boolean(config.elevenKey);
 
 /** De la respuesta escrita a 1–3 audios hablados. */
-export async function guionDeAudio(texto) {
+export async function guionDeAudio(texto, contexto = {}) {
+  const partes = [];
+  if (contexto.mensaje) partes.push(`Lo que le dijeron a Martina:\n${contexto.mensaje}`);
+  if (contexto.tareas?.length) partes.push(`Tareas que Martina dejó propuestas (salen como tarjetas abajo para aprobar):\n${contexto.tareas.map((t) => `- ${t}`).join("\n")}`);
+  partes.push(`Respuesta escrita de Martina:\n${texto}`);
   const r = await client.messages.create({
     model: config.modelo, max_tokens: 1200,
     system: ESTILO_VOZ,
-    messages: [{ role: "user", content: `Respuesta escrita de Martina:\n\n${texto}` }],
+    messages: [{ role: "user", content: partes.join("\n\n") }],
   });
   const hablado = r.content.filter((b) => b.type === "text").map((b) => b.text).join("").trim();
   return hablado.split(/\n\s*---\s*\n/).map((p) => p.trim()).filter(Boolean).slice(0, 3);
@@ -49,10 +53,10 @@ export async function subirAudio(canal, hilo, bytes, nombre) {
 }
 
 /** Contesta en audios. Devuelve false si no pudo, para que se mande el texto. */
-export async function contestarConVoz(canal, hilo, texto, log = console.log) {
+export async function contestarConVoz(canal, hilo, texto, log = console.log, contexto = {}) {
   if (!hayVoz()) return false;
   try {
-    const partes = await guionDeAudio(texto);
+    const partes = await guionDeAudio(texto, contexto);
     if (!partes.length) return false;
     const audios = await Promise.all(partes.map(hablar));
     for (const [i, a] of audios.entries()) await subirAudio(canal, hilo, a, `martina-${Date.now()}-${i + 1}.mp3`);
