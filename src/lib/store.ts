@@ -652,6 +652,8 @@ async function traerCostosWpp(db: NonNullable<typeof nube>): Promise<{ dia: stri
 
 /* Cuándo se terminó de traer todo por última vez (ms). */
 let ultimaCarga = 0;
+/** Cuándo se trajo todo de la base por última vez (ms; 0 si todavía no): el «actualizado hace…» del Dashboard en vivo. */
+export const ultimaCargaDeLaNube = (): number => ultimaCarga;
 
 /** Vuelve a traer todo si lo que hay en esta pestaña tiene más de `masDe` ms y no queda nada por guardar (Aldana, 27/11: contó el arqueo en una
  *  pestaña abierta desde antes de corregir un cobro de Stripe a Whop, y Stripe le daba US$ 2.427 de más). La app trae todo al entrar y después sólo
