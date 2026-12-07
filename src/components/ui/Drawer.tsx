@@ -1,21 +1,38 @@
 "use client";
 
-import React, { useEffect, useRef } from "react";
-import { X } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import { Maximize2, Minimize2, X } from "lucide-react";
 import { IconButton } from "./ui";
 
 /* Los Drawers abiertos, en el orden en que se abrieron: el último es el de arriba. */
 const PILA: symbol[] = [];
 let cuerpoAntes = "";
 
-export function Drawer({ abierto, onCerrar, titulo, sub, children, pie, cabecera, emergente }: {
+/* El ancho elegido de cada panel ampliable, recordado en este navegador. */
+const claveAncho = (k: string) => `apicanta:panel-amplio:${k}`;
+function leerAmplio(k?: string): boolean {
+  if (!k || typeof window === "undefined") return false;
+  try { return window.localStorage.getItem(claveAncho(k)) === "1"; } catch { return false; }
+}
+
+export function Drawer({ abierto, onCerrar, titulo, sub, children, pie, cabecera, emergente, ampliable, clase }: {
   abierto: boolean; onCerrar: () => void; titulo: string; sub?: string;
   children: React.ReactNode; pie?: React.ReactNode; cabecera?: React.ReactNode;
   /* Como ventana en el medio de la pantalla y no como panel de costado (el
      detalle de un anuncio). Es la misma capa: una ficha que se abra desde
      adentro queda arriba, como con el panel. */
   emergente?: boolean;
+  /* Con un nombre, el panel suma el botón para agrandarlo casi a toda la pantalla y se acuerda de cómo lo dejaste
+     (el panel de una llamada del QC, que lleva la grabación arriba). */
+  ampliable?: string;
+  /* Una clase más para el panel (su ancho normal, por ejemplo). */
+  clase?: string;
 }) {
+  const [amplio, setAmplio] = useState(() => leerAmplio(ampliable));
+  const alternarAmplio = () => setAmplio((a) => {
+    try { if (ampliable) window.localStorage.setItem(claveAncho(ampliable), a ? "0" : "1"); } catch { /* sin almacenamiento: sólo por ahora */ }
+    return !a;
+  });
   /* El cierre va en una ref: muchas pantallas pasan una función nueva en cada render y, si fuera dependencia del efecto,
      el Drawer de abajo volvería a la cima de la pila con cualquier render. */
   const cerrarRef = useRef(onCerrar);
@@ -46,7 +63,7 @@ export function Drawer({ abierto, onCerrar, titulo, sub, children, pie, cabecera
   return (
     <>
       <div className={`drawer-backdrop${emergente ? " drawer-backdrop--pop" : ""}`} onClick={onCerrar} />
-      <aside className={`drawer${emergente ? " drawer--pop" : ""}`} role="dialog" aria-modal="true" aria-label={titulo}>
+      <aside className={`drawer${emergente ? " drawer--pop" : ""}${clase ? ` ${clase}` : ""}${amplio && ampliable ? " drawer--amplio" : ""}`} role="dialog" aria-modal="true" aria-label={titulo}>
         <div className="drawer__head">
           <div style={{ minWidth: 0, flex: 1 }}>
             {cabecera ?? (
@@ -56,6 +73,11 @@ export function Drawer({ abierto, onCerrar, titulo, sub, children, pie, cabecera
               </>
             )}
           </div>
+          {ampliable && (
+            <IconButton etiqueta={amplio ? "Achicar el panel" : "Agrandar el panel"} onClick={alternarAmplio} className="drawer__amplio">
+              {amplio ? <Minimize2 size={17} /> : <Maximize2 size={17} />}
+            </IconButton>
+          )}
           <IconButton etiqueta="Cerrar" onClick={onCerrar}><X size={18} /></IconButton>
         </div>
         <div className="drawer__body">{children}</div>
