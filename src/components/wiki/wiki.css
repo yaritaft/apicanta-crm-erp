@@ -280,3 +280,10 @@
 .wiki-lectura__lista li { display: list-item; }
 ul.wiki-lectura__lista li[data-nivel="1"], ul.wiki-lectura__lista li[data-nivel="4"], ul.wiki-lectura__lista li[data-nivel="7"] { list-style-type: circle; }
 ul.wiki-lectura__lista li[data-nivel="2"], ul.wiki-lectura__lista li[data-nivel="5"], ul.wiki-lectura__lista li[data-nivel="8"] { list-style-type: square; }
+
+/* En Documentación no va la barra de arriba (pedido de Juan, 07/12): la wiki ocupa todo el alto. En pantallas chicas queda,
+   porque ahí está el botón del menú. ⌘K sigue abriendo el buscador. */
+@media (min-width: 1025px) {
+  .app-main:has(> .app-content > .wiki) > .app-topbar { display: none; }
+  .wiki { height: 100dvh; }
+}
