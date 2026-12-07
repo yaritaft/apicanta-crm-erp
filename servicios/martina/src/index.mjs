@@ -79,14 +79,17 @@ async function atenderMensaje(ev) {
 
   /* En un canal, si la respuesta usó datos que no son de tareas (alumnos, cobros…), le llega sólo a quien preguntó. */
   const sensible = lugar === "canal" && r.tablas.some((t) => !TABLAS_DE_CANAL.has(t));
-  let encabezado = r.texto;
-  if (transcripto) encabezado = `> _${transcripto.length > 600 ? `${transcripto.slice(0, 600)}…` : transcripto}_\n\n${encabezado}`;
-  if (sensible) {
-    await api("chat.postEphemeral", { channel: ev.channel, user: ev.user, thread_ts: hilo, text: encabezado });
-    await api("chat.postMessage", { channel: ev.channel, thread_ts: hilo, text: "te lo mandé sólo a vos, es info que no ve todo el canal 🫶" });
-  } else {
-    await api("chat.postMessage", { channel: ev.channel, thread_ts: hilo, text: encabezado });
+  /* Como una persona en Slack: cada línea es un mensaje aparte, con una pausa de tipeo entre uno y otro. */
+  const partes = r.texto.split("\n").map((l) => l.trim()).filter(Boolean);
+  if (transcripto) partes.unshift(`> _${transcripto.length > 600 ? `${transcripto.slice(0, 600)}…` : transcripto}_`);
+  const enviar = (text) => sensible
+    ? api("chat.postEphemeral", { channel: ev.channel, user: ev.user, thread_ts: hilo, text })
+    : api("chat.postMessage", { channel: ev.channel, thread_ts: hilo, text });
+  for (const [i, parte] of partes.entries()) {
+    if (i) await new Promise((ok) => setTimeout(ok, Math.min(2200, 500 + parte.length * 25)));
+    await enviar(parte);
   }
+  if (sensible) await api("chat.postMessage", { channel: ev.channel, thread_ts: hilo, text: "te lo mandé sólo a vos, es info que no ve todo el canal 🫶" });
 
   for (const t of r.propuestas) {
     const tarea = {
