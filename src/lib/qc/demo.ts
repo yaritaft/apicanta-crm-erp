@@ -16,27 +16,56 @@ const CITAS = [
   "Prefiero esperar a fin de año", "¿Esto no es una estafa?", "Necesito pensarlo",
 ];
 
-/* Un informe largo inventado con la forma del de verdad (títulos, tablas, listas): para probar el panel sin datos reales. */
-function largoDemo(q: QcLlamada): string {
-  const filas = ETAPAS_QC.map((e) => `| ${e.titulo} | ${(q[COLUMNA_NOTA[e.id]] as number | null) ?? "N/A"}/10 | «Contame un poco más de cómo venís con eso, que me interesa entender bien el contexto antes de seguir» [0${e.id.length}:1${e.id.length}] |`).join("\n");
+/* Un informe largo inventado con la forma exacta del de verdad (prompt-informe.ts: notas con «**Clave:**», línea de
+   tiempo, etapas, lo que tenía que decir, descubrimiento, objeciones, programa, referido, nota y top 3): para probar el
+   panel y el lector (leer-informe.ts) sin datos reales. */
+export function largoDemo(q: QcLlamada): string {
+  const dur = q.duracionMin ?? 45;
+  const tramos = [0.04, 0.12, 0.18, 0.26, 0.08, 0.28, 0.04];
+  let t = 0;
+  const mm = (x: number) => `${String(Math.floor(x)).padStart(2, "0")}:${String(Math.round((x % 1) * 60)).padStart(2, "0")}`;
+  const linea = ETAPAS_QC.map((e, i) => {
+    const d = Math.max(0.5, Math.round(dur * tramos[i] * 2) / 2);
+    const fila = `| ${e.titulo} | ${mm(t)}–${mm(t + d)} | ${String(d).replace(".", ",")} min |`;
+    t += d;
+    return fila;
+  }).join("\n");
+  const nota = (id: (typeof ETAPAS_QC)[number]["id"]) => (q[COLUMNA_NOTA[id]] as number | null) ?? null;
+  const filas = ETAPAS_QC.map((e) => `| ${e.titulo} | ${nota(e.id) ?? "N/A — no aplicaba"}${nota(e.id) !== null ? "/10" : ""} | Hizo la parte del guion a medias. «Contame un poco más de cómo venís con eso, que me interesa entender bien» [0${e.id.length}:1${e.id.length}] |`).join("\n");
+  const decir = ETAPAS_QC.map((e, i) => `- **${e.titulo} [${mm(i * 6 + 1)}]:** se salteó el paso del guion → «Frase de ejemplo para ${e.titulo.toLowerCase()}: con todo lo que me contaste, ¿qué te frena hoy?»`).join("\n");
   return `## PARTE 1 — Notas del prospecto
-- Situación laboral: desarrollador junior en una empresa local.
-- Ingreso actual: 700 dólares por mes.
+
+**Por qué agendó:** vio un video de Yari y quiere cambiar de trabajo.
+
+**Situación actual:** desarrollador junior en una empresa local, 700 dólares por mes.
+
+**Meta:** llegar a 3.000 dólares trabajando para afuera.
+
+**Próximo paso acordado:** ${q.resultadoSugerido?.startsWith("Compra") ? "arranca el lunes con el onboarding" : "ninguno"}.
+
+**Resultado:** ${q.resultadoSugerido}.
 
 ## PARTE 2 — Control de calidad
 
 # ${q.closer}
 ### Informe de control de calidad
 **${q.prospecto} · ${q.fecha?.slice(0, 10)}**
-Duración: ${q.duracionMin} min · Resultado: ${q.resultadoSugerido}
+Duración: ${dur} min · Resultado: ${q.resultadoSugerido}
 **¿Se presentó la mentoría y el precio?** Sí
 
 **Seguimiento del informe anterior**
 
-| Prioridad anterior | ¿La ejecutó? | Evidencia |
+| Prioridad anterior | Estado | Evidencia |
 |---|---|---|
 | Pedir la decisión y callarse | Parcial | «¿Arrancamos?» [41:10] |
 | Aislar antes de responder | No ejecutada | Sin evidencia en la transcripción |
+| Meta en número | Cumplida | «¿Cuánto querés cobrar?» [08:30] |
+
+**Línea de tiempo**
+
+| Etapa | Minutos | Duración |
+|---|---|---|
+${linea}
 
 **Etapas (contra el guion de Apicanta)**
 
@@ -45,8 +74,39 @@ Duración: ${q.duracionMin} min · Resultado: ${q.resultadoSugerido}
 ${filas}
 
 **Lo que tenía que decir**
-- **Meta y brecha [08:30]:** la meta la puso el closer → «¿Cuánto querés estar cobrando en seis meses, en número?»
-- **Inversión y pedido [41:10]:** después del precio siguió hablando → «Con todo lo que me contaste, ¿arrancamos hoy?»
+${decir}
+
+**Descubrimiento a detalle**
+Preguntas del closer: 32 · Reparto de habla: 35 % prospecto / 65 % closer
+
+| Punto | ✔/✘ | Cita |
+|---|---|---|
+| Por qué agendó | ✔ | «Vi el video de Yari» [01:10] |
+| Ingreso en número | ✔ | «Gano 700» [03:20] |
+| Quién más decide | ✘ | — |
+| Recursos para invertir | ✘ | — |
+
+**Objeciones de la llamada (total: 5)**
+
+| # | Categoría | Cita | Manejo | ¿Se resolvió? |
+|---|---|---|---|---|
+| 1 | Dinero | «No tengo la plata ahora» [38:10] | Ofreció cuotas sin preguntar cuánto podía | No |
+| 2 | Pareja | «Lo tengo que hablar con mi esposa» [40:02] | Pidió sumarla a una llamada | Parcial |
+| 3 | Tiempo | «¿Cuáles son los horarios?» [35:32] | Respondió con datos: quedan grabadas | Sí |
+| 4 | Certeza | «¿Y si no consigo trabajo?» [42:40] | Contó un caso parecido | Sí |
+| 5 | Dinero | «Cobro el 10» [44:00] | Le ofreció una reserva | No |
+
+**Peor manejada: Dinero.** Aisló bien, pero no pasó a disipar: no preguntó cuánto podía por mes ni armó la cuota.
+
+**Programa y pago**
+- Programa ofrecido: Hackear IT
+- Precio dicho: US$ 2.500 [33:52]
+- Forma de pago: 2 pagos con tarjeta
+- Pagó en la llamada: ${q.resultadoSugerido?.startsWith("Compra") ? "Sí, el primero" : "No"}
+- ¿Era el programa para su perfil? Sí. Gana poco y tiene la base técnica.
+
+**Pedido de referido**
+No aplica: no compró.
 
 ---
 
@@ -54,9 +114,9 @@ ${filas}
 Una llamada correcta en la primera mitad que se cae en el cierre: no pidió la decisión y no dejó próximo paso con fecha.
 
 **Top 3 prioridades para la próxima llamada**
-1. **Pedir la decisión** — en el 41:10, decir la frase y callarse.
-2. **Meta en número** — en el 08:30, que el número lo diga el prospecto.
-3. **Aislar la objeción** — en el 44:02, «además de eso, ¿hay algo más?».`;
+1. **Pedir la decisión** — en el [41:10] siguió hablando después del precio. Frase: «Con todo lo que me contaste, ¿arrancamos hoy o preferís reservar tu lugar?»
+2. **Meta en número** — en el [08:30] el número lo puso el closer. Preguntar: «¿Cuánto querés estar cobrando en seis meses, en número, y para qué?»
+3. **Aislar la objeción** — en el [44:02] respondió sin saber si había otra. Frase: «Además de la plata, ¿hay algo más que te frene para arrancar hoy?»`;
 }
 
 export function qcDemo(n: number, semilla = 7): { lista: QcLlamada[]; informes: Map<string, InformeQc>; largos: Map<string, string> } {

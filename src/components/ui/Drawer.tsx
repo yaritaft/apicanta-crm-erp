@@ -10,12 +10,12 @@ let cuerpoAntes = "";
 
 /* El ancho elegido de cada panel ampliable, recordado en este navegador. */
 const claveAncho = (k: string) => `apicanta:panel-amplio:${k}`;
-function leerAmplio(k?: string): boolean {
+function leerAmplio(k?: string, deEntrada = false): boolean {
   if (!k || typeof window === "undefined") return false;
-  try { return window.localStorage.getItem(claveAncho(k)) === "1"; } catch { return false; }
+  try { const v = window.localStorage.getItem(claveAncho(k)); return v === null ? deEntrada : v === "1"; } catch { return deEntrada; }
 }
 
-export function Drawer({ abierto, onCerrar, titulo, sub, children, pie, cabecera, emergente, ampliable, clase }: {
+export function Drawer({ abierto, onCerrar, titulo, sub, children, pie, cabecera, emergente, ampliable, amplioDeEntrada, clase }: {
   abierto: boolean; onCerrar: () => void; titulo: string; sub?: string;
   children: React.ReactNode; pie?: React.ReactNode; cabecera?: React.ReactNode;
   /* Como ventana en el medio de la pantalla y no como panel de costado (el
@@ -25,10 +25,12 @@ export function Drawer({ abierto, onCerrar, titulo, sub, children, pie, cabecera
   /* Con un nombre, el panel suma el botón para agrandarlo casi a toda la pantalla y se acuerda de cómo lo dejaste
      (el panel de una llamada del QC, que lleva la grabación arriba). */
   ampliable?: string;
+  /* Si nunca se eligió el ancho, abre agrandado (el panel del QC, que se lee a dos columnas). */
+  amplioDeEntrada?: boolean;
   /* Una clase más para el panel (su ancho normal, por ejemplo). */
   clase?: string;
 }) {
-  const [amplio, setAmplio] = useState(() => leerAmplio(ampliable));
+  const [amplio, setAmplio] = useState(() => leerAmplio(ampliable, amplioDeEntrada));
   const alternarAmplio = () => setAmplio((a) => {
     try { if (ampliable) window.localStorage.setItem(claveAncho(ampliable), a ? "0" : "1"); } catch { /* sin almacenamiento: sólo por ahora */ }
     return !a;
