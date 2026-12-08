@@ -163,7 +163,7 @@ export function ArchivosDeTarea({ tareaId, adjuntos, yoNombre, avisar }: { tarea
       onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setEncima(false); }}
       onDrop={(e) => { e.preventDefault(); setEncima(false); subir(Array.from(e.dataTransfer.files)); }}>
       <div className="bt2-sub-head" style={{ display: "flex", alignItems: "center", gap: 8 }}>
-        <strong style={{ fontSize: "var(--text-small)" }}>Archivos</strong>
+        <strong className="bt2p-seccion-tit">Archivos</strong>
         {lista.length > 0 && <span className="bt2-sub-cuenta">{lista.length}</span>}
         <span style={{ flex: 1 }} />
         <button type="button" className="bt2-sub-add" onClick={() => elegir.current?.click()} title="También podés soltarlos acá">

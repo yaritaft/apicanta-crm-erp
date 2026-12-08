@@ -2872,3 +2872,16 @@ div.bt2o-nuevo { cursor: default; }
 @media (max-width: 760px) {
   .bt2g-ayuda { display: none; }
 }
+
+/* Títulos grandes como Notion (08/12: «que los títulos sean MUCHO más grandes»): el nombre de la
+   tarea a 32 px como el título de una página abierta al costado en Notion, y el de cada sección
+   un escalón arriba del texto. Leer y escribir el nombre usan la misma medida para que no salte. */
+.bt2-detalle h2, .bt2-nombre-edit { font-size: 32px; line-height: 1.2; font-weight: 700; letter-spacing: -0.025em; }
+.bt2-nombre-ver, .bt2-nombre-edit { padding: 4px 8px; margin: 2px -8px 6px; border-radius: 8px; }
+.bt2-nombre-edit { width: calc(100% + 16px); }
+.bt2p-titulo { font-size: 15px; font-weight: 650; letter-spacing: -0.01em; min-height: 30px; }
+@media (max-width: 560px) {
+  .bt2-detalle h2, .bt2-nombre-edit { font-size: 26px; }
+}
+/* «Archivos» y «Comentarios» con la misma medida que los demás títulos de sección del detalle. */
+.bt2p-seccion-tit, .bt2-detalle .chatx-cabeza__tit { font-size: 15px; font-weight: 650; letter-spacing: -0.01em; color: var(--text-primary); }
