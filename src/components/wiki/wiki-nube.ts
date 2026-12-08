@@ -254,6 +254,10 @@ export async function buscarAdentro(q: string, documentos: DocumentoWiki[]): Pro
 
 export interface EstadoDrive {
   configurado: boolean;
+  /** Está cargado el cliente propio de la empresa (lib/google-empresa.ts). */
+  clienteEmpresa?: boolean;
+  /** Con qué cliente se conectó lo que está guardado. */
+  conectadoCon?: "empresa" | "youtube" | null;
   conectado: boolean;
   cuenta: string | null;
   conectadoPor: string | null;

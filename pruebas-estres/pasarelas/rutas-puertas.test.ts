@@ -72,6 +72,8 @@ for (const a of archivos) {
 const PUBLICAS = new Set([
   "GET /calendly/webhook", "GET /pasarelas/webhook/stripe", "OPTIONS /webinar/registro", "POST /webinar/registro",
   "GET /meta/callback", "GET /youtube/callback", "GET /meta/login",
+  /* La vuelta de Google con el permiso de la cuenta de la empresa (08/12): sin un state firmado no guarda nada. */
+  "GET /google/callback",
   /* El «¿estás listo?» del aviso de PandaDoc (los contratos, 20/10). */
   "GET /pandadoc/webhook",
   /* La página de bienvenida del alumno que acaba de firmar: la abre sólo su código (pruebas/contratos.test.ts). */

@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { embebibleDe, enlaceDeDrive, idWiki, MIMES_DE_WIKI } from "./wiki";
 import { docDeGoogle, VERSION_DOC, type DocNativo } from "./wiki-doc";
+import { clienteDe, clienteParaConectar, renovarConCliente } from "./google-empresa";
 
 /* ==================================================================
    La wiki y el Drive de la empresa, del lado del servidor.
@@ -8,11 +9,11 @@ import { docDeGoogle, VERSION_DOC, type DocNativo } from "./wiki-doc";
    Alguien con acceso al Drive de Apicanta entra una vez con Google
    (Documentación → Drive → Conectar) y le da a la app permiso de SÓLO
    LECTURA. El permiso (un refresh token) queda en `drive_conexion`, que no
-   se lee desde el navegador. Usa el mismo cliente OAuth que YouTube
-   (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET) y la misma vuelta
-   (/api/youtube/callback, que reconoce por el state que es del Drive),
-   así que no hace falta otra dirección autorizada. Sí hace falta tener
-   activada la Google Drive API en ese proyecto de Google Cloud.
+   se lee desde el navegador. Desde el 08/12 usa el cliente OAuth propio de
+   la empresa si está cargado (lib/google-empresa.ts, vuelta
+   /api/google/callback, pide todo lo de la empresa); si no, el de YouTube
+   (GOOGLE_CLIENT_ID, vuelta /api/youtube/callback, sólo el Drive).
+   `drive_conexion.cliente` dice con cuál se renueva.
 
    La pasada (cron cada 15 minutos y el botón «Actualizar ahora"):
      · recorre cada carpeta seguida y sus subcarpetas (la subcarpeta es la
@@ -37,41 +38,28 @@ const TOPE_TEXTOS_POR_PASADA = 80;
 const TOPE_TEXTO = 400_000;
 const PROFUNDIDAD = 4;
 
-export const driveConfigurado = () => Boolean(process.env.GOOGLE_CLIENT_ID?.trim() && process.env.GOOGLE_CLIENT_SECRET?.trim());
+export const driveConfigurado = () => clienteParaConectar() !== null;
 
 /* ---------- El permiso ---------- */
 
-export interface ConexionDrive { refreshToken: string; cuenta: string | null; conectadoPor: string | null; conectadoEn: string | null }
+export interface ConexionDrive { refreshToken: string; cuenta: string | null; conectadoPor: string | null; conectadoEn: string | null; cliente: string | null; permisos: string | null }
 
 export async function conexionDrive(db: SupabaseClient): Promise<ConexionDrive | null> {
-  const r = await db.from("drive_conexion").select('"refreshToken", cuenta, "conectadoPor", "conectadoEn"').eq("id", "drive").maybeSingle();
+  const r = await db.from("drive_conexion").select('"refreshToken", cuenta, "conectadoPor", "conectadoEn", cliente, permisos').eq("id", "drive").maybeSingle();
   if (r.error || !r.data) return null;
   return r.data as ConexionDrive;
 }
 
 let enMemoria: { token: string; vence: number; refresh: string } | null = null;
 
-export async function tokenDrive(refresh: string): Promise<string | { error: string }> {
+export async function tokenDrive(refresh: string, cliente?: string | null): Promise<string | { error: string }> {
   if (enMemoria && enMemoria.refresh === refresh && enMemoria.vence > Date.now() + 60_000) return enMemoria.token;
-  const r = await fetch(TOKEN, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      refresh_token: refresh,
-      client_id: process.env.GOOGLE_CLIENT_ID ?? "",
-      client_secret: process.env.GOOGLE_CLIENT_SECRET ?? "",
-      grant_type: "refresh_token",
-    }),
-    cache: "no-store",
-    signal: AbortSignal.timeout(ESPERA_MS),
-  }).catch(() => null);
-  if (!r) return { error: "Google no contestó a tiempo." };
-  const j = (await r.json().catch(() => ({}))) as { access_token?: string; expires_in?: number; error?: string };
-  if (!r.ok || !j.access_token) {
-    return { error: j.error === "invalid_grant" ? "El permiso del Drive se venció o lo sacaron: hay que volver a conectarlo." : "No pude renovar el permiso del Drive." };
-  }
-  enMemoria = { token: j.access_token, vence: Date.now() + (j.expires_in ?? 3600) * 1000, refresh };
-  return j.access_token;
+  const c = clienteDe(cliente);
+  if (!c) return { error: cliente === "empresa" ? "Falta GOOGLE_EMPRESA_CLIENT_ID / SECRET en el proyecto." : "Falta GOOGLE_CLIENT_ID / SECRET en el proyecto." };
+  const r = await renovarConCliente(c, refresh);
+  if ("error" in r) return { error: r.vencido ? "El permiso del Drive se venció o lo sacaron: hay que volver a conectarlo." : "No pude renovar el permiso del Drive." };
+  enMemoria = { token: r.acceso, vence: r.vence, refresh };
+  return r.acceso;
 }
 
 async function pedir<T>(acceso: string, ruta: string): Promise<T | { error: string; status?: number }> {
@@ -208,7 +196,7 @@ export async function pasadaDrive(db: SupabaseClient, opciones: { soloCarpeta?: 
   const res: ResultadoPasada = { carpetas: 0, nuevos: 0, renombrados: 0, textos: 0, quitados: 0, errores: [] };
   const c = await conexionDrive(db);
   if (!c) { res.errores.push("El Drive no está conectado."); return res; }
-  const acceso = await tokenDrive(c.refreshToken);
+  const acceso = await tokenDrive(c.refreshToken, c.cliente);
   if (typeof acceso !== "string") { res.errores.push(acceso.error); return res; }
 
   let q = db.from("wiki_carpetas").select('id, nombre, "seccionId", activa').eq("activa", true);

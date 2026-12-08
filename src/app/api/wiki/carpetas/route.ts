@@ -26,7 +26,7 @@ export async function POST(peticion: Request) {
 
   const c = await conexionDrive(db);
   if (!c) return NextResponse.json({ error: "Primero conectá el Drive de la empresa." }, { status: 409 });
-  const acceso = await tokenDrive(c.refreshToken);
+  const acceso = await tokenDrive(c.refreshToken, c.cliente);
   if (typeof acceso !== "string") return NextResponse.json({ error: acceso.error }, { status: 502 });
   const carpeta = await carpetaDeDrive(acceso, id);
   if ("error" in carpeta) return NextResponse.json({ error: carpeta.error }, { status: 400 });

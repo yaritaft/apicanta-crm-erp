@@ -37,7 +37,7 @@ export async function GET(req: Request) {
     if (!db) return volver("sin-base");
     const cuenta = await cuentaDeDrive(t.acceso);
     const r = await db.from("drive_conexion").upsert({
-      id: "drive", refreshToken: t.refresh, cuenta, conectadoPor: estado.quien ?? null, conectadoEn: new Date().toISOString(),
+      id: "drive", refreshToken: t.refresh, cuenta, cliente: "youtube", permisos: null, conectadoPor: estado.quien ?? null, conectadoEn: new Date().toISOString(),
     });
     return volver(r.error ? "error-base" : "conectado");
   }

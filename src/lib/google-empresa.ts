@@ -1,0 +1,102 @@
+/* ==================================================================
+   El Google de la empresa (pedido de Juan, 08/12).
+
+   Yari tiene el Drive, los Docs, las planillas y el calendario en un
+   Workspace nuevo, distinto del de YouTube. Ahí crea su propio proyecto
+   de Google Cloud con su cliente OAuth (guía «Conectar tu Google») y lo
+   carga en Vercel:
+     GOOGLE_EMPRESA_CLIENT_ID / GOOGLE_EMPRESA_CLIENT_SECRET
+   con esta URL de vuelta autorizada:
+     https://<dominio>/api/google/callback
+
+   Con ese cliente la conexión pide permiso de SÓLO LECTURA para todo lo
+   de la empresa de una vez (Drive, Docs, Sheets, Slides, Calendar, Gmail,
+   Forms y contactos): el mismo refresh token sirve para lo que se sume
+   después sin volver a conectar. Mientras no esté cargado, el Drive de la
+   wiki sigue usando el cliente de YouTube (GOOGLE_CLIENT_ID) y sólo pide
+   el Drive.
+   ================================================================== */
+
+const TOKEN = "https://oauth2.googleapis.com/token";
+const ESPERA_MS = 15_000;
+
+/** De qué cliente salió un permiso: con ése se renueva. */
+export type ClienteGoogleId = "empresa" | "youtube";
+
+export interface ClienteGoogle { cual: ClienteGoogleId; id: string; secreto: string }
+
+function leer(cual: ClienteGoogleId): ClienteGoogle | null {
+  const id = (cual === "empresa" ? process.env.GOOGLE_EMPRESA_CLIENT_ID : process.env.GOOGLE_CLIENT_ID)?.trim();
+  const secreto = (cual === "empresa" ? process.env.GOOGLE_EMPRESA_CLIENT_SECRET : process.env.GOOGLE_CLIENT_SECRET)?.trim();
+  return id && secreto ? { cual, id, secreto } : null;
+}
+
+/** El cliente para conectar algo nuevo: el de la empresa si está cargado; si no, el de YouTube. */
+export function clienteParaConectar(): ClienteGoogle | null {
+  return leer("empresa") ?? leer("youtube");
+}
+
+/** El cliente con el que se renueva un permiso guardado (los de antes del 08/12 no dicen nada: son de YouTube). */
+export function clienteDe(cual: string | null | undefined): ClienteGoogle | null {
+  return leer(cual === "empresa" ? "empresa" : "youtube");
+}
+
+export function vueltaDe(cliente: ClienteGoogle, origen: string): string {
+  return cliente.cual === "empresa" ? `${origen}/api/google/callback` : `${origen}/api/youtube/callback`;
+}
+
+const G = "https://www.googleapis.com/auth/";
+/** Todo lo de la empresa, sólo lectura. */
+export const PERMISOS_EMPRESA = [
+  "openid", "email",
+  `${G}drive.readonly`, `${G}documents.readonly`, `${G}spreadsheets.readonly`, `${G}presentations.readonly`,
+  `${G}calendar.readonly`, `${G}gmail.readonly`, `${G}forms.body.readonly`, `${G}forms.responses.readonly`, `${G}contacts.readonly`,
+];
+
+/** Los permisos que se piden con cada cliente: con el de YouTube, sólo el Drive (como hasta ahora). */
+export function permisosPara(cliente: ClienteGoogle, soloDrive: string): string {
+  return cliente.cual === "empresa" ? PERMISOS_EMPRESA.join(" ") : soloDrive;
+}
+
+/** La URL de Google para dar el permiso. offline + consent: sin eso Google no repite el refresh token. */
+export function urlDePermiso(cliente: ClienteGoogle, origen: string, permisos: string, estado: string): string {
+  const u = new URL("https://accounts.google.com/o/oauth2/v2/auth");
+  u.searchParams.set("client_id", cliente.id);
+  u.searchParams.set("redirect_uri", vueltaDe(cliente, origen));
+  u.searchParams.set("response_type", "code");
+  u.searchParams.set("scope", permisos);
+  u.searchParams.set("access_type", "offline");
+  u.searchParams.set("include_granted_scopes", "true");
+  u.searchParams.set("prompt", "consent select_account");
+  u.searchParams.set("state", estado);
+  return u.toString();
+}
+
+export async function canjearConCliente(cliente: ClienteGoogle, code: string, origen: string): Promise<{ refresh?: string; acceso?: string; permisos?: string; error?: string }> {
+  const r = await fetch(TOKEN, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ code, client_id: cliente.id, client_secret: cliente.secreto, redirect_uri: vueltaDe(cliente, origen), grant_type: "authorization_code" }),
+    cache: "no-store",
+    signal: AbortSignal.timeout(ESPERA_MS),
+  }).catch(() => null);
+  if (!r) return { error: "Google no contestó a tiempo." };
+  const j = (await r.json().catch(() => ({}))) as { refresh_token?: string; access_token?: string; scope?: string; error?: string };
+  if (!r.ok) return { error: j.error ?? `Google respondió ${r.status}` };
+  return { refresh: j.refresh_token, acceso: j.access_token, permisos: j.scope };
+}
+
+/** Renueva el acceso de un permiso guardado con el cliente del que salió. */
+export async function renovarConCliente(cliente: ClienteGoogle, refresh: string): Promise<{ acceso: string; vence: number } | { error: string; vencido?: boolean }> {
+  const r = await fetch(TOKEN, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ refresh_token: refresh, client_id: cliente.id, client_secret: cliente.secreto, grant_type: "refresh_token" }),
+    cache: "no-store",
+    signal: AbortSignal.timeout(ESPERA_MS),
+  }).catch(() => null);
+  if (!r) return { error: "Google no contestó a tiempo." };
+  const j = (await r.json().catch(() => ({}))) as { access_token?: string; expires_in?: number; error?: string };
+  if (!r.ok || !j.access_token) return { error: j.error ?? `Google respondió ${r.status}`, vencido: j.error === "invalid_grant" };
+  return { acceso: j.access_token, vence: Date.now() + (j.expires_in ?? 3600) * 1000 };
+}

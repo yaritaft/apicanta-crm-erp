@@ -38,7 +38,9 @@ export const urlRedireccion = (origen: string) => `${origen}/api/youtube/callbac
    últimos 10 minutos. Lleva adónde volver después. */
 
 function firma(texto: string): string {
-  return createHmac("sha256", process.env.GOOGLE_CLIENT_SECRET ?? "").update(texto).digest("base64url");
+  /* Con el de YouTube; si no está, con el de la empresa (el Drive puede andar sin YouTube). */
+  const clave = process.env.GOOGLE_CLIENT_SECRET?.trim() || process.env.GOOGLE_EMPRESA_CLIENT_SECRET?.trim() || "";
+  return createHmac("sha256", clave).update(texto).digest("base64url");
 }
 
 /* `para`: de qué es el permiso. El Drive de la wiki usa este mismo cliente y esta misma vuelta (lib/wiki-drive-servidor.ts). */
