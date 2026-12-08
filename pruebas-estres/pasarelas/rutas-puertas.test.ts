@@ -169,8 +169,9 @@ test("los crons: sólo el secreto exacto abre; «Bearer undefined» y variantes 
      /cron/qc (cada 15 minutos analiza con Claude las grabaciones nuevas de los closers, con tope de gasto del mes). Dieciocho desde el 07/12:
      /cron/qc-informe (cada 15 minutos arma el informe largo de una llamada analizada y deja listo su mensaje de Slack). Las dos del QC
      quedan como rutas pero no están en vercel.json desde el 08/12: el análisis lo corre el VPS (pedido de Juan Cruz). Diecinueve
-     desde el 08/12: /cron/google-empresa (cada 15 minutos trae el correo y el calendario de la cuenta de Google de la empresa). */
-  assert.equal(crons.length, 19);
+     desde el 08/12: /cron/google-empresa (cada 15 minutos trae el correo y el calendario de la cuenta de Google de la empresa). Veinte desde el 08/12:
+     /cron/aplicar-cambios (cada minuto escribe en el Drive los cambios de Martina que alguien aprobó en Slack). */
+  assert.equal(crons.length, 20);
   const antes = process.env.CRON_SECRET;
   try {
     await capturandoConsola(async () => {

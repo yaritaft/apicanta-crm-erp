@@ -15,6 +15,7 @@ import { crearReuniones } from "./reuniones.mjs";
 import { crearQcSlack } from "./qc-slack.mjs";
 import { crearArchivoFathom } from "./archivo-fathom.mjs";
 import { crearCerebro } from "./cerebro.mjs";
+import { crearCambios } from "./cambios.mjs";
 import { crearQcAnalisis } from "./qc-analisis.mjs";
 import { adjuntarAudios, borrarArchivosDeTarea } from "./erp-tareas.mjs";
 import { crearNotasDeVoz } from "./notas-de-voz.mjs";
@@ -50,6 +51,7 @@ const canales = crearCanales({ api, elEquipo, yoId: yo.user_id, log });
 const reuniones = crearReuniones({ api, elEquipo, log });
 const qc = crearQcSlack({ api, log });
 const cerebro = crearCerebro({ log, canales });
+const cambiosDocs = crearCambios({ log });
 const qcAnalisis = crearQcAnalisis({ log, cerebro });
 const notasDeVoz = crearNotasDeVoz({ log });
 const archivo = crearArchivoFathom({ log, alGuardar: () => reuniones.correr().catch(() => {}) });
@@ -108,7 +110,7 @@ async function atenderMensaje(ev) {
   const r = await atender({
     clave: `${ev.channel}:${hilo}`, texto, esAudio: Boolean(transcripto), audios: crudos, lugar, hoy: hoyAR(), equipoSlack: gente,
     slackId: ev.user, autonomo: enLista(config.autonomos, autor), esDirector: enLista(config.directores, autor),
-    buscarCanales: (q) => canales.buscar(ev.user, q), cerebro,
+    buscarCanales: (q) => canales.buscar(ev.user, q), cerebro, cambiosDocs,
     persona: { nombre: autor?.nombre ?? "alguien del equipo", mail: autor?.mail ?? "", cuenta },
   });
   log(`Mensaje de ${autor?.nombre ?? ev.user} (${lugar}): ${r.propuestas.length} propuesta(s), tablas [${r.tablas.join(", ")}]${r.cambios.length ? `, ${r.cambios.join(", ")}` : ""}. Tokens: ${r.uso.input_tokens} entrada (${r.uso.cache_read_input_tokens} de caché), ${r.uso.output_tokens} salida.`);
@@ -194,6 +196,10 @@ async function atenderBoton(payload) {
   const accion = payload.actions?.[0];
   if (!accion) return;
   const quien = payload.user?.id;
+  if (accion.action_id === "aprobar_cambio" || accion.action_id === "descartar_cambio") {
+    await cambiosDocs.boton(payload, await erpDe(quien));
+    return;
+  }
   if (accion.action_id === "borrar_tarea" || accion.action_id === "no_borrar") {
     const [id, pidio] = accion.value.split("|");
     const canal = payload.channel?.id, ts = payload.message?.ts;
@@ -273,6 +279,7 @@ reuniones.arrancar();
 qc.arrancar();
 archivo.arrancar();
 cerebro.arrancar();
+cambiosDocs.arrancar();
 qcAnalisis.arrancar();
 notasDeVoz.arrancar();
 
