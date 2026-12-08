@@ -258,6 +258,8 @@ export interface EstadoDrive {
   clienteEmpresa?: boolean;
   /** Con qué cliente se conectó lo que está guardado. */
   conectadoCon?: "empresa" | "youtube" | null;
+  /** El permiso guardado deja editar los documentos (para los cambios que aprueba la gente). */
+  puedeEditar?: boolean;
   conectado: boolean;
   cuenta: string | null;
   conectadoPor: string | null;

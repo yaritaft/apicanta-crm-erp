@@ -66,6 +66,10 @@
       "schedule": "7,22,37,52 * * * *"
     },
     {
+      "path": "/api/cron/google-empresa",
+      "schedule": "2,17,32,47 * * * *"
+    },
+    {
       "path": "/api/cron/wiki-notion",
       "schedule": "12,27,42,57 * * * *"
     }
