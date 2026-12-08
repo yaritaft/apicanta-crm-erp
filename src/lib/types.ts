@@ -975,6 +975,13 @@ export interface Adjunto {
   alto?: number;
   /* Si es una nota de voz grabada en el chat (y no un audio adjuntado). */
   notaDeVoz?: boolean;
+  /* El bucket donde está, si no es el del chat (`chat-equipo`): los de las tareas van a `tareas`. */
+  bucket?: string;
+  /* Lo que dice un audio, en texto: lo completa Martina (Whisper local) para que se lea y se busque. */
+  transcripcion?: string;
+  /* Quién lo subió y cuándo (los «Archivos» de una tarea, que no van dentro de un mensaje). */
+  subidoPor?: string;
+  subidoEn?: string;
 }
 
 /* ---------- Tipos de cuenta ----------

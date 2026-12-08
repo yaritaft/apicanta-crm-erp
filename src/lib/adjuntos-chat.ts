@@ -16,6 +16,10 @@ import type { Adjunto, ID } from "./types";
    ================================================================== */
 
 export const BUCKET_CHAT = "chat-equipo";
+/** Los archivos de las tareas (adjuntos de la tarea y de sus comentarios): bucket privado `tareas`, carpeta = id de la
+    tarea, y sólo los ve quien puede ver la tarea (supabase/tareas-adjuntos.sql). */
+export const BUCKET_TAREAS = "tareas";
+const bucketDe = (a: Pick<Adjunto, "bucket">) => a.bucket || BUCKET_CHAT;
 const TOPE_NUBE = 50 * 1024 * 1024;
 const TOPE_LOCAL = 3 * 1024 * 1024;
 /** Cuántos archivos entran en un mensaje. */
@@ -113,8 +117,9 @@ export function normalizarPicos(crudos: number[]): number[] {
   return muestra.map((x) => Math.round(Math.max(0.06, x / max) * 100) / 100);
 }
 
-/** Sube un archivo y devuelve cómo queda en el mensaje. `extra` trae lo que ya se sabe (una nota de voz: su duración y su onda). */
-export async function subirAdjunto(archivo: File, contactoId: ID, extra: Partial<Adjunto> = {}): Promise<Adjunto> {
+/** Sube un archivo y devuelve cómo queda en el mensaje. `extra` trae lo que ya se sabe (una nota de voz: su duración y su onda).
+    `carpeta` es la persona del chat (contactoId) o la tarea; `bucket`, dónde se guarda (el del chat si no se dice). */
+export async function subirAdjunto(archivo: File, carpeta: ID, extra: Partial<Adjunto> = {}, bucket: string = BUCKET_CHAT): Promise<Adjunto> {
   const problema = problemaDeAdjunto(archivo);
   if (problema) throw new Error(problema);
   const mime = archivo.type || "application/octet-stream";
@@ -128,15 +133,21 @@ export async function subirAdjunto(archivo: File, contactoId: ID, extra: Partial
   } finally {
     URL.revokeObjectURL(urlLocal);
   }
-  const base: Adjunto = { id: crypto.randomUUID(), tipo, nombre: archivo.name, mime, bytes: archivo.size, ruta: "", ...medidas, ...extra };
+  const base: Adjunto = {
+    id: crypto.randomUUID(), tipo, nombre: archivo.name, mime, bytes: archivo.size, ruta: "", ...medidas, ...extra,
+    ...(bucket !== BUCKET_CHAT ? { bucket } : {}),
+  };
 
   if (!nube) return { ...base, ruta: await leerComoDataUrl(archivo) };
 
   const hoy = new Date();
-  const ruta = `${contactoId}/${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, "0")}/${base.id}-${nombreSeguro(archivo.name)}`;
-  const { error } = await nube.storage.from(BUCKET_CHAT).upload(ruta, archivo, { contentType: mime, upsert: false, cacheControl: "3600" });
+  const ruta = `${carpeta}/${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, "0")}/${base.id}-${nombreSeguro(archivo.name)}`;
+  const { error } = await nube.storage.from(bucket).upload(ruta, archivo, { contentType: mime, upsert: false, cacheControl: "3600" });
   if (error) {
-    if (/bucket not found/i.test(error.message)) throw new Error("Falta crear el lugar donde se guardan los archivos del chat (supabase/chat-adjuntos.sql).");
+    if (/bucket not found/i.test(error.message)) {
+      throw new Error(bucket === BUCKET_CHAT ? "Falta crear el lugar donde se guardan los archivos del chat (supabase/chat-adjuntos.sql)."
+        : "Falta crear el lugar donde se guardan los archivos de las tareas (supabase/tareas-adjuntos.sql).");
+    }
     throw new Error(`No se pudo subir «${archivo.name}»: ${error.message}`);
   }
   return { ...base, ruta };
@@ -156,7 +167,7 @@ export async function urlDeAdjunto(a: Adjunto): Promise<string> {
     return url;
   }
   if (!nube) throw new Error("Sin conexión a la nube no se puede abrir.");
-  const { data, error } = await nube.storage.from(BUCKET_CHAT).createSignedUrl(a.ruta, 3600);
+  const { data, error } = await nube.storage.from(bucketDe(a)).createSignedUrl(a.ruta, 3600);
   if (error || !data) throw new Error(error?.message ?? "No se pudo abrir el archivo.");
   url = data.signedUrl;
   cache.set(a.ruta, { url, vence: Date.now() + 50 * 60 * 1000 });
@@ -166,7 +177,7 @@ export async function urlDeAdjunto(a: Adjunto): Promise<string> {
 /** Se borra el archivo si lo sacan ANTES de mandar el mensaje: si no, quedaría huérfano en el bucket. */
 export async function descartarAdjunto(a: Adjunto): Promise<void> {
   if (!nube || a.ruta.startsWith("data:")) return;
-  await nube.storage.from(BUCKET_CHAT).remove([a.ruta]).catch(() => undefined);
+  await nube.storage.from(bucketDe(a)).remove([a.ruta]).catch(() => undefined);
 }
 
 /** «0:07», «1:23». */
