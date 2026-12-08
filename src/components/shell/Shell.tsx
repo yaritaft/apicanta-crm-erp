@@ -422,6 +422,15 @@ export function Shell({ children }: { children: React.ReactNode }) {
                 accion={<Link href={inicio}><Button variante="ghost">Ir a mi inicio</Button></Link>}
               />
             </Card>
+          ) : nivelRuta === 0 && /^\/qc-llamadas(\/|$)/.test(ruta) && acceso.qcAbierto !== true ? (
+            /* QC de llamadas en prueba (08/12): tampoco es un permiso que se pida. */
+            <Card>
+              <Empty
+                icono={<Lock size={22} />} titulo="QC de llamadas está en prueba"
+                texto="Todavía no está abierto para el equipo. Cuando esté listo va a aparecer en el menú."
+                accion={<Link href={inicio}><Button variante="ghost">Ir a mi inicio</Button></Link>}
+              />
+            </Card>
           ) : nivelRuta === 0 ? (
             <Card>
               <Empty

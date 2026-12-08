@@ -69,7 +69,8 @@ const MENU_ESPERADO: Record<string, { menu: string[]; inicio: string }> = {
 
 test("el menú y el inicio de cada tipo de la app son los que dicen sus descripciones", () => {
   for (const t of TIPOS_POR_DEFECTO) {
-    const a = t.id === "dueno" ? ACCESO_DUENO : acceso(t);
+    /* Con el QC de llamadas abierto (en prueba desde el 08/12: lo prueba pruebas/fix-closer.test.ts). */
+    const a = t.id === "dueno" ? ACCESO_DUENO : { ...acceso(t), qcAbierto: true };
     const esperado = MENU_ESPERADO[t.id];
     assert.ok(esperado, `falta el esperado de ${t.id}`);
     /* Documentación la ve todo el que ve algo y va al final (07/12): se prueba en pruebas/wiki.test.ts. */

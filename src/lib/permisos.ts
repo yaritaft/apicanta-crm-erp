@@ -147,9 +147,11 @@ export interface MiAcceso {
   miembroId?: string;
   /* Documentación en prueba (07/12): la ve sólo quien está en `wiki_previa` (wiki_abierta() en la base; vacía = todos). */
   wikiAbierta?: boolean;
+  /* QC de llamadas en prueba (08/12): lo ve sólo quien está en `qc_previa` (qc_abierto() en la base; vacía = quien ve las grabaciones). */
+  qcAbierto?: boolean;
 }
 
-export const ACCESO_DUENO: MiAcceso = { tipo: "dueno", nombre: "Dueño", areas: TODO, soloLoSuyo: false, wikiAbierta: true };
+export const ACCESO_DUENO: MiAcceso = { tipo: "dueno", nombre: "Dueño", areas: TODO, soloLoSuyo: false, wikiAbierta: true, qcAbierto: true };
 
 export const esDueno = (a: MiAcceso | null | undefined) => a?.tipo === "dueno";
 
@@ -447,6 +449,8 @@ export function areaDeRuta(ruta: string): AreaId | "equipo" | "comun" | null {
 export function nivelDeRuta(a: MiAcceso | null | undefined, ruta: string): 0 | 1 | 2 {
   /* Documentación todavía en prueba: ni el menú ni la pantalla para quien no está en la lista (la base, además, no le da nada). */
   if (/^\/documentacion(\/|\?|$)/.test(ruta) && a?.wikiAbierta !== true) return 0;
+  /* QC de llamadas, igual: en prueba, sólo para quien está en la lista (la base tampoco le da las filas). */
+  if (/^\/qc-llamadas(\/|\?|$)/.test(ruta) && a?.qcAbierto !== true) return 0;
   const area = areaDeRuta(ruta);
   if (area === null) return 2;
   /* Equipo y honorarios: entera, sólo los dueños; quien tiene «Liquidación» entra a la liquidación (la página decide qué solapas). */

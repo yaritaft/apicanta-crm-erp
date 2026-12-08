@@ -9,7 +9,7 @@ import { cambiosDelEod } from "@/lib/eod";
 import { calcularPyL, comisionesDelMes } from "@/lib/finanzas";
 import { armarEstadoResultados, esBloque, type NodoPyL } from "@/lib/estadoResultados";
 import { rangoDePeriodo } from "@/lib/periodos";
-import { TIPOS_POR_DEFECTO, type MiAcceso } from "@/lib/permisos";
+import { ACCESO_DUENO, TIPOS_POR_DEFECTO, nivelDeRuta, type MiAcceso } from "@/lib/permisos";
 import type { Ajustes, AreasDeTipo, EstadoApp, EstadoSesion, MiembroEquipo, Sesion } from "@/lib/types";
 import { PERIODO, dia, estadoDePrueba } from "./estado-liquidacion";
 
@@ -348,10 +348,21 @@ test("los tipos de fábrica siguen con su menú de siempre (más Proyectos y tar
   const inicios: Record<string, string> = { closer: "/mis-llamadas", setter: "/mi-panel", director: "/panel", admin: "/panel", marketing: "/panel", customer_success: "/mi-panel" };
   for (const [id, esperado] of Object.entries(menus)) {
     const t = TIPOS_POR_DEFECTO.find((x) => x.id === id)!;
-    const a = acceso(t.areas, t.soloLoSuyo);
+    /* Con el QC abierto (cuando se vacíe qc_previa); en prueba, ver la de abajo. */
+    const a = { ...acceso(t.areas, t.soloLoSuyo), qcAbierto: true };
     assert.deepEqual(rutas(a), esperado, id);
     assert.equal(inicioPara(a), inicios[id], id);
   }
+});
+
+test("QC de llamadas en prueba (08/12): sin qc_abierto() no aparece para nadie, ni para un dueño", () => {
+  const director = TIPOS_POR_DEFECTO.find((x) => x.id === "director")!;
+  assert.ok(!rutas(acceso(director.areas, director.soloLoSuyo)).includes("/qc-llamadas"));
+  assert.equal(nivelDeRuta({ ...ACCESO_DUENO, qcAbierto: false }, "/qc-llamadas"), 0);
+  assert.equal(nivelDeRuta({ ...ACCESO_DUENO, qcAbierto: false }, "/qc-llamadas?llamada=x"), 0);
+  assert.equal(nivelDeRuta(ACCESO_DUENO, "/qc-llamadas"), 2);
+  /* Lo que no es el QC no cambia. */
+  assert.equal(nivelDeRuta({ ...ACCESO_DUENO, qcAbierto: false }, "/crm"), 2);
 });
 
 /* ---------- 3. La nota del cierre del día ---------- */

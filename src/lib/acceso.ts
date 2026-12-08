@@ -44,8 +44,8 @@ function pedirAcceso(email: string): Promise<MiAcceso | null> {
   if (ya) return ya;
   const p = (async () => {
     if (!nube) return ACCESO_DUENO;
-    const [r, w] = await Promise.all([nube.rpc("mi_acceso"), nube.rpc("wiki_abierta")]);
-    if (!r.error) { const a = acceso(r.data); return a && { ...a, wikiAbierta: !w.error && w.data === true }; }
+    const [r, w, q] = await Promise.all([nube.rpc("mi_acceso"), nube.rpc("wiki_abierta"), nube.rpc("qc_abierto")]);
+    if (!r.error) { const a = acceso(r.data); return a && { ...a, wikiAbierta: !w.error && w.data === true, qcAbierto: !q.error && q.data === true }; }
     /* Una base sin supabase/tipos-cuenta.sql: los dos niveles de antes. */
     const n = await nube.rpc("nivel_acceso");
     if (n.error) return null;
