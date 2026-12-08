@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { alcanceDe, equipoEn } from "@/lib/en-vivo";
+import { alcanceDe, embudoVivo, equipoEn, mapaDeHoras } from "@/lib/en-vivo";
 import { Contexto } from "@/lib/kpis";
 import { nombreDePrograma, opcionesDePrograma, programaValido, ventaDelPrograma } from "@/lib/filtro-programa";
 import type { Producto, Sesion } from "@/lib/types";
@@ -75,6 +75,34 @@ test("en el Dashboard el programa corta ventas y su plata, no las llamadas", () 
   /* Se combina con un embudo: las ventas de ese embudo Y de ese programa. */
   const otro = new Contexto(e, { ...corte, filtro: { programa: "tipo:principal", embudoId: "no-existe" } });
   assert.equal(otro.ventas().length, 0);
+});
+
+test("dos tasas de cierre: mentoría y downsell, sobre las mismas llamadas que vinieron", () => {
+  const e = estado();
+  const mariano = equipoEn(e, SEP, AHORA).closers.find((c) => c.miembro.id === "mariano")!;
+  const vinieron = mariano.r.showUps;
+  assert.ok(vinieron >= 3);
+  assert.equal(mariano.cierre.mentorias, 1);
+  assert.equal(mariano.cierre.downsells, 1);
+  assert.equal(mariano.cierre.pctMentoria, Math.round((1 / vinieron) * 1000) / 10);
+  assert.equal(mariano.cierre.pctDownsell, Math.round((1 / vinieron) * 1000) / 10);
+  /* El rescate: de los que no compraron la mentoría, cuántos se llevaron el downsell. */
+  assert.equal(mariano.cierre.pctRescate, Math.round((1 / (vinieron - 1)) * 1000) / 10);
+  /* Sumadas no pasan del cierre de todo. */
+  assert.ok((mariano.cierre.pctMentoria ?? 0) + (mariano.cierre.pctDownsell ?? 0) <= (mariano.r.pctCierre ?? 0));
+  /* El embudo de arriba usa la misma cuenta. */
+  const emb = embudoVivo(e, SEP, AHORA);
+  assert.ok(emb.cierre.mentorias >= 1 && emb.cierre.downsells >= 1);
+  /* El mapa de horas sólo cuenta la llamada de la mentoría (m1), no la del downsell (m2). */
+  assert.equal(mapaDeHoras(e, "2026-09-30", AHORA).ventas, 1);
+});
+
+test("la mentoría del lanzamiento interno no es cierre de llamada", () => {
+  const e = estado();
+  const ventas = e.ventas.map((v) => (v.id === "v1" ? { ...v, embudoId: "emb_lanzamiento_interno" } : v));
+  const mariano = equipoEn({ ...e, ventas } as typeof e, SEP, AHORA).closers.find((c) => c.miembro.id === "mariano")!;
+  assert.equal(mariano.cierre.mentorias, 0);
+  assert.equal(mariano.cierre.downsells, 1);
 });
 
 test("las opciones, los nombres y qué venta entra", () => {

@@ -12,6 +12,7 @@ import { cierreDeResells } from "./escala-cierre";
 import { resultadoDelAlumno } from "./clientes-cs";
 import { vendedores } from "./vendedores";
 import { diaDeNegocio } from "./dia-negocio";
+import { EMBUDO_LANZAMIENTO_INTERNO } from "./estrategia-de-venta";
 
 /* ==================================================================
    El Dashboard «En vivo» (Santi, 07/12: «un dashboard simple para tener
@@ -158,6 +159,8 @@ export interface Alcance {
   todas: boolean;
   /* Si la llamada terminó en un cierre que cuenta: con un programa, sólo si alguna venta de la llamada es de ese programa. */
   cierre: (f: FilaTabla) => boolean;
+  /* Lo mismo, pero sólo si compró la mentoría (esVentaDeMentoria): el cierre que miran el mapa de horas, el de fuentes y el de calificadas. */
+  cierreMentoria: (f: FilaTabla) => boolean;
   /* Una venta es del filtro por su embudo o su webinar (Contexto.ventaEnCorte). */
   venta: (v: Venta | undefined) => boolean;
   /* Las llamadas del filtro (Contexto.sesiones, con el embudo de cada llamada de lib/embudo-de-llamada.ts). null: sin rastro. */
@@ -179,11 +182,13 @@ export function alcanceDe(e: EstadoApp, filtro: FiltroKpi = {}): Alcance {
   const ses = todas ? null : ctx.sesiones();
   const venta = general ? () => true : (v: Venta | undefined) => ctx.ventaEnCorte(v);
   const ventaPorId = filtro.programa ? new Map(e.ventas.map((v) => [v.id, v] as const)) : null;
+  const todasLasVentas = ventaPorId ?? new Map(e.ventas.map((v) => [v.id, v] as const));
   const a: Alcance = {
     general, todas, venta,
     cierre: ventaPorId
       ? (f) => f.resultado === CON_CIERRE && f.ventaIds.some((id) => { const v = ventaPorId.get(id); return !!v && v.estado !== "cancelada" && venta(v); })
       : (f) => f.resultado === CON_CIERRE,
+    cierreMentoria: (f) => f.resultado === CON_CIERRE && f.ventaIds.some((id) => { const v = todasLasVentas.get(id); return !!v && v.estado !== "cancelada" && venta(v) && esVentaDeMentoria(e, v); }),
     sesiones: todas ? null : ses ? new Set(ses.map((x) => x.id)) : null,
   };
   m.set(clave, a);
@@ -209,14 +214,57 @@ function calificadaEn(e: EstadoApp): (f: FilaTabla) => boolean {
   return (f) => evaluarAgenda(f.sesion, contactos.get(f.sesion.contactoId ?? "") ?? leads.get(f.sesion.leadId ?? "")).calificada;
 }
 
+/* ---------- Mentoría y downsell: dos tasas de cierre (Yari y Juan, 08/12) ----------
+
+   Todas las llamadas son para vender la mentoría; el downsell es la última
+   opción cuando no la compra (Marcos AI: «nunca es el veredicto, va al final
+   como última opción», y en Blue OS el downsell se cuenta aparte del cierre).
+   Por eso el cierre se parte en dos, las dos sobre las mismas llamadas que vinieron:
+   - Cierre de mentoría: ventas de un programa principal / llamadas que vinieron.
+     Las del lanzamiento interno no cuentan: se venden sin llamada (Principals, Upgrade).
+   - Cierre de downsell: downsells / llamadas que vinieron. Sumadas no pasan del
+     cierre total, y aparte se dice cuántos de los que NO compraron la mentoría
+     se llevaron el downsell (el «rescate»).
+   Los upsells no entran en ninguna de las dos. */
+
+export interface CierrePartido {
+  mentorias: number;
+  downsells: number;
+  pctMentoria: number | null;
+  pctDownsell: number | null;
+  /* De los que vinieron y no compraron la mentoría, cuántos se llevaron el downsell. */
+  pctRescate: number | null;
+}
+
+const TIPOS = new WeakMap<EstadoApp, Map<ID, string>>();
+function tipoDeProducto(e: EstadoApp, id: ID | undefined): string | undefined {
+  let m = TIPOS.get(e);
+  if (!m) { m = new Map(e.productos.map((p) => [p.id, p.tipo] as const)); TIPOS.set(e, m); }
+  return id ? m.get(id) : undefined;
+}
+export const esVentaDeMentoria = (e: EstadoApp, v: Venta): boolean => tipoDeProducto(e, v.productoId) === "principal" && v.embudoId !== EMBUDO_LANZAMIENTO_INTERNO;
+export const esVentaDeDownsell = (e: EstadoApp, v: Venta): boolean => tipoDeProducto(e, v.productoId) === "downsell";
+
+export function cierrePartido(e: EstadoApp, ventas: Venta[], showUps: number): CierrePartido {
+  const mentorias = ventas.filter((v) => esVentaDeMentoria(e, v)).length;
+  const downsells = ventas.filter((v) => esVentaDeDownsell(e, v)).length;
+  return {
+    mentorias, downsells,
+    pctMentoria: pct(mentorias, showUps),
+    pctDownsell: pct(downsells, showUps),
+    pctRescate: pct(downsells, Math.max(0, showUps - mentorias)),
+  };
+}
+
 /* ---------- Cada closer ---------- */
 
 export interface FilaCloser {
   miembro: MiembroEquipo;
   r: Rendimiento;
-  /* De las que vinieron, las de gente que calificaba, y de esas, las que terminaron con cierre (por llamada: nunca pasa del 100%). */
+  /* De las que vinieron, las de gente que calificaba, y de esas, las que terminaron comprando la mentoría (por llamada: nunca pasa del 100%). */
   calificadas: number;
   pctCierreCalificadas: number | null;
+  cierre: CierrePartido;
   cashPorAgenda: number | null;
   /* Los cierres de resell del período (LA cuenta de escala-cierre). */
   resells: number;
@@ -256,7 +304,8 @@ export function equipoEn(e: EstadoApp, t: Tramo, ahora = Date.now(), filtro: Fil
     const calif = suyas.filter((f) => valida(f) && vino(f) && b.calificada(f));
     closers.push({
       miembro: m, r, calificadas: calif.length,
-      pctCierreCalificadas: pct(calif.filter(a.cierre).length, calif.length),
+      pctCierreCalificadas: pct(calif.filter(a.cierreMentoria).length, calif.length),
+      cierre: cierrePartido(e, susVentas, r.showUps),
       cashPorAgenda: r.agendas > 0 ? r2(r.cobrado / r.agendas) : null,
       resells: resell.cierres, llamadasResell: resell.llamadas,
     });
@@ -271,7 +320,8 @@ export function equipoEn(e: EstadoApp, t: Tramo, ahora = Date.now(), filtro: Fil
   const total: FilaCloser = {
     miembro: { id: "equipo", nombre: "Equipo" } as MiembroEquipo,
     r: rt, calificadas: califTodos.length,
-    pctCierreCalificadas: pct(califTodos.filter(a.cierre).length, califTodos.length),
+    pctCierreCalificadas: pct(califTodos.filter(a.cierreMentoria).length, califTodos.length),
+    cierre: cierrePartido(e, ventasDeTodos, rt.showUps),
     cashPorAgenda: rt.agendas > 0 ? r2(rt.cobrado / rt.agendas) : null,
     resells: closers.reduce((a, c) => a + c.resells, 0),
     llamadasResell: closers.reduce((a, c) => a + c.llamadasResell, 0),
@@ -281,7 +331,8 @@ export function equipoEn(e: EstadoApp, t: Tramo, ahora = Date.now(), filtro: Fil
 
 /* ---------- Los números de arriba ---------- */
 
-export type IdNumero = "cash" | "facturado" | "ventas" | "cierre" | "show";
+/* «cierre» es el de la mentoría y «downsell» el del downsell (cierrePartido). */
+export type IdNumero = "cash" | "facturado" | "ventas" | "cierre" | "downsell" | "show";
 
 export interface NumeroVivo {
   id: IdNumero;
@@ -292,13 +343,14 @@ export interface NumeroVivo {
 
 const DEF_DE: Partial<Record<IdNumero, string>> = { cash: "c_cc", facturado: "v_fact", ventas: "v_n" };
 
-export interface EmbudoVivo { r: Rendimiento; calificadas: number }
+export interface EmbudoVivo { r: Rendimiento; calificadas: number; cierre: CierrePartido }
 
 /* Todas las llamadas de venta de un tramo: rendimientoDe sobre el equipo entero (con las ventas que tienen closer) y las calificadas. */
 function embudoDe(e: EstadoApp, b: Base, t: Tramo, a: Alcance): EmbudoVivo {
   const filas = filasDe(b, a).filter((f) => enDias(f.dia, t));
   const ventas = ventasDelMes(e, rangoDe(t)).filter((v) => v.estado !== "cancelada" && v.closerId && a.venta(v));
-  return { r: rendimientoDe(filas, ventas, 0), calificadas: filas.filter((f) => valida(f) && vino(f) && b.calificada(f)).length };
+  const r = rendimientoDe(filas, ventas, 0);
+  return { r, calificadas: filas.filter((f) => valida(f) && vino(f) && b.calificada(f)).length, cierre: cierrePartido(e, ventas, r.showUps) };
 }
 
 /** De la agenda a la venta en el tramo: agendadas, las que vinieron, las calificadas y las ventas (las mismas cuentas que Mi panel). */
@@ -311,15 +363,15 @@ function valorDe(e: EstadoApp, b: Base, id: IdNumero, t: Tramo, filtro: FiltroKp
     return d ? valorEn(d, new Contexto(e, corteDe(t, filtro))) : null;
   }
   if (!llamadasAtribuibles(a)) return null;
-  const { r } = embudoDe(e, b, t, a);
-  return id === "cierre" ? r.pctCierre : r.pctShowUp;
+  const { r, cierre } = embudoDe(e, b, t, a);
+  return id === "cierre" ? cierre.pctMentoria : id === "downsell" ? cierre.pctDownsell : r.pctShowUp;
 }
 
 /** Los cinco números del período, con el de comparación y uno por día para las barras. */
 export function numerosVivo(e: EstadoApp, rv: RangoVivo, ahora = Date.now(), filtro: FiltroKpi = {}): NumeroVivo[] {
   const b = baseDe(e, ahora);
   const a = alcanceDe(e, filtro);
-  const ids: IdNumero[] = ["cash", "facturado", "ventas", "cierre", "show"];
+  const ids: IdNumero[] = ["cash", "facturado", "ventas", "cierre", "downsell", "show"];
   return ids.map((id) => ({
     id,
     valor: valorDe(e, b, id, rv, filtro, a),
@@ -406,7 +458,7 @@ export function mapaDeHoras(e: EstadoApp, hoy: string, ahora = Date.now(), filtr
     const h = horaDeNegocio(f.llamada) - HORAS_MAPA[0];
     if (h < 0 || h >= HORAS_MAPA.length) continue;
     const d = (diaDeLaSemana(f.dia) + 6) % 7;
-    const cierra = a.cierre(f) ? 1 : 0;
+    const cierra = a.cierreMentoria(f) ? 1 : 0;
     celdas[d][h].llamadas++; celdas[d][h].ventas += cierra;
     porHora[h].llamadas++; porHora[h].ventas += cierra;
     llamadas++; ventas += cierra;
@@ -447,7 +499,7 @@ export function mapaDeOrigen(e: EstadoApp, t: Tramo, closers: readonly MiembroEq
   const fuentes = [...cuenta].sort((a, b2) => (a[0] === SIN_FUENTE ? 1 : 0) - (b2[0] === SIN_FUENTE ? 1 : 0) || b2[1] - a[1] || a[0].localeCompare(b2[0], "es"))
     .slice(0, MAX_FUENTES).map(([x]) => x);
   const celda = (xs: FilaTabla[]): CeldaOrigen => {
-    const ventas = xs.filter(a.cierre).length;
+    const ventas = xs.filter(a.cierreMentoria).length;
     return { vinieron: xs.length, ventas, pct: pct(ventas, xs.length) };
   };
   return {

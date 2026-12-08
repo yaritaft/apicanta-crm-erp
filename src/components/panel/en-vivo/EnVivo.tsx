@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   ArrowDown, ArrowUp, ChartLine, DollarSign, Expand, Filter, LayoutGrid, Minimize, Phone, Receipt, Repeat, Share2,
-  Sparkles, Target, Trophy,
+  LifeBuoy, Sparkles, Target, Trophy,
 } from "lucide-react";
 import { useEstado, ultimaCargaDeLaNube } from "@/lib/store";
 import { iniciales, money, num, pct } from "@/lib/format";
@@ -165,7 +165,8 @@ const TITULO_NUM: Record<IdNumero, { titulo: string; icono: React.ReactNode }> =
   cash: { titulo: "Cash collected", icono: <DollarSign {...ICONO} /> },
   facturado: { titulo: "Facturado", icono: <Receipt {...ICONO} /> },
   ventas: { titulo: "Ventas", icono: <Target {...ICONO} /> },
-  cierre: { titulo: "Tasa de cierre", icono: <Trophy {...ICONO} /> },
+  cierre: { titulo: "Cierre mentoría", icono: <Trophy {...ICONO} /> },
+  downsell: { titulo: "Cierre downsell", icono: <LifeBuoy {...ICONO} /> },
   show: { titulo: "Show rate", icono: <Phone {...ICONO} /> },
 };
 
@@ -173,7 +174,7 @@ type Delta = { texto: string; clase: "sube" | "baja" | "igual" };
 
 function deltaDe(id: IdNumero, v: number | null, p: number | null): Delta | null {
   if (v === null || p === null) return null;
-  if (id === "cierre" || id === "show") {
+  if (id === "cierre" || id === "downsell" || id === "show") {
     const dif = Math.round((v - p) * 10) / 10;
     return { texto: `${num(Math.abs(dif), 1)} pp`, clase: dif > 0 ? "sube" : dif < 0 ? "baja" : "igual" };
   }
@@ -200,11 +201,15 @@ function Numeros({ nums, rv, hoy, M, verCobranza, verVentas, ticket, embudo, acu
   const visibles = nums.filter((n) => (n.id === "cash" ? verCobranza : n.id === "facturado" || n.id === "ventas" ? verVentas : true));
   const fmt = (id: IdNumero, v: number | null) => (v === null ? "—" : id === "cash" || id === "facturado" ? M(v) : id === "ventas" ? num(v) : pct(v, 1));
   const r = embudo.r;
+  const cp = embudo.cierre;
   const detalle: Record<IdNumero, string> = {
     cash: `Cobrado ${rv.periodo === "hoy" ? "hoy" : rv.periodo === "semana" ? "esta semana" : rv.periodo === "mes" ? `en ${rv.titulo.toLowerCase()}` : rv.titulo[0].toLowerCase() + rv.titulo.slice(1)}`,
     facturado: ticket !== null ? `Ticket promedio ${M(ticket)}` : "Sin ventas todavía",
     ventas: r.showUps > 0 ? `De ${num(r.showUps)} llamadas que se hicieron` : "Ninguna llamada hecha todavía",
-    cierre: r.showUps > 0 ? `${num(r.ventas)} ventas de ${num(r.showUps)} que vinieron` : "Ninguna llamada hecha todavía",
+    cierre: r.showUps > 0 ? `${num(cp.mentorias)} de ${num(r.showUps)} que vinieron` : "Ninguna llamada hecha todavía",
+    downsell: r.showUps > 0
+      ? `${num(cp.downsells)} de ${num(r.showUps)}${cp.pctRescate !== null && cp.downsells > 0 ? ` · ${pct(cp.pctRescate, 0)} de los que no compraron` : ""}`
+      : "Ninguna llamada hecha todavía",
     show: r.pasaron > 0 ? `${num(r.showUps)} de ${num(r.pasaron)} vinieron a la llamada` : "Ninguna llamada pasó todavía",
   };
   const terminaHoy = rv.periodo !== "rango" || rv.hasta === hoy;
@@ -224,7 +229,7 @@ function Numeros({ nums, rv, hoy, M, verCobranza, verVentas, ticket, embudo, acu
         const objetivo = n.id === "cash" && acum?.objetivo ? acum.objetivo : null;
         return (
           <div key={n.id} className={`ev-card ev-kpi${n.id === "cash" ? " ev-kpi--heroe" : ""}`}>
-            <div className="ev-kpi__et">{TITULO_NUM[n.id].icono}{TITULO_NUM[n.id].titulo}</div>
+            <div className="ev-kpi__et" title={TITULO_NUM[n.id].titulo}>{TITULO_NUM[n.id].icono}{TITULO_NUM[n.id].titulo}</div>
             <div className="ev-kpi__val" title={fmt(n.id, n.valor)}>{fmt(n.id, n.valor)}</div>
             <div className="ev-kpi__det" title={detalle[n.id]}>{detalle[n.id]}</div>
             {objetivo !== null && n.valor !== null && (
@@ -401,7 +406,8 @@ function Embudo({ d, cobrado, verCobranza, titulo, M }: {
     { t: "Llamadas agendadas", n: r.agendas },
     { t: "Vinieron", n: r.showUps, conv: r.pctShowUp, texto: "vino (de las que ya pasaron)" },
     { t: "Calificadas", n: d.calificadas, conv: r.showUps ? (d.calificadas / r.showUps) * 100 : null, texto: "calificaba" },
-    { t: "Ventas", n: r.ventas, conv: r.pctCierre, texto: "compró (de las que vinieron)" },
+    { t: "Compraron la mentoría", n: d.cierre.mentorias, conv: d.cierre.pctMentoria, texto: "compró la mentoría (de las que vinieron)" },
+    { t: "Se llevaron un downsell", n: d.cierre.downsells, conv: d.cierre.pctRescate, texto: "de los que no compraron la mentoría" },
   ];
   return (
     <div className="ev-card">
@@ -420,7 +426,7 @@ function Embudo({ d, cobrado, verCobranza, titulo, M }: {
         ))}
       </div>
       <div className="ev-minis" style={{ "--ev-n": verCobranza ? 2 : 1 } as React.CSSProperties}>
-        <div><div className="ev-mini__n">{r.agendas ? pct((r.ventas / r.agendas) * 100, 1) : "—"}</div><div className="ev-mini__t">De agendada a venta</div></div>
+        <div><div className="ev-mini__n">{r.agendas ? pct((d.cierre.mentorias / r.agendas) * 100, 1) : "—"}</div><div className="ev-mini__t">De agendada a mentoría</div></div>
         {verCobranza && <div><div className="ev-mini__n">{r.agendas ? M(cobrado / r.agendas) : "—"}</div><div className="ev-mini__t">Cash de los closers por llamada agendada</div></div>}
       </div>
     </div>
@@ -448,8 +454,9 @@ function Closers({ filas, total, conResells, titulo, M, verCobranza, verVentas, 
     { id: "show", titulo: "Show", valor: (c) => c.r.pctShowUp, texto: (c) => P(c.r.pctShowUp), marcar: true },
     { id: "calif", grupo: "Calidad", sep: true, titulo: "Calificadas", valor: (c) => c.calificadas, texto: (c) => num(c.calificadas) },
     { id: "ventas", grupo: "Cierre", sep: true, titulo: "Ventas", valor: (c) => c.r.ventas, texto: (c) => num(c.r.ventas) },
-    { id: "cierre", titulo: "Cierre", valor: (c) => c.r.pctCierre, texto: (c) => P(c.r.pctCierre), marcar: true },
-    { id: "cierreCalif", titulo: "Cierre calif.", valor: (c) => c.pctCierreCalificadas, texto: (c) => P(c.pctCierreCalificadas), marcar: true },
+    { id: "cierre", titulo: "Mentoría", valor: (c) => c.cierre.pctMentoria, texto: (c) => <>{P(c.cierre.pctMentoria)}{c.cierre.mentorias > 0 && c.r.showUps > 0 && <span className="ev-de">{num(c.cierre.mentorias)} de {num(c.r.showUps)}</span>}</>, marcar: true },
+    { id: "cierreDw", titulo: "Downsell", valor: (c) => c.cierre.pctDownsell, texto: (c) => <>{P(c.cierre.pctDownsell)}{c.cierre.downsells > 0 && c.r.showUps > 0 && <span className="ev-de">{num(c.cierre.downsells)} de {num(c.r.showUps)}</span>}</> },
+    { id: "cierreCalif", titulo: "Mentoría calif.", valor: (c) => c.pctCierreCalificadas, texto: (c) => P(c.pctCierreCalificadas), marcar: true },
     { id: "facturado", grupo: "Plata", sep: true, titulo: "Facturado", valor: (c) => c.r.facturado, texto: (c) => M(c.r.facturado), plata: "ventas" },
     { id: "cobrado", titulo: "Cash", valor: (c) => c.r.cobrado, texto: (c) => <b>{M(c.r.cobrado)}</b>, plata: "cobranza" },
     { id: "ticket", titulo: "Ticket", valor: (c) => c.r.ticket, texto: (c) => (c.r.ticket === null ? "—" : M(c.r.ticket)), plata: "ventas" },
@@ -500,7 +507,7 @@ function Closers({ filas, total, conResells, titulo, M, verCobranza, verVentas, 
                 <span className="ev-av" aria-hidden>{iniciales(c.miembro.nombre)}</span>
                 <div className="ev-pod__nm">
                   {nombre(c)}{i === 0 && <span className="ev-mvp">MVP</span>}
-                  <small>{num(c.r.ventas)} {c.r.ventas === 1 ? "venta" : "ventas"}{c.r.pctCierre !== null ? ` · cierra ${pct(c.r.pctCierre, 1)}` : ""}</small>
+                  <small>{num(c.r.ventas)} {c.r.ventas === 1 ? "venta" : "ventas"}{c.cierre.pctMentoria !== null ? ` · mentoría ${pct(c.cierre.pctMentoria, 1)}` : ""}</small>
                 </div>
                 <div className="ev-pod__cash">
                   {verCobranza ? M(c.r.cobrado) : num(c.r.ventas)}
@@ -610,7 +617,7 @@ function MapaOrigen({ m }: { m: ReturnType<typeof mapaDeOrigen> }) {
     .sort((a, b) => (b.c.pct ?? 0) - (a.c.pct ?? 0))[0];
   return (
     <div className="ev-card">
-      <div className="ev-cab"><h2><LayoutGrid {...ICONO} />Cierre por origen</h2><span className="ev-ayuda">% de las llamadas que vinieron que compró</span></div>
+      <div className="ev-cab"><h2><LayoutGrid {...ICONO} />Cierre por origen</h2><span className="ev-ayuda">% de las llamadas que vinieron que compró la mentoría</span></div>
       {filas.length === 0 || m.fuentes.length === 0 ? (
         <div className="ev-vacio">Todavía no hay llamadas hechas en este período.</div>
       ) : (

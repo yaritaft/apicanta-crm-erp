@@ -27,9 +27,11 @@
 .ev-kpis { display: grid; grid-template-columns: repeat(var(--ev-n, 5), minmax(0, 1fr)); gap: 14px; }
 .ev-kpi { display: flex; flex-direction: column; padding: 16px 18px 14px; }
 .ev-kpi--heroe { border-color: var(--border-strong); box-shadow: inset 0 2px 0 var(--brand); }
-.ev-kpi__et { font-size: 11px; font-weight: 700; letter-spacing: .08em; color: var(--ink-muted); text-transform: uppercase; display: flex; align-items: center; gap: 7px; }
+.ev-kpi__et { font-size: 11px; font-weight: 700; letter-spacing: .06em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink-muted); text-transform: uppercase; display: flex; align-items: center; gap: 7px; }
 .ev-kpi__et svg { color: var(--ink-subtle); }
-.ev-kpi__val { font-size: 30px; line-height: 36px; font-weight: 600; letter-spacing: -.025em; margin-top: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Con seis tarjetas el cash no entra a 30px: el número se achica con la tarjeta en vez de cortarse («US$ 14…»). */
+.ev-kpi { container-type: inline-size; }
+.ev-kpi__val { font-size: min(30px, 15.5cqi); line-height: 36px; font-weight: 600; letter-spacing: -.025em; margin-top: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ev-kpi__det { font-size: 12px; color: var(--ink-muted); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ev-cmp { display: flex; align-items: flex-start; gap: 6px; margin: 10px 0 12px; font-size: 11.5px; line-height: 16px; color: var(--ink-subtle); min-height: 32px; }
 .ev-cmp > span:last-child { padding-top: 2px; }

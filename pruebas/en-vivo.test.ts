@@ -103,9 +103,10 @@ test("el mapa de horas pone cada llamada que vino en su día y hora de Argentina
   const m = mapaDeHoras(e, "2026-09-30", AHORA);
   /* Vinieron m1, m2, m3, d1, d2 (no el no show ni la cancelada). */
   assert.equal(m.llamadas, 5);
-  assert.equal(m.ventas, 3);
+  /* El mapa cuenta el cierre de la mentoría (08/12): estas llamadas dicen «compró» pero no tienen una venta de mentoría atada. */
+  assert.equal(m.ventas, 0);
   /* m1: jueves 03/09 a las 15 de Argentina. */
-  assert.deepEqual(m.celdas[3][15 - 9], { ventas: 1, llamadas: 1 });
+  assert.deepEqual(m.celdas[3][15 - 9], { ventas: 0, llamadas: 1 });
   assert.equal(m.mejorFranja, null, "con menos de 10 ventas no saca conclusiones");
 });
 
