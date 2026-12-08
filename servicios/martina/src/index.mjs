@@ -14,6 +14,7 @@ import { crearReuniones } from "./reuniones.mjs";
 import { crearQcSlack } from "./qc-slack.mjs";
 import { crearArchivoFathom } from "./archivo-fathom.mjs";
 import { crearCerebro } from "./cerebro.mjs";
+import { crearQcAnalisis } from "./qc-analisis.mjs";
 import { bloquesDeTarea, textoPlano, vistaEditar, leerVistaEditar, bloquesBorrar } from "./mensajes.mjs";
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
@@ -44,6 +45,7 @@ const canales = crearCanales({ api, elEquipo, yoId: yo.user_id, log });
 const reuniones = crearReuniones({ api, elEquipo, log });
 const qc = crearQcSlack({ api, log });
 const cerebro = crearCerebro({ log, canales });
+const qcAnalisis = crearQcAnalisis({ log, cerebro });
 const archivo = crearArchivoFathom({ log, alGuardar: () => reuniones.correr().catch(() => {}) });
 
 async function atenderMensaje(ev) {
@@ -82,10 +84,10 @@ async function atenderMensaje(ev) {
   if (!texto) return;
 
   /* Para probar las rutinas sin esperar a la mañana: «rutina ya» (sólo quien la está probando). */
-  const manual = texto.match(/^(rutina|rutinas|semanal|seguimiento|reuniones|qc|archivo|cerebro)\s+(ya|ahora)\W*$/i);
+  const manual = texto.match(/^(rutina|rutinas|semanal|seguimiento|reuniones|qc|analisis|análisis|archivo|cerebro)\s+(ya|ahora)\W*$/i);
   if (manual && config.soloPara.includes(autor?.mail ?? "")) {
     const que = manual[1].toLowerCase();
-    const r = que === "reuniones" ? await reuniones.correr() : que === "qc" ? await qc.correr() : que === "archivo" ? await archivo.correr() : que === "cerebro" ? await cerebro.correr()
+    const r = que === "reuniones" ? await reuniones.correr() : que === "qc" ? await qc.correr() : que === "archivo" ? await archivo.correr() : que === "cerebro" ? await cerebro.correr() : que.startsWith("an") ? await qcAnalisis.correr()
       : await rutinas.correr({ forzar: true, tipo: que === "semanal" ? "semanal" : que === "seguimiento" ? "tarde" : "manana" });
     await api("chat.postMessage", { channel: ev.channel, thread_ts: hilo, text: r ?? "no había nada para correr" });
     return;
@@ -258,5 +260,6 @@ reuniones.arrancar();
 qc.arrancar();
 archivo.arrancar();
 cerebro.arrancar();
+qcAnalisis.arrancar();
 
 process.on("SIGTERM", () => process.exit(0));

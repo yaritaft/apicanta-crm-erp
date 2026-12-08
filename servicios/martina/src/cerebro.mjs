@@ -30,6 +30,7 @@ export const FUENTES = {
   academia: "las clases de los programas (Hackear IT, IA, Biz, Principals…), transcriptas",
   web: "lo que dice la página web y las landings",
   slack: "lo que se habló en los canales de Slack (sólo los canales donde está quien pregunta)",
+  qc: "los informes de calidad (QC) de las llamadas de los closers: notas por etapa, objeciones, qué mejorar (sólo quien tiene acceso al QC)",
 };
 
 /** Vectores de e5 (query o passage) del embebedor local. */
@@ -193,7 +194,7 @@ export function crearCerebro({ log, canales }) {
   }
 
   return {
-    buscar, leer,
+    buscar, leer, guardar,
     correr: async () => { await erp(); await slack(); await web(); await vectores(); return "cerebro al día"; },
     arrancar() {
       if (!config.supabaseServicio) return;
