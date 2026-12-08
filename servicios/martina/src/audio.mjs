@@ -11,6 +11,24 @@ import { config, RAIZ } from "./config.mjs";
 
 const correr = promisify(execFile);
 
+/* Whisper a veces se traba al final del audio (silencio) e inventa una frase que repite muchas veces
+   (ensayo del lanzamiento, 08/12: «Gracias Martí, el miércoles a la tarde.» ×9 al final del audio de Yari).
+   Una línea que aparece 3 veces o más es invento de la máquina: se saca entera. Dos seguidas iguales quedan en una. */
+export function limpiarRepeticiones(texto) {
+  const lineas = String(texto ?? "").split("\n").map((l) => l.trim()).filter(Boolean);
+  const norma = (l) => l.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9ñ ]/g, "").replace(/\s+/g, " ").trim();
+  const veces = new Map();
+  for (const l of lineas) veces.set(norma(l), (veces.get(norma(l)) ?? 0) + 1);
+  const fuera = [];
+  for (const l of lineas) {
+    const n = norma(l);
+    if (!n || veces.get(n) >= 3) continue;
+    if (fuera.length && norma(fuera.at(-1)) === n) continue;
+    fuera.push(l);
+  }
+  return fuera.join("\n");
+}
+
 export function esAudio(archivo) {
   const m = (archivo?.mimetype || "").toLowerCase();
   return m.startsWith("audio/") || archivo?.subtype === "slack_audio" || /\.(m4a|mp3|wav|ogg|opus|webm|aac)$/i.test(archivo?.name || "");
@@ -46,14 +64,15 @@ export async function transcribir(bytes, nombre = "audio") {
       const n = Math.floor(b.length / 4); // copia alineada: el Buffer puede no empezar en múltiplo de 4
       const audio = new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + n * 4));
       const r = await (await tuberia())(audio, { language: "spanish", task: "transcribe", chunk_length_s: 30 });
-      return (r?.text || "").trim();
+      return limpiarRepeticiones((r?.text || "").replace(/([.!?])\s+/g, "$1\n"));
     }
     const wav = path.join(dir, "audio.wav");
     await correr("ffmpeg", ["-y", "-loglevel", "error", "-i", crudo, "-ac", "1", "-ar", "16000", wav]);
     await correr("mlx_whisper", [wav, "--model", config.whisperModelo, "--language", "es",
-      "--output-format", "txt", "--output-dir", dir, "--output-name", "texto", "--verbose", "False"],
+      "--output-format", "txt", "--output-dir", dir, "--output-name", "texto", "--verbose", "False",
+      "--condition-on-previous-text", "False"],
     { maxBuffer: 20 * 1024 * 1024, timeout: 10 * 60_000 });
-    return fs.readFileSync(path.join(dir, "texto.txt"), "utf8").trim();
+    return limpiarRepeticiones(fs.readFileSync(path.join(dir, "texto.txt"), "utf8"));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
