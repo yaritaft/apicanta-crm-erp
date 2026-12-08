@@ -118,7 +118,7 @@ export function rangoVivo(periodo: PeriodoVivo, hoy: string): RangoVivo {
   };
 }
 
-const corteDe = (t: Tramo, filtro: FiltroKpi = {}): Corte => ({ clave: `${t.desde}_${t.hasta}`, titulo: t.titulo, desde: t.desde, hasta: t.hasta, foto: false, ...(filtro.embudoId || filtro.webinarId ? { filtro } : {}) });
+const corteDe = (t: Tramo, filtro: FiltroKpi = {}): Corte => ({ clave: `${t.desde}_${t.hasta}`, titulo: t.titulo, desde: t.desde, hasta: t.hasta, foto: false, ...(filtro.embudoId || filtro.webinarId || filtro.programa ? { filtro } : {}) });
 const rangoDe = (t: Tramo): RangoMes => rangoDeFechas(t.desde, t.hasta, t.titulo);
 
 /* ---------- La base: lo que se arma una vez por estado ---------- */
@@ -152,7 +152,12 @@ function baseDe(e: EstadoApp, ahora: number): Base {
 /* ---------- El filtro de embudo o webinar (el mismo del Dashboard) ---------- */
 
 export interface Alcance {
+  /* Sin ningún filtro (ni programa). */
   general: boolean;
+  /* Sin embudo ni webinar: todas las llamadas (el programa corta las ventas, no las llamadas: lib/filtro-programa.ts). */
+  todas: boolean;
+  /* Si la llamada terminó en un cierre que cuenta: con un programa, sólo si alguna venta de la llamada es de ese programa. */
+  cierre: (f: FilaTabla) => boolean;
   /* Una venta es del filtro por su embudo o su webinar (Contexto.ventaEnCorte). */
   venta: (v: Venta | undefined) => boolean;
   /* Las llamadas del filtro (Contexto.sesiones, con el embudo de cada llamada de lib/embudo-de-llamada.ts). null: sin rastro. */
@@ -163,26 +168,31 @@ const ALCANCES = new WeakMap<EstadoApp, Map<string, Alcance>>();
 
 /** Qué ventas y qué llamadas entran con el filtro: las mismas reglas que la Tabla del Dashboard filtrada. */
 export function alcanceDe(e: EstadoApp, filtro: FiltroKpi = {}): Alcance {
-  const clave = `${filtro.embudoId ?? ""}|${filtro.webinarId ?? ""}`;
+  const clave = `${filtro.embudoId ?? ""}|${filtro.webinarId ?? ""}|${filtro.programa ?? ""}`;
   let m = ALCANCES.get(e);
   if (!m) { m = new Map(); ALCANCES.set(e, m); }
   const hay = m.get(clave);
   if (hay) return hay;
-  const general = !filtro.embudoId && !filtro.webinarId;
+  const todas = !filtro.embudoId && !filtro.webinarId;
+  const general = todas && !filtro.programa;
   const ctx = new Contexto(e, { clave: "alcance", titulo: "", desde: "0000-01-01", hasta: "9999-12-31", foto: false, ...(general ? {} : { filtro }) });
-  const ses = general ? null : ctx.sesiones();
+  const ses = todas ? null : ctx.sesiones();
+  const venta = general ? () => true : (v: Venta | undefined) => ctx.ventaEnCorte(v);
+  const ventaPorId = filtro.programa ? new Map(e.ventas.map((v) => [v.id, v] as const)) : null;
   const a: Alcance = {
-    general,
-    venta: general ? () => true : (v) => ctx.ventaEnCorte(v),
-    sesiones: general ? null : ses ? new Set(ses.map((x) => x.id)) : null,
+    general, todas, venta,
+    cierre: ventaPorId
+      ? (f) => f.resultado === CON_CIERRE && f.ventaIds.some((id) => { const v = ventaPorId.get(id); return !!v && v.estado !== "cancelada" && venta(v); })
+      : (f) => f.resultado === CON_CIERRE,
+    sesiones: todas ? null : ses ? new Set(ses.map((x) => x.id)) : null,
   };
   m.set(clave, a);
   return a;
 }
 
 /** Si con el filtro se puede decir algo de las llamadas (sin filtro, siempre). */
-export const llamadasAtribuibles = (a: Alcance) => a.general || a.sesiones !== null;
-const filasDe = (b: Base, a: Alcance): FilaTabla[] => (a.general ? b.filas : a.sesiones ? b.filas.filter((f) => a.sesiones!.has(f.sesion.id)) : []);
+export const llamadasAtribuibles = (a: Alcance) => a.todas || a.sesiones !== null;
+const filasDe = (b: Base, a: Alcance): FilaTabla[] => (a.todas ? b.filas : a.sesiones ? b.filas.filter((f) => a.sesiones!.has(f.sesion.id)) : []);
 
 const enDias = (dia: string, t: Tramo) => dia >= t.desde && dia <= t.hasta;
 const pct = (n: number, d: number): number | null => (d > 0 ? Math.round((n / d) * 1000) / 10 : null);
@@ -246,7 +256,7 @@ export function equipoEn(e: EstadoApp, t: Tramo, ahora = Date.now(), filtro: Fil
     const calif = suyas.filter((f) => valida(f) && vino(f) && b.calificada(f));
     closers.push({
       miembro: m, r, calificadas: calif.length,
-      pctCierreCalificadas: pct(calif.filter((f) => f.resultado === CON_CIERRE).length, calif.length),
+      pctCierreCalificadas: pct(calif.filter(a.cierre).length, calif.length),
       cashPorAgenda: r.agendas > 0 ? r2(r.cobrado / r.agendas) : null,
       resells: resell.cierres, llamadasResell: resell.llamadas,
     });
@@ -261,7 +271,7 @@ export function equipoEn(e: EstadoApp, t: Tramo, ahora = Date.now(), filtro: Fil
   const total: FilaCloser = {
     miembro: { id: "equipo", nombre: "Equipo" } as MiembroEquipo,
     r: rt, calificadas: califTodos.length,
-    pctCierreCalificadas: pct(califTodos.filter((f) => f.resultado === CON_CIERRE).length, califTodos.length),
+    pctCierreCalificadas: pct(califTodos.filter(a.cierre).length, califTodos.length),
     cashPorAgenda: rt.agendas > 0 ? r2(rt.cobrado / rt.agendas) : null,
     resells: closers.reduce((a, c) => a + c.resells, 0),
     llamadasResell: closers.reduce((a, c) => a + c.llamadasResell, 0),
@@ -344,7 +354,7 @@ export function acumuladoDelMes(e: EstadoApp, hoy: string, ahora = Date.now(), f
   const b = baseDe(e, ahora);
   const d = b.defs.get("c_cc");
   const deDia = (dia: string) => (d ? valorEn(d, new Contexto(e, corteDe({ desde: dia, hasta: dia, titulo: dia }, filtro))) ?? 0 : 0);
-  const general = !filtro.embudoId && !filtro.webinarId;
+  const general = !filtro.embudoId && !filtro.webinarId && !filtro.programa;
   const acumular = (dias: string[]) => { let s = 0; return dias.map((x) => r2((s += deDia(x)))); };
   const [a, m] = hoy.split("-").map(Number);
   const pa = m === 1 ? a - 1 : a, pm = m === 1 ? 12 : m - 1;
@@ -385,7 +395,8 @@ export interface MapaHoras {
 /** Cuándo se vende: las llamadas que vinieron y las que cerraron, por día de la semana y hora (de 9 a 22), en los últimos 90 días. */
 export function mapaDeHoras(e: EstadoApp, hoy: string, ahora = Date.now(), filtro: FiltroKpi = {}): MapaHoras {
   const b = baseDe(e, ahora);
-  const filas = filasDe(b, alcanceDe(e, filtro));
+  const a = alcanceDe(e, filtro);
+  const filas = filasDe(b, a);
   const t = { desde: sumarDias(hoy, -(DIAS_DEL_MAPA - 1)), hasta: hoy, titulo: "" };
   const celdas: CeldaHora[][] = DIAS_MAPA.map(() => HORAS_MAPA.map(() => ({ ventas: 0, llamadas: 0 })));
   let ventas = 0, llamadas = 0;
@@ -395,7 +406,7 @@ export function mapaDeHoras(e: EstadoApp, hoy: string, ahora = Date.now(), filtr
     const h = horaDeNegocio(f.llamada) - HORAS_MAPA[0];
     if (h < 0 || h >= HORAS_MAPA.length) continue;
     const d = (diaDeLaSemana(f.dia) + 6) % 7;
-    const cierra = f.resultado === CON_CIERRE ? 1 : 0;
+    const cierra = a.cierre(f) ? 1 : 0;
     celdas[d][h].llamadas++; celdas[d][h].ventas += cierra;
     porHora[h].llamadas++; porHora[h].ventas += cierra;
     llamadas++; ventas += cierra;
@@ -427,7 +438,8 @@ const MAX_FUENTES = 5;
 /** El % de cierre de cada closer según de dónde vino la persona (la Fuente del CRM: fuenteDeUtm), en el tramo. */
 export function mapaDeOrigen(e: EstadoApp, t: Tramo, closers: readonly MiembroEquipo[], ahora = Date.now(), filtro: FiltroKpi = {}): MapaOrigen {
   const b = baseDe(e, ahora);
-  const filas = filasDe(b, alcanceDe(e, filtro)).filter((f) => enDias(f.dia, t) && valida(f) && vino(f));
+  const a = alcanceDe(e, filtro);
+  const filas = filasDe(b, a).filter((f) => enDias(f.dia, t) && valida(f) && vino(f));
   const fuente = (f: FilaTabla) => f.fuente || SIN_FUENTE;
   const cuenta = new Map<string, number>();
   for (const f of filas) cuenta.set(fuente(f), (cuenta.get(fuente(f)) ?? 0) + 1);
@@ -435,7 +447,7 @@ export function mapaDeOrigen(e: EstadoApp, t: Tramo, closers: readonly MiembroEq
   const fuentes = [...cuenta].sort((a, b2) => (a[0] === SIN_FUENTE ? 1 : 0) - (b2[0] === SIN_FUENTE ? 1 : 0) || b2[1] - a[1] || a[0].localeCompare(b2[0], "es"))
     .slice(0, MAX_FUENTES).map(([x]) => x);
   const celda = (xs: FilaTabla[]): CeldaOrigen => {
-    const ventas = xs.filter((f) => f.resultado === CON_CIERRE).length;
+    const ventas = xs.filter(a.cierre).length;
     return { vinieron: xs.length, ventas, pct: pct(ventas, xs.length) };
   };
   return {

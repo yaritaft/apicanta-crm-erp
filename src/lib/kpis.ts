@@ -24,6 +24,7 @@ import type { QueDesglosar } from "@/components/panel/Desglose";
 import { esSoloReserva } from "./angelo";
 import { esSesionUnoAUno } from "./llamadas-de-venta";
 import { alumnosActivos } from "./situacion-alumno";
+import { ventaDelPrograma } from "./filtro-programa";
 
 /* ==================================================================
    Dashboard & KPIs: la tabla maestra del negocio.
@@ -57,6 +58,9 @@ export type FormatoKpi = "moneda" | "cantidad" | "pct" | "x" | "dias" | "resulta
 export interface FiltroKpi {
   embudoId?: ID;
   webinarId?: ID;
+  /* Qué se cuenta como cierre: un producto o un tipo (lib/filtro-programa.ts). Corta las ventas
+     y su plata, no las llamadas ni los leads: todas las llamadas son para la mentoría. */
+  programa?: string;
 }
 
 export interface Corte {
@@ -140,7 +144,9 @@ export class Contexto {
   get filtro(): FiltroKpi { return this.corte.filtro ?? {}; }
   /* Todo el negocio, sin filtro. Es el único corte donde existen el P&L,
      Meta, el pipeline y los alumnos: nada de eso tiene embudo todavía. */
-  get general() { return !this.filtro.embudoId && !this.filtro.webinarId; }
+  get general() { return this.sinSegmento && !this.filtro.programa; }
+  /* Sin embudo ni webinar (puede haber programa): las llamadas, las personas y los leads son todos. */
+  get sinSegmento() { return !this.filtro.embudoId && !this.filtro.webinarId; }
 
   /* Qué se puede decir de webinars con este filtro: todos, uno solo, o
      nada (un embudo que no es el de webinar). */
@@ -169,6 +175,7 @@ export class Contexto {
     if (!v) return false;
     if (this.filtro.webinarId && v.webinarId !== this.filtro.webinarId) return false;
     if (this.filtro.embudoId && v.embudoId !== this.filtro.embudoId) return false;
+    if (this.filtro.programa && !ventaDelPrograma((id) => this.ix.tipoProducto.get(id), v, this.filtro.programa)) return false;
     return true;
   }
 
@@ -293,6 +300,8 @@ export class Contexto {
 
   web(): MetricasWebinar | null {
     return this.memo("web", () => {
+      /* Las métricas del webinar cuentan todas sus ventas: con un programa elegido darían el cierre de todo. */
+      if (this.filtro.programa) return null;
       const ws = this.webinars();
       if (ws.length === 0) return null;
       return sumarMetricas(ws.map((w) => metricasDeWebinar(this.e, w)));
@@ -302,6 +311,7 @@ export class Contexto {
   /** Lo mismo, de los webinars con pauta cargada: para ROAS, ROI, profit y CAC (lib/webinar.ts, sumarMetricasConPauta). */
   webConPauta(): MetricasWebinar | null {
     return this.memo("webConPauta", () => {
+      if (this.filtro.programa) return null;
       const ws = this.webinars();
       if (ws.length === 0) return null;
       return sumarMetricasConPauta(ws.map((w) => metricasDeWebinar(this.e, w)));
@@ -336,7 +346,7 @@ export class Contexto {
   contactos(): Contacto[] | null {
     return this.memo("contactos", () => {
       const xs = this.e.contactos.filter((x) => this.enDias(x.creadoEn));
-      return this.general ? xs : xs.filter((x) => this.contactoEsDelFiltro(x));
+      return this.sinSegmento ? xs : xs.filter((x) => this.contactoEsDelFiltro(x));
     });
   }
 
@@ -344,7 +354,7 @@ export class Contexto {
   leadsNuevos(): Lead[] | null {
     return this.memo("leads", () => {
       const xs = leadsMes(this.e, this.m);
-      return this.general ? xs : xs.filter((l) => this.leadEsDelFiltro(l));
+      return this.sinSegmento ? xs : xs.filter((l) => this.leadEsDelFiltro(l));
     });
   }
 
@@ -353,7 +363,7 @@ export class Contexto {
   sesiones(): Sesion[] | null {
     return this.memo("sesiones", () => {
       const deVenta = this.e.sesiones.filter((s) => !esSesionUnoAUno(s));
-      if (this.general) return deVenta;
+      if (this.sinSegmento) return deVenta;
       if (!this.filtro.webinarId) return deVenta.filter((s) => embudoDeLlamada(this.e, s) === this.filtro.embudoId);
       return deVenta.filter((s) =>
         this.contactoEsDelFiltro(s.contactoId ? this.ix.contactoPorId.get(s.contactoId) : undefined) ||
@@ -408,6 +418,7 @@ const g = <T,>(c: Contexto, f: () => T): T | null => (c.general ? f() : null);
    con los links del lanzamiento (los de antes de Calendly): ahí un 0 diría
    que la vía no trajo nada, y no se sabe. */
 const via = (c: Contexto, v: ViaLanzamiento, link: LinkVia | undefined, f: (n: NumerosVia) => number): number | null => {
+  if (c.filtro.programa) return null;
   const ws = c.webinars();
   if (ws.length === 0) return null;
   const r = rendimientoPorVia(c.e, ws);
@@ -1051,7 +1062,7 @@ export function webinarsParaFiltro(e: EstadoApp): Webinar[] {
 
 /** Aplica el filtro de embudo o webinar a todas las columnas. */
 export function conFiltro(cortes: Corte[], filtro: FiltroKpi): Corte[] {
-  if (!filtro.embudoId && !filtro.webinarId) return cortes;
+  if (!filtro.embudoId && !filtro.webinarId && !filtro.programa) return cortes;
   return cortes.map((c) => ({ ...c, filtro }));
 }
 

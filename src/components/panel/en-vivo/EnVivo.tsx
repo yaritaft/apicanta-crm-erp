@@ -50,7 +50,7 @@ export function EnVivo({ moneda, rango, onRango, filtro, segmento, verCobranza, 
   const hoy = hoyVivo(ahora);
   const rv = useMemo(() => rangoElegido(rango.desde, rango.hasta, hoy), [rango.desde, rango.hasta, hoy]);
   const periodo = rv.periodo;
-  const general = !filtro.embudoId && !filtro.webinarId;
+  const general = !filtro.embudoId && !filtro.webinarId && !filtro.programa;
   const d = useMemo(() => {
     const equipo = equipoEn(e, rv, ahora, filtro);
     const miembros = equipo.closers.map((c) => c.miembro);

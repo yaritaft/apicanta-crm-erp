@@ -10,6 +10,8 @@ import { Desglose, DetalleDeKpi, type QueDesglosar } from "@/components/panel/De
 import { DetalleAnuncio, type FormatoPlata } from "@/components/marketing/DetalleAnuncio";
 import { FiltroVista } from "@/components/panel/FiltroVista";
 import { FiltroSegmento } from "@/components/panel/FiltroSegmento";
+import { FiltroPrograma } from "@/components/panel/FiltroPrograma";
+import { nombreDePrograma, opcionesDePrograma, programaValido } from "@/lib/filtro-programa";
 import { Graficos } from "@/components/panel/graficos/Graficos";
 import { EnVivo } from "@/components/panel/en-vivo/EnVivo";
 import { Selector } from "@/components/panel/graficos/comun";
@@ -68,7 +70,7 @@ const COLUMNAS: { valor: Columnas; texto: string; ayuda: string }[] = [
    escribe ?vista (ventas o servicio): abrir una desde el Desglose pasaba la
    tabla a "Por día", y al cerrarla se perdía "Por mes". Un link viejo con
    ?vista=meses se sigue entendiendo. */
-const VISTA_PANEL = { area: "todo", columnas: "dia", comparar: "", embudo: "", webinar: "", modo: "tabla" };
+const VISTA_PANEL = { area: "todo", columnas: "dia", comparar: "", embudo: "", webinar: "", programa: "", modo: "tabla" };
 
 export default function DashboardKpis() {
   const e = useEstado();
@@ -111,17 +113,23 @@ export default function DashboardKpis() {
   /* Un filtro que apunta a algo que ya no existe se ignora. */
   const webinarsFiltro = useMemo(() => webinarsParaFiltro(e), [e]);
   const embudosFiltro = useMemo(() => [...e.embudos].filter((x) => x.activo).sort((a, b) => a.orden - b.orden), [e.embudos]);
+  /* El programa (lib/filtro-programa.ts) se combina con el embudo o el webinar: corta las ventas, no las llamadas. */
+  const programa = programaValido(e, vista.programa) ? vista.programa : undefined;
+  const gruposPrograma = useMemo(() => opcionesDePrograma(e), [e]);
   const filtro: FiltroKpi = useMemo(() => {
     const w = vista.webinar, em = vista.embudo;
-    if (w && webinarsFiltro.some((x) => x.id === w)) return { webinarId: w };
-    if (em && e.embudos.some((x) => x.id === em)) return { embudoId: em };
-    return {};
-  }, [vista.webinar, vista.embudo, webinarsFiltro, e.embudos]);
+    const p = programa ? { programa } : {};
+    if (w && webinarsFiltro.some((x) => x.id === w)) return { webinarId: w, ...p };
+    if (em && e.embudos.some((x) => x.id === em)) return { embudoId: em, ...p };
+    return p;
+  }, [vista.webinar, vista.embudo, programa, webinarsFiltro, e.embudos]);
+  const nombrePrograma = nombreDePrograma(e, programa);
 
   /* Qué parte del negocio se está mirando, con su nombre (lo dicen los gráficos). */
-  const segmentoTexto = filtro.webinarId
+  const segmentoBase = filtro.webinarId
     ? webinarsFiltro.find((x) => x.id === filtro.webinarId)?.titulo ?? "Webinar"
-    : filtro.embudoId ? e.embudos.find((x) => x.id === filtro.embudoId)?.nombre ?? "Embudo" : "Todo el negocio";
+    : filtro.embudoId ? e.embudos.find((x) => x.id === filtro.embudoId)?.nombre ?? "Embudo" : null;
+  const segmentoTexto = [segmentoBase, nombrePrograma].filter(Boolean).join(" · ") || "Todo el negocio";
 
   const [desglose, setDesglose] = useState<{ que: QueDesglosar; mes: RangoMes } | null>(null);
   /* El número que se abrió (los registros que lo forman) y, desde su lista,
@@ -285,6 +293,10 @@ export default function DashboardKpis() {
             filtro={filtro} embudos={embudosFiltro} webinars={webinarsFiltro}
             onCambiar={(f) => setVista({ embudo: f.embudoId ?? null, webinar: f.webinarId ?? null })}
           />
+          <FiltroPrograma
+            valor={programa} nombre={nombrePrograma} grupos={gruposPrograma}
+            onCambiar={(v) => setVista({ programa: v })}
+          />
           <DateRangePicker value={rango} minDate={minimo} onApply={setRango} footerNota="Días calendario · zona horaria de Argentina" />
         </div>
       </div>
@@ -334,7 +346,7 @@ export default function DashboardKpis() {
             <Empty
               icono={<Clock size={22} />}
               titulo="Nada para mostrar en esta vista"
-              texto={filtro.embudoId || filtro.webinarId
+              texto={filtro.embudoId || filtro.webinarId || filtro.programa
                 ? "Con este filtro, esta área no tiene números: puede que no se puedan atribuir a un embudo o webinar todavía, o que los hayas apagado en «Métricas»."
                 : "Esta área no tiene métricas para mostrar: puede que las hayas apagado en «Métricas»."}
             />
