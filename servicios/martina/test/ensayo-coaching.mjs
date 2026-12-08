@@ -33,7 +33,8 @@ const CASOS = [
     texto: "Mariano cerró 6 ventas ayer, récord del mes 🔥" },
 ];
 
-const hoy = new Date();
+const { hoyAR } = await import("../src/config.mjs");
+const hoy = hoyAR();
 for (const [i, c] of CASOS.entries()) {
   const p = equipoSlack.find((x) => x.id === c.quien);
   const t = performance.now();
