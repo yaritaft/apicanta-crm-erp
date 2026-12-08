@@ -17,7 +17,8 @@ import { IcoMas } from "@/components/tareas/piezas";
 import { Plantillas } from "@/components/tareas/Plantillas";
 import { PorAprobar } from "@/components/tareas/PorAprobar";
 import { TareasShell, useTareas } from "@/components/tareas/TareasShell";
-import { Gantt, Tablero } from "@/components/tareas/Vistas";
+import { Tablero } from "@/components/tareas/Vistas";
+import { Gantt } from "@/components/tareas/Gantt";
 
 type Vista = "mis" | "proyecto" | "objetivos" | "equipo" | "plantillas" | "aprobar";
 
