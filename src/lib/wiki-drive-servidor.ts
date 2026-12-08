@@ -271,6 +271,20 @@ interface FilaExistente {
   "textoEn": string | null; "carpetaId": string | null; "quitadoDelDrive": boolean; "seccionId": string;
 }
 
+const COLUMNAS_EXISTENTE = 'id, titulo, grupo, "driveId", "driveNombre", "driveModificado", "textoEn", "carpetaId", "quitadoDelDrive", "seccionId"';
+/** Los ids van en la URL de la consulta: de a muchos, la URL se pasa de largo y la base contesta «Bad Request».
+    Por eso se piden en tandas. */
+export const TANDA_IDS = 150;
+export async function existentesPorArchivo(db: SupabaseClient, ids: string[]): Promise<{ data: unknown[]; error: { message: string } | null }> {
+  const data: unknown[] = [];
+  for (let i = 0; i < ids.length; i += TANDA_IDS) {
+    const r = await db.from("wiki_documentos").select(COLUMNAS_EXISTENTE).in("driveId", ids.slice(i, i + TANDA_IDS));
+    if (r.error) return { data, error: r.error };
+    data.push(...(r.data ?? []));
+  }
+  return { data, error: null };
+}
+
 export async function pasadaDrive(db: SupabaseClient, opciones: { soloCarpeta?: string } = {}): Promise<ResultadoPasada> {
   const res: ResultadoPasada = { carpetas: 0, nuevos: 0, renombrados: 0, textos: 0, quitados: 0, errores: [] };
   const c = await conexionDrive(db);
@@ -295,10 +309,8 @@ export async function pasadaDrive(db: SupabaseClient, opciones: { soloCarpeta?: 
     const ids = encontrados.map((e) => e.archivo.id);
     /* Lo que ya está: lo de esta carpeta y cualquier documento con alguno de estos archivos (pudo cargarse a mano o por otra carpeta). */
     const [deEsta, porArchivo] = await Promise.all([
-      db.from("wiki_documentos").select('id, titulo, grupo, "driveId", "driveNombre", "driveModificado", "textoEn", "carpetaId", "quitadoDelDrive", "seccionId"').eq("carpetaId", carpeta.id),
-      ids.length
-        ? db.from("wiki_documentos").select('id, titulo, grupo, "driveId", "driveNombre", "driveModificado", "textoEn", "carpetaId", "quitadoDelDrive", "seccionId"').in("driveId", ids.slice(0, 1000))
-        : Promise.resolve({ data: [], error: null }),
+      db.from("wiki_documentos").select(COLUMNAS_EXISTENTE).eq("carpetaId", carpeta.id),
+      existentesPorArchivo(db, ids),
     ]);
     if (deEsta.error || porArchivo.error) { res.errores.push((deEsta.error ?? porArchivo.error)!.message); continue; }
     const porDrive = new Map<string, FilaExistente>();
@@ -347,9 +359,11 @@ export async function pasadaDrive(db: SupabaseClient, opciones: { soloCarpeta?: 
     /* Lo de esta carpeta que Drive ya no tiene: se marca, no se borra (puede haberse movido o borrado por error). */
     const presentes = new Set(ids);
     const idos = ((deEsta.data ?? []) as FilaExistente[]).filter((f) => f.driveId && !presentes.has(f.driveId) && !f.quitadoDelDrive).map((f) => f.id);
-    if (idos.length) {
-      const r = await db.from("wiki_documentos").update({ quitadoDelDrive: true, actualizadoPor: "Drive" }).in("id", idos);
-      if (r.error) res.errores.push(r.error.message); else res.quitados += idos.length;
+    for (let i = 0; i < idos.length; i += TANDA_IDS) {
+      const tanda = idos.slice(i, i + TANDA_IDS);
+      const r = await db.from("wiki_documentos").update({ quitadoDelDrive: true, actualizadoPor: "Drive" }).in("id", tanda);
+      if (r.error) { res.errores.push(r.error.message); break; }
+      res.quitados += tanda.length;
     }
 
     /* El texto (y el Doc para verlo) de lo que cambió o todavía no lo tiene. */

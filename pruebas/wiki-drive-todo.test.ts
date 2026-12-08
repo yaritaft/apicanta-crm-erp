@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { recorrer, TODO_EL_DRIVE } from "@/lib/wiki-drive-servidor";
+import { recorrer, TODO_EL_DRIVE, existentesPorArchivo, TANDA_IDS } from "@/lib/wiki-drive-servidor";
+import type { SupabaseClient } from "@supabase/supabase-js";
 
 /* «Todo el Drive» (08/12): la carpeta `root` trae Mi unidad, lo compartido con la cuenta y las unidades compartidas,
    cada uno como subsección; una carpeta común sigue trayendo sólo lo suyo. */
@@ -45,3 +46,20 @@ test("una carpeta común no suma lo compartido ni las unidades", () => conDrive(
   assert.ok(!("error" in r));
   assert.deepEqual(r.map((e) => e.archivo.id), ["c1"]);
 }));
+
+/* 08/12: con lo compartido, la pasada pedía hasta 1000 ids en una sola URL y la base contestaba «Bad Request»;
+   desde entonces el Drive no traía nada. Ahora van en tandas. */
+test("los documentos existentes se piden en tandas cortas, todas", async () => {
+  const pedidos: number[] = [];
+  const db = { from: () => ({ select: () => ({ in: async (_col: string, lista: string[]) => {
+    pedidos.push(lista.length);
+    if (lista.length > TANDA_IDS) return { data: null, error: { message: "Bad Request" } };
+    return { data: lista.map((driveId) => ({ id: `w_${driveId}`, driveId })), error: null };
+  } }) }) } as unknown as SupabaseClient;
+  const ids = Array.from({ length: 1234 }, (_, i) => `d${i}`);
+  const r = await existentesPorArchivo(db, ids);
+  assert.equal(r.error, null);
+  assert.equal(r.data.length, 1234);
+  assert.ok(pedidos.every((n) => n <= TANDA_IDS));
+  assert.equal((await existentesPorArchivo(db, [])).data.length, 0);
+});
