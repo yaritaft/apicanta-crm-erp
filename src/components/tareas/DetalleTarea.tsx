@@ -28,7 +28,7 @@ import { CampoEstimacion, FilaAgregar, IcoProp, Propiedad, Vacio } from "./campo
 import { BUCKET_TAREAS } from "@/lib/adjuntos-chat";
 import { useUsuarioActual } from "@/lib/usuario";
 
-type Campo = "estado" | "prioridad" | "responsable" | "fecha" | "inicio" | "tipo" | "objetivo" | "proyecto" | "menu" | "depende";
+type Campo = "estado" | "prioridad" | "responsable" | "fecha" | "inicio" | "tipo" | "objetivo" | "proyecto" | "menu" | "depende" | "bloquea";
 const claseEstado = (e: string) => e.normalize("NFD").replace(/\p{Diacritic}/gu, "").replace(/\s+/g, "-");
 const ORIGEN: Record<string, string> = { audio: "un audio", reunion: "una reunión", martina: "Martina", slack: "Slack", plantilla: "la plantilla" };
 
@@ -240,27 +240,25 @@ export function DetalleTarea({ id, onCerrar }: { id: ID; onCerrar: () => void })
             <div className="bt2p-titulo">
               <span>Depende de</span>
               {trabada && <span className="bt2p-etiqueta aviso">Bloqueada</span>}
-              {espera.length > 0 && <span className="bt2p-cuenta">{espera.filter((x) => estaCerrada(x.estado)).length}/{espera.length}</span>}
+              {espera.length > 0 && <span className="bt2p-cuenta">{espera.filter((x) => estaCerrada(x.estado)).length}/{espera.length} listas</span>}
             </div>
             {espera.map((x) => (
-              <div key={x.id} className="bt2p-item">
-                <span className="bt2p-item-ico"><IconoTarea tipo={x.tipo} estado={x.estado} decorativo /></span>
-                <button type="button" className="bt2p-item-nombre" onClick={() => abrir(x.id)}>
-                  <span className={estaCerrada(x.estado) ? "hecha" : undefined}>{x.nombre}</span>
-                </button>
-                <span className="bt2p-item-meta">{x.fecha ? fechaRelativa(x.fecha, d.hoy) : ""}</span>
-                <button type="button" className="bt2p-item-x" aria-label={`Ya no depende de ${x.nombre}`}
-                  onClick={() => cambiar({ bloqueadaPor: t.bloqueadaPor.filter((b) => b !== x.id) })}>{IcoCerrar}</button>
-              </div>
+              <FilaRelacion key={x.id} tarea={x} hoy={d.hoy} onAbrir={() => abrir(x.id)} quitar={`Ya no depende de ${x.nombre}`}
+                onQuitar={() => { cambiar({ bloqueadaPor: t.bloqueadaPor.filter((b) => b !== x.id) }); avisar(`Ya no espera a «${x.nombre}»`); }} />
             ))}
             <FilaAgregar texto="Agregar una tarea de la que depende" onClick={abrirCampo("depende")} />
-            {bloquea.length > 0 && (
-              <div className="bt2p-nota">
-                Bloquea a {bloquea.map((x, i) => (
-                  <span key={x.id}>{i > 0 && ", "}<button type="button" className="bt2-migaja-btn" onClick={() => abrir(x.id)}>{x.nombre}</button></span>
-                ))}
-              </div>
-            )}
+          </div>
+
+          <div className="bt2-seccion bt2p-seccion">
+            <div className="bt2p-titulo">
+              <span>Bloquea a</span>
+              {bloquea.length > 0 && <span className="bt2p-cuenta">{bloquea.length} {bloquea.length === 1 ? "espera" : "esperan"} a esta</span>}
+            </div>
+            {bloquea.map((x) => (
+              <FilaRelacion key={x.id} tarea={x} hoy={d.hoy} onAbrir={() => abrir(x.id)} quitar={`${x.nombre} ya no espera a esta tarea`}
+                onQuitar={() => { A.editarTarea(x.id, { bloqueadaPor: x.bloqueadaPor.filter((b) => b !== t.id) }); avisar(`«${x.nombre}» ya no espera a esta tarea`); }} />
+            ))}
+            <FilaAgregar texto="Agregar una tarea que espera a esta" onClick={abrirCampo("bloquea")} />
           </div>
 
           <div className="bt2-seccion bt2p-seccion">
@@ -358,12 +356,17 @@ export function DetalleTarea({ id, onCerrar }: { id: ID; onCerrar: () => void })
           ))}
         </Pop>
       )}
-      {edit?.campo === "depende" && (
-        <PopDepende ancla={edit.ancla} tarea={t} candidatas={d.tareas} porId={d.porId} onCerrar={cerrarEdit} avisar={avisar} />
+      {(edit?.campo === "depende" || edit?.campo === "bloquea") && (
+        <PopDepende ancla={edit.ancla} tarea={t} sentido={edit.campo} candidatas={d.tareas} porId={d.porId} onCerrar={cerrarEdit} avisar={avisar} />
       )}
       {edit?.campo === "menu" && (
         <Pop ancla={edit.ancla} ancho={230} alinear="derecha" etiqueta="Acciones" onCerrar={cerrarEdit}>
-          <OpcionPop onClick={() => { void navigator.clipboard?.writeText(window.location.href); avisar("Link copiado"); cerrarEdit(); }}><span>Copiar link</span></OpcionPop>
+          <OpcionPop onClick={() => {
+            const link = window.location.href;
+            cerrarEdit();
+            if (!navigator.clipboard) { avisar("El navegador no deja copiar: copiá el link de la barra de direcciones"); return; }
+            navigator.clipboard.writeText(link).then(() => avisar("Link copiado"), () => avisar("El navegador no deja copiar: copiá el link de la barra de direcciones"));
+          }}><span>Copiar link</span></OpcionPop>
           {d.yo && (
             <OpcionPop onClick={() => { A.seguir(t.id, d.yo!, !t.seguidores.includes(d.yo!)); cerrarEdit(); }}>
               <span>{t.seguidores.includes(d.yo) ? "Dejar de seguir" : "Seguir (me avisa cuando se complete)"}</span>
@@ -383,31 +386,57 @@ export function DetalleTarea({ id, onCerrar }: { id: ID; onCerrar: () => void })
   );
 }
 
-/** Elegir de qué tarea depende: las del mismo proyecto primero; las que armarían un
-    círculo (A espera a B que espera a A) no se ofrecen. */
-function PopDepende({ ancla, tarea, candidatas, porId, onCerrar, avisar }: {
-  ancla: HTMLElement; tarea: Tarea; candidatas: Tarea[]; porId: ReadonlyMap<ID, Tarea>; onCerrar: () => void; avisar: (m: string) => void;
+/** Un renglón de «Depende de» o «Bloquea a»: abre la tarea y tiene su ✕ siempre a la vista. */
+function FilaRelacion({ tarea: x, hoy, onAbrir, onQuitar, quitar }: { tarea: Tarea; hoy: string; onAbrir: () => void; onQuitar: () => void; quitar: string }) {
+  return (
+    <div className="bt2p-item">
+      <span className="bt2p-item-ico"><IconoTarea tipo={x.tipo} estado={x.estado} decorativo /></span>
+      <button type="button" className="bt2p-item-nombre" onClick={onAbrir} title={`Abrir ${x.nombre}`}>
+        <span className={estaCerrada(x.estado) ? "hecha" : undefined}>{x.nombre}</span>
+      </button>
+      <span className="bt2p-item-meta">{x.fecha ? fechaRelativa(x.fecha, hoy) : ""}</span>
+      <button type="button" className="bt2p-item-x siempre" aria-label={quitar} title={quitar} onClick={onQuitar}>{IcoCerrar}</button>
+    </div>
+  );
+}
+
+/** Elegir una tarea para relacionar: «depende» = esta espera a la elegida; «bloquea» = la elegida
+    espera a esta. Las del mismo proyecto primero; las que armarían un círculo se avisan y no se guardan. */
+function PopDepende({ ancla, tarea, sentido, candidatas, porId, onCerrar, avisar }: {
+  ancla: HTMLElement; tarea: Tarea; sentido: "depende" | "bloquea"; candidatas: Tarea[]; porId: ReadonlyMap<ID, Tarea>; onCerrar: () => void; avisar: (m: string) => void;
 }) {
   const [q, setQ] = useState("");
+  const ya = (x: Tarea) => sentido === "depende" ? tarea.bloqueadaPor.includes(x.id) : x.bloqueadaPor.includes(tarea.id);
+  /* Las que armarían un círculo (cada una esperando a la otra) se ven, pero en gris y con el motivo. */
+  const traba = (x: Tarea) => sentido === "depende" ? haceCiclo(tarea.id, x.id, porId) : haceCiclo(x.id, tarea.id, porId);
   const lista = candidatas
-    .filter((x) => x.id !== tarea.id && !tarea.bloqueadaPor.includes(x.id) && !x.porAprobar)
+    .filter((x) => x.id !== tarea.id && !ya(x) && !x.porAprobar)
     .filter((x) => !q.trim() || sinTildes(x.nombre).includes(sinTildes(q.trim())))
-    .sort((a, b) => Number(b.proyectoId === tarea.proyectoId) - Number(a.proyectoId === tarea.proyectoId) || (a.fecha ?? "9").localeCompare(b.fecha ?? "9"))
+    .sort((a, b) => Number(traba(a)) - Number(traba(b)) || Number(b.proyectoId === tarea.proyectoId) - Number(a.proyectoId === tarea.proyectoId) || (a.fecha ?? "9").localeCompare(b.fecha ?? "9"))
     .slice(0, 40);
+  const primera = lista.find((x) => !traba(x));
+  const elegir = (x: Tarea) => {
+    if (sentido === "depende") {
+      if (haceCiclo(tarea.id, x.id, porId)) { avisar(`«${x.nombre}» ya espera a esta tarea: depender de ella las trabaría a las dos`); return; }
+      A.editarTarea(tarea.id, { bloqueadaPor: [...tarea.bloqueadaPor, x.id] });
+    } else {
+      if (haceCiclo(x.id, tarea.id, porId)) { avisar(`Esta tarea ya espera a «${x.nombre}»: se trabarían las dos`); return; }
+      A.editarTarea(x.id, { bloqueadaPor: [...x.bloqueadaPor, tarea.id] });
+    }
+    onCerrar();
+  };
   return (
-    <Pop ancla={ancla} ancho={320} alto={380} etiqueta="Depende de" onCerrar={onCerrar}>
-      <div style={{ position: "sticky", top: 0, background: "var(--bg-2)", padding: 6 }}>
-        <input autoFocus className="bt2-campo bt2-buscar" placeholder="Buscar tarea" value={q} onChange={(e) => setQ(e.target.value)} style={{ width: "100%" }} aria-label="Buscar tarea" />
+    <Pop ancla={ancla} ancho={340} alto={380} etiqueta={sentido === "depende" ? "Depende de" : "Bloquea a"} onCerrar={onCerrar}>
+      <div className="bt2p-pop-campo">
+        <input autoFocus className="bt2p-input" placeholder="Buscar tarea" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar tarea"
+          onKeyDown={(e) => { if (e.key === "Enter" && primera) { e.preventDefault(); elegir(primera); } }} />
       </div>
       {lista.length === 0 && <div className="bt2-vacio-pop">No hay otra tarea con ese nombre</div>}
       {lista.map((x) => (
-        <OpcionPop key={x.id} onClick={() => {
-          if (haceCiclo(tarea.id, x.id, porId)) { avisar(`«${x.nombre}» ya espera a esta tarea: depender de ella las trabaría a las dos`); return; }
-          A.editarTarea(tarea.id, { bloqueadaPor: [...tarea.bloqueadaPor, x.id] });
-          onCerrar();
-        }}>
+        <OpcionPop key={x.id} onClick={() => elegir(x)}>
           <IconoTarea tipo={x.tipo} estado={x.estado} decorativo />
-          <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{x.nombre}</span>
+          <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", opacity: traba(x) ? 0.5 : 1 }}>{x.nombre}</span>
+          {traba(x) && <span className="bt2p-meta">{sentido === "depende" ? "ya espera a ésta" : "ésta ya la espera"}</span>}
         </OpcionPop>
       ))}
     </Pop>

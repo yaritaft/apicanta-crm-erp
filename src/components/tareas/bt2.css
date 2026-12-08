@@ -2885,3 +2885,13 @@ div.bt2o-nuevo { cursor: default; }
 }
 /* «Archivos» y «Comentarios» con la misma medida que los demás títulos de sección del detalle. */
 .bt2p-seccion-tit, .bt2-detalle .chatx-cabeza__tit { font-size: 15px; font-weight: 650; letter-spacing: -0.01em; color: var(--text-primary); }
+/* La ✕ de una dependencia se ve siempre (08/12: «no las puedo eliminar»): tenue, y fuerte al pasar. */
+.bt2p-item-x.siempre { opacity: 0.55; }
+.bt2p-item:hover .bt2p-item-x.siempre, .bt2p-item-x.siempre:hover { opacity: 1; }
+/* Las flechas del Gantt se tocan (para quitarlas) y el nombre de afuera tapa la línea que le pasa por debajo. */
+.bt2g-flecha-toque { pointer-events: stroke; cursor: pointer; }
+.bt2g-flecha:hover > path:first-child { stroke-width: 2.2; stroke: var(--border-strong); }
+.bt2g-flecha.elegida > path:first-child { stroke: var(--border-strong); }
+.bt2g-fuera { background: var(--bg-2); padding: 1px 5px; margin-left: -5px; border-radius: 4px; }
+.bt2g-menu-tit { padding: 6px 10px 6px; font-size: 12px; color: var(--text-tertiary); line-height: 1.35; border-bottom: 1px solid var(--border-subtle); margin-bottom: 4px; }
+.bt2g-menu-flecha .bt2-opt { font: inherit; font-size: 13px; }

@@ -39,7 +39,7 @@ export function TareasShell({ children }: { children: ReactNode }) {
     if (!abierta) return;
     const tecla = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
-      const t = e.target as HTMLElement | null;
+      const t = e.target instanceof Element ? e.target : null;
       if (t?.closest("input, textarea, [role='dialog']")) return;
       cerrar();
     };

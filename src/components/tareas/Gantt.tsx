@@ -43,6 +43,23 @@ export function Gantt({ proyecto, verCompletadas, q }: { proyecto: Proyecto | nu
   const [arrastre, setArrastre] = useState<Arrastre | null>(null);
   const [encima, setEncima] = useState<{ fila: number; dia: number } | null>(null);
   const [anchoCaja, setAnchoCaja] = useState(0);
+  /* La flecha tocada: «a» espera a «de». Se abre un menú chiquito para quitarla o abrir una de las dos. */
+  const [flecha, setFlecha] = useState<{ de: ID; a: ID; x: number; y: number } | null>(null);
+  useEffect(() => {
+    if (!flecha) return;
+    const fuera = (e: MouseEvent) => { if (!(e.target instanceof Element && e.target.closest(".bt2g-menu-flecha"))) setFlecha(null); };
+    const tecla = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); setFlecha(null); } };
+    /* El menú está fijo en la pantalla: si la grilla o la página se mueven, se cierra en vez de quedar flotando. */
+    const mueve = () => setFlecha(null);
+    const t = window.setTimeout(() => document.addEventListener("mousedown", fuera), 0);
+    document.addEventListener("keydown", tecla);
+    window.addEventListener("scroll", mueve, true);
+    window.addEventListener("resize", mueve);
+    return () => {
+      window.clearTimeout(t); document.removeEventListener("mousedown", fuera); document.removeEventListener("keydown", tecla);
+      window.removeEventListener("scroll", mueve, true); window.removeEventListener("resize", mueve);
+    };
+  }, [flecha]);
   const caja = useRef<HTMLDivElement | null>(null);
   const pista = useRef<HTMLDivElement | null>(null);
 
@@ -329,8 +346,24 @@ export function Gantt({ proyecto, verCompletadas, q }: { proyecto: Proyecto | nu
                 const camino = x2 < x1 + 16
                   ? `M${x1} ${y1} H${codo} V${y1 + dir * ALTO_FILA / 2} H${x2 - 10} V${y2} H${x2 - 2}`
                   : `M${x1} ${y1} H${Math.max(x1 + 6, x2 - 14) - r} q${r} 0 ${r} ${dir * r} V${y2 - dir * r} q0 ${dir * r} ${r} ${dir * r} H${x2 - 2}`;
-                return <path key={`${b}-${t.id}`} d={camino} fill="none" stroke={tarde ? "var(--negative)" : "var(--text-tertiary)"} strokeWidth="1.4"
-                  markerEnd={tarde ? "url(#bt2g-punta-mal)" : "url(#bt2g-punta)"} opacity={0.9} />;
+                const elegida = flecha?.de === b && flecha.a === t.id;
+                return (
+                  <g key={`${b}-${t.id}`} className={`bt2g-flecha${elegida ? " elegida" : ""}`}>
+                    <path d={camino} fill="none" stroke={tarde ? "var(--negative)" : "var(--text-tertiary)"} strokeWidth={elegida ? 2.2 : 1.4}
+                      markerEnd={tarde ? "url(#bt2g-punta-mal)" : "url(#bt2g-punta)"} />
+                    {/* Más ancha e invisible: para poder tocarla. */}
+                    <path d={camino} fill="none" stroke="transparent" strokeWidth="12" className="bt2g-flecha-toque"
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        /* Fijo en la pantalla (la grilla recorta lo que se sale): si no entra a la derecha o abajo, se abre del otro lado. */
+                        const izq = e.clientX + 296 > window.innerWidth;
+                        const arriba = e.clientY + 190 > window.innerHeight;
+                        setFlecha({ de: b, a: t.id, x: izq ? e.clientX - 292 : e.clientX + 6, y: arriba ? e.clientY - 176 : e.clientY + 6 });
+                      }}>
+                      <title>{`«${t.nombre}» espera a «${tb!.nombre}» · clic para quitar`}</title>
+                    </path>
+                  </g>
+                );
               }))}
               {origenEnlace && enlace && (
                 <path d={`M${origenEnlace.x} ${origenEnlace.y} C${origenEnlace.x + 40} ${origenEnlace.y} ${enlace.px - 40} ${enlace.py} ${enlace.px} ${enlace.py}`}
@@ -382,6 +415,21 @@ export function Gantt({ proyecto, verCompletadas, q }: { proyecto: Proyecto | nu
                 </div>
               );
             })}
+            {flecha && (() => {
+              const de = d.porId.get(flecha.de), a = d.porId.get(flecha.a);
+              if (!de || !a) return null;
+              return (
+                <div className="bt2-pop bt2g-menu-flecha" role="dialog" aria-label="Dependencia" style={{ position: "fixed", left: Math.max(4, flecha.x), top: Math.max(4, flecha.y), width: 280, zIndex: 1300 }}>
+                  <div className="bt2g-menu-tit">«{a.nombre}» espera a «{de.nombre}»</div>
+                  <button type="button" className="bt2-opt" onClick={() => { abrir(de.id); setFlecha(null); }}><span style={{ flex: 1 }}>Abrir «{de.nombre}»</span></button>
+                  <button type="button" className="bt2-opt" onClick={() => { abrir(a.id); setFlecha(null); }}><span style={{ flex: 1 }}>Abrir «{a.nombre}»</span></button>
+                  <button type="button" className="bt2-opt" onClick={() => {
+                    A.editarTarea(a.id, { bloqueadaPor: a.bloqueadaPor.filter((x2) => x2 !== de.id) });
+                    avisar(`«${a.nombre}» ya no espera a «${de.nombre}»`); setFlecha(null);
+                  }}><span className="bt2-dp-rojo" style={{ flex: 1 }}>Quitar la dependencia</span></button>
+                </div>
+              );
+            })()}
             {arrastre && arrastre.modo !== "enlazar" && arrastre.movio && (() => {
               const t = d.porId.get(arrastre.id); const b = t && barra(t); const i = fila.get(arrastre.id);
               if (!t || !b || i === undefined) return null;
