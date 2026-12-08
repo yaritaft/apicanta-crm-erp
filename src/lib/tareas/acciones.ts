@@ -9,7 +9,7 @@
    pestaña o Martina pueden estar tocando la misma tarea.
    ================================================================== */
 import { nucleo, nuevoId } from "@/lib/store";
-import type { EstadoApp, ID } from "@/lib/types";
+import type { Adjunto, EstadoApp, ID } from "@/lib/types";
 import { hoyDelNegocio } from "@/lib/seguimiento";
 import { limpiarRecurrencia, siguienteVuelta, type RecurrenciaGuardada } from "./recurrencia";
 import {
@@ -157,14 +157,27 @@ export const accionesTareas = {
     accionesTareas.borrarTareas(ids);
   },
 
+  /* ---------- archivos de la tarea (fuera de los comentarios) ---------- */
+  adjuntar(tareaId: ID, nuevos: Adjunto[]) {
+    const t = (snapshot().tareas ?? []).find((x) => x.id === tareaId);
+    if (!t || nuevos.length === 0) return;
+    accionesTareas.editarTarea(tareaId, { adjuntos: [...((t.adjuntos ?? []) as Adjunto[]), ...nuevos] });
+  },
+  sacarAdjunto(tareaId: ID, adjuntoId: ID) {
+    const t = (snapshot().tareas ?? []).find((x) => x.id === tareaId);
+    if (!t) return;
+    accionesTareas.editarTarea(tareaId, { adjuntos: ((t.adjuntos ?? []) as Adjunto[]).filter((a) => a.id !== adjuntoId) });
+  },
+
   /* ---------- comentarios ---------- */
-  comentar(tareaId: ID, texto: string, autor: { id?: ID | null; nombre: string }, madreId?: ID | null): ComentarioTarea | null {
+  /** Un comentario con texto, archivos o una nota de voz (alcanza con uno de los tres). */
+  comentar(tareaId: ID, texto: string, autor: { id?: ID | null; nombre: string }, madreId?: ID | null, adjuntos: Adjunto[] = []): ComentarioTarea | null {
     const limpio = texto.trim();
-    if (!limpio) return null;
+    if (!limpio && adjuntos.length === 0) return null;
     const e = snapshot();
     const c: ComentarioTarea = {
       id: nuevoId("tco"), tareaId, madreId: madreId ?? null, autorId: autor.id ?? null, autor: autor.nombre,
-      texto: limpio, adjuntos: [], creadoEn: ahora(),
+      texto: limpio, adjuntos, creadoEn: ahora(),
     };
     guardar({ ...e, tareaComentarios: [...(e.tareaComentarios ?? []), c] });
     empujar({ tipo: "upsert", tabla: "tarea_comentarios", filas: [c] });

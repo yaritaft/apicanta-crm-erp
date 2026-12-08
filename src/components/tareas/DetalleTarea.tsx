@@ -15,13 +15,15 @@ import {
   sinTildes, textoRecurrencia, type Tarea, type TipoTarea,
 } from "@/lib/tareas/tipos";
 import type { Recurrencia } from "@/lib/tareas/tipos";
-import type { ID } from "@/lib/types";
+import type { Adjunto, ID } from "@/lib/types";
 import { useDatosTareas } from "./datos";
 import {
   Bandera, CandadoPrivada, CarasResponsables, IcoCalendarioMas, IcoCerrar, IcoMas, IcoPin, IconoRepite, IconoTarea, OpcionPop, Pop,
   PopEstado, PopObjetivo, PopPersonas, PopPrioridad, SelectorFecha,
 } from "./piezas";
 import { useTareas } from "./TareasShell";
+import { ArchivosDeTarea, CajaComentario } from "./ArchivosTarea";
+import { Adjuntos } from "@/components/adjuntos/Adjuntos";
 
 type Campo = "estado" | "prioridad" | "responsable" | "fecha" | "inicio" | "tipo" | "objetivo" | "proyecto" | "menu" | "depende";
 const claseEstado = (e: string) => e.normalize("NFD").replace(/\p{Diacritic}/gu, "").replace(/\s+/g, "-");
@@ -39,7 +41,6 @@ export function DetalleTarea({ id, onCerrar }: { id: ID; onCerrar: () => void })
   const [nombre, setNombre] = useState<string | null>(null);
   const [desc, setDesc] = useState<string | null>(null);
   const [nuevaSub, setNuevaSub] = useState<string | null>(null);
-  const [comentario, setComentario] = useState("");
   const [verSub, setVerSub] = useState(true);
   const descRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -243,6 +244,8 @@ export function DetalleTarea({ id, onCerrar }: { id: ID; onCerrar: () => void })
               style={{ width: "100%", resize: "vertical", lineHeight: 1.5 }} />
           </div>
 
+          <ArchivosDeTarea tareaId={t.id} adjuntos={t.adjuntos} yoNombre={d.nombre} avisar={avisar} />
+
           <div className="bt2-seccion bt2-subtareas">
             <div className="bt2-sub-head">
               <button type="button" className="bt2-caret" aria-expanded={verSub} onClick={() => setVerSub((v) => !v)}
@@ -300,26 +303,13 @@ export function DetalleTarea({ id, onCerrar }: { id: ID; onCerrar: () => void })
                         <button type="button" className="bt2-com-accion" style={{ marginLeft: "auto" }} onClick={() => A.borrarComentario(c.id)}>Borrar</button>
                       )}
                     </div>
-                    <div className="bt2-com-txt" style={{ whiteSpace: "pre-wrap" }}>{c.texto}</div>
+                    {(c.adjuntos?.length ?? 0) > 0 && <Adjuntos lista={c.adjuntos as Adjunto[]} />}
+                    {c.texto && <div className="bt2-com-txt" style={{ whiteSpace: "pre-wrap" }}>{c.texto}</div>}
                   </div>
                 </div>
               ))}
             </div>
-            <div className="bt2-composer" style={{ marginTop: 10 }}>
-              <textarea className="bt2-campo bt2-composer-campo" rows={2} value={comentario} placeholder="Escribí un comentario… (⌘ Enter para mandar)"
-                aria-label="Nuevo comentario" style={{ width: "100%", resize: "vertical" }}
-                onChange={(e) => setComentario(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
-                    e.preventDefault();
-                    if (A.comentar(t.id, comentario, { id: d.yo, nombre: d.nombre })) setComentario("");
-                  }
-                }} />
-              <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 6 }}>
-                <button type="button" className="bt2-btn-primario" disabled={!comentario.trim()}
-                  onClick={() => { if (A.comentar(t.id, comentario, { id: d.yo, nombre: d.nombre })) setComentario(""); }}>Comentar</button>
-              </div>
-            </div>
+            <CajaComentario tareaId={t.id} autor={{ id: d.yo, nombre: d.nombre }} avisar={avisar} />
           </div>
         </div>
       </aside>
