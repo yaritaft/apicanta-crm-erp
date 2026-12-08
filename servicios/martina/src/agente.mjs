@@ -24,6 +24,7 @@ export const TABLAS_DE_CANAL = new Set(["tareas", "proyectos", "objetivos", "pla
 const leerMd = (nombre) => { try { return fs.readFileSync(path.join(RAIZ, nombre), "utf8").trim(); } catch { return ""; } };
 /* Cómo habla (habla-argentina.md) y cómo piensa una PM (cerebro-pm.md, de las grabaciones de Juan). */
 const HABLA = leerMd("habla-argentina.md");
+const COACHING = (() => { const t = leerMd("coaching-gestion.md"); return t ? `\n\nCómo acompañás a las personas (seguimiento, reuniones, delegación, conversaciones difíciles y tono). Usalo cuando alguien no cumple, se traba, se queja, delega o arma su semana; nunca lo cites, lo nombres ni lo recites como lista:\n\n${t}` : ""; })();
 const CEREBRO = (() => { const t = leerMd("cerebro-pm.md"); return t ? `\n\nTu manual de project manager. Es tu forma de pensar, priorizar, hacer seguimiento y escalar; aplicalo con criterio a Apicanta, sin citarlo ni nombrarlo:\n\n${t}` : ""; })();
 
 /* Cómo cuenta y define las cosas la app (reglas-erp.md), para que sus números den igual que las pantallas. */
@@ -323,7 +324,7 @@ export async function ejecutar(nombre, entrada, ctx) {
       const slackId = ctx.codigo.get(String(t.responsable ?? "").trim().toLowerCase());
       const mail = slackId ? ctx.equipoSlack.find((p) => p.id === slackId)?.mail : "";
       const r = await crearTarea(yo, { ...t, responsableMails: mail ? [mail] : [], origen: ctx.esAudio ? "audio" : "martina",
-        creadoPor: ctx.miembroId ?? null, propuestaDe: "Martina" });
+        creadoPor: ctx.miembroId ?? null, propuestaDe: "Martina", audios: ctx.audios, subidoPor: ctx.nombre });
       hechas.push({ nombre: t.nombre, ...r });
       if (r.ok) ctx.cambios.push(`creó ${r.id}`);
     }
@@ -456,7 +457,7 @@ function calendario(hoy) {
  * - persona: { nombre, mail, cuenta (del ERP o null), miembroId }
  * - lugar: "privado" | "canal"
  */
-export async function atender({ clave, texto, persona, equipoSlack, hoy, esAudio, lugar, autonomo = false, esDirector = false, slackId = "", buscarCanales = null, fuente = "", cerebro = null }) {
+export async function atender({ clave, texto, persona, equipoSlack, hoy, esAudio, audios = [], lugar, autonomo = false, esDirector = false, slackId = "", buscarCanales = null, fuente = "", cerebro = null }) {
   const codigo = new Map(equipoSlack.map((p, i) => [`p${i + 1}`, p.id]));
   const lista = equipoSlack.map((p, i) => `- p${i + 1}: ${p.nombre}${p.puesto ? ` (${p.puesto})` : ""}`).join("\n");
   const base = hayBase() && persona.cuenta ? comoPersona(persona.cuenta.email) : null;
@@ -464,7 +465,7 @@ export async function atender({ clave, texto, persona, equipoSlack, hoy, esAudio
   const proyectos = base && config.escribeERP ? await proyectosActivos(base).catch(() => []) : [];
   /* La memoria de quien escribe y de quien se nombra en el mensaje. */
   const nombrados = equipoSlack.filter((p) => p.id === slackId || texto.toLowerCase().includes(p.nombre.split(" ")[0].toLowerCase())).map((p) => p.id);
-  const memoria = memoriaPara({ slackIds: nombrados, conDecisiones: esDirector });
+  const memoria = memoriaPara({ slackIds: nombrados, quienEscribe: slackId, conDecisiones: esDirector });
   const directo = autonomo && config.escribeERP && base;
 
   const contexto = `Hoy: ${calendario(hoy)}
@@ -485,7 +486,7 @@ ${memoria ? `Lo que tenés en tu memoria (privado, sólo para que te adaptes):\n
     miembroId = a?.ok ? a.datos?.miembroId ?? null : null;
   }
   const ctx = { base, propuestas: [], borrados: [], tablas: new Set(), cambios: [], nombre: persona.nombre, miembroId,
-    codigo, equipoSlack, autonomo: Boolean(directo), esAudio, fuente: fuente || (lugar === "canal" ? "canal" : "privado"),
+    codigo, equipoSlack, autonomo: Boolean(directo), esAudio, audios, fuente: fuente || (lugar === "canal" ? "canal" : "privado"),
     buscarCanales: esDirector ? buscarCanales : null, cerebro };
   const herramientas = [...HERRAMIENTAS.filter((h) => !(directo && h.name === "proponer_tareas")), ...MEMORIA, ...(base && cerebro ? HERR_CEREBRO : []),
     ...(directo ? [CREAR_TAREAS] : []), ...(esDirector && buscarCanales ? [BUSCAR_CANALES] : [])];
@@ -497,7 +498,7 @@ ${memoria ? `Lo que tenés en tu memoria (privado, sólo para que te adaptes):\n
       model: config.modelo,
       max_tokens: 4000,
       system: [
-        { type: "text", text: SISTEMA + CEREBRO + REGLAS, cache_control: { type: "ephemeral" } },
+        { type: "text", text: SISTEMA + CEREBRO + COACHING + REGLAS, cache_control: { type: "ephemeral" } },
         { type: "text", text: contexto },
       ],
       tools: herramientas,
