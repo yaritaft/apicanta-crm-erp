@@ -122,6 +122,10 @@ export interface ComentarioTarea {
   adjuntos: unknown[];
   creadoEn: string;
   editadoEn?: string | null;
+  /* Como el chat de la ficha (supabase/tareas-chat.sql): reacciones, «Responder» que cita y el mail de quien escribe. */
+  reacciones?: import("../types").Reaccion[];
+  citaA?: ID | null;
+  autorEmail?: string | null;
 }
 
 export type UnidadObjetivo = "numero" | "moneda" | "porcentaje" | "multiplo";

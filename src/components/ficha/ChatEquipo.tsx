@@ -62,8 +62,26 @@ interface Pendiente {
 
 type Puerta = { agregar: (f: File[]) => void; enfocar: () => void };
 
-function Caja({ contactoId, puerta, respondeA, enfocar, cita, onSacarCita }: {
-  contactoId: string; puerta: React.MutableRefObject<Puerta | null>;
+/** De dónde lee y dónde escribe el chat. El de la ficha usa el store de comentarios; las tareas (Tareas → detalle)
+    pasan el suyo, así el chat es UNO SOLO con todo lo de la ficha: archivos, notas de voz, hilos, citas, reacciones y @menciones. */
+export interface CanalChat {
+  /** La carpeta de los archivos en el bucket (el contacto o la tarea). */
+  carpeta: string;
+  bucket?: string;
+  comentar: (texto: string, adjuntos: Adjunto[], respondeA?: string, citaA?: string) => void;
+  reaccionar: (id: string, emoji: string) => void;
+  borrar: (id: string) => void;
+  /** Con tildes de leído (chat_lecturas). Sin esto, el chat no muestra tildes. */
+  lecturas?: ChatLectura[];
+  leer?: () => void;
+  /** Lo que dice el chat vacío. */
+  vacio?: string;
+}
+const CanalCtx = createContext<CanalChat | null>(null);
+const useCanal = () => { const c = useContext(CanalCtx); if (!c) throw new Error("ChatEquipo sin canal"); return c; };
+
+function Caja({ puerta, respondeA, enfocar, cita, onSacarCita }: {
+  puerta: React.MutableRefObject<Puerta | null>;
   /* En un hilo: el mensaje al que se responde. */
   respondeA?: string;
   /* Pone el cursor en la caja al aparecer (al abrir un hilo). */
@@ -73,6 +91,7 @@ function Caja({ contactoId, puerta, respondeA, enfocar, cita, onSacarCita }: {
   onSacarCita?: () => void;
 }) {
   const yo = useUsuarioActual();
+  const canal = useCanal();
   const toast = useToast();
   const [texto, setTexto] = useState("");
   const [pendientes, setPendientes] = useState<Pendiente[]>([]);
@@ -119,11 +138,11 @@ function Caja({ contactoId, puerta, respondeA, enfocar, cita, onSacarCita }: {
     const clave = crypto.randomUUID();
     const vista = tipoDeArchivo(archivo.type, archivo.name) === "imagen" ? URL.createObjectURL(archivo) : undefined;
     setPendientes((xs) => [...xs, { clave, archivo, vista, estado: "subiendo", extra }]);
-    subirAdjunto(archivo, contactoId, extra).then(
+    subirAdjunto(archivo, canal.carpeta, extra, canal.bucket).then(
       (adjunto) => setPendientes((xs) => xs.map((p) => (p.clave === clave ? { ...p, estado: "listo", adjunto } : p))),
       (err: Error) => setPendientes((xs) => xs.map((p) => (p.clave === clave ? { ...p, estado: "error", error: err.message } : p))),
     );
-  }, [contactoId]);
+  }, [canal.carpeta, canal.bucket]);
 
   /** La puerta única de un archivo: el clip, pegar o soltar. */
   const agregar = useCallback((archivos: File[]) => {
@@ -154,7 +173,7 @@ function Caja({ contactoId, puerta, respondeA, enfocar, cita, onSacarCita }: {
 
   function mandar() {
     if (!puedeMandar) return;
-    acciones.comentar(contactoId, texto, yo.nombre, yo.email ?? undefined, listos, respondeA, cita?.id);
+    canal.comentar(texto, listos, respondeA, cita?.id);
     for (const p of pendientes) if (p.vista) URL.revokeObjectURL(p.vista);
     setTexto("");
     setPendientes([]);
@@ -178,8 +197,8 @@ function Caja({ contactoId, puerta, respondeA, enfocar, cita, onSacarCita }: {
         window.setTimeout(() => area.current?.focus(), 0);
         return;
       }
-      const adjunto = await subirAdjunto(nota.archivo, contactoId, extra);
-      acciones.comentar(contactoId, "", yo.nombre, yo.email ?? undefined, [adjunto], respondeA, cita?.id);
+      const adjunto = await subirAdjunto(nota.archivo, canal.carpeta, extra, canal.bucket);
+      canal.comentar("", [adjunto], respondeA, cita?.id);
       onSacarCita?.();
     } catch (err) {
       toast(err instanceof Error ? err.message : "No se pudo mandar la nota de voz.", "err");
@@ -521,7 +540,8 @@ function Mensaje({ c, esMio, respuestas, enHilo, seguido, onAbrirHilo, original,
   const ultima = respuestas.at(-1);
   /* Un mensaje con respuestas no se borra: dejaría el hilo sin su original. */
   const puedeBorrar = esMio && respuestas.length === 0;
-  const reaccionar = (emoji: string) => acciones.reaccionar(c.id, emoji, yo.nombre, yo.email ?? undefined);
+  const canal = useCanal();
+  const reaccionar = (emoji: string) => canal.reaccionar(c.id, emoji);
   return (
     /* tabIndex -1: en el celular, tocar el mensaje le da el foco y así aparece su barra (no hay «pasar el mouse»). */
     <article tabIndex={-1} data-mensaje={c.id} className={`chatx-msj${seguido ? " chatx-msj--seguido" : ""}${emojis ? " chatx-msj--menu" : ""}${entrega ? " chatx-msj--con-tildes" : ""}`}>
@@ -566,7 +586,7 @@ function Mensaje({ c, esMio, respuestas, enHilo, seguido, onAbrirHilo, original,
           <button type="button" onClick={onAbrirHilo} aria-label="Responder en hilo" data-tip="Responder en hilo"><MessageSquareReply size={17} /></button>
         )}
         {puedeBorrar && (
-          <button type="button" onClick={() => acciones.borrarComentario(c.id)} aria-label="Borrar mi mensaje" data-tip="Borrar"><Trash2 size={16} /></button>
+          <button type="button" onClick={() => canal.borrar(c.id)} aria-label="Borrar mi mensaje" data-tip="Borrar"><Trash2 size={16} /></button>
         )}
       </div>
       {emojis && <ElegirEmoji ancla={emojis} onElegir={(e) => { reaccionar(e); setEmojis(null); }} onCerrar={() => setEmojis(null)} />}
@@ -582,10 +602,24 @@ function esSeguido(anterior: Comentario | undefined, c: Comentario, conHilo: boo
 
 /* ---------- El chat ---------- */
 
-export function ChatEquipo({ contactoId, comentarios: llegados, titulo = "Chat del equipo" }: { contactoId: string; comentarios: Comentario[]; titulo?: string }) {
+export function ChatEquipo({ contactoId, comentarios: llegados, titulo = "Chat del equipo", canal: canalPropio }: {
+  contactoId: string; comentarios: Comentario[]; titulo?: string;
+  /** Otro lugar donde guardar (las tareas). Sin esto, es el chat de la ficha del contacto. */
+  canal?: CanalChat;
+}) {
   const yo = useUsuarioActual();
   const quien = claveDe(yo.email, yo.nombre);
   const estado = useEstado();
+  const lecturasFicha = useMemo((): ChatLectura[] => (estado.chatLecturas ?? []).filter((l) => l.contactoId === contactoId), [estado.chatLecturas, contactoId]);
+  const canal = useMemo((): CanalChat => canalPropio ?? {
+    carpeta: contactoId,
+    comentar: (texto, adjuntos, respondeA, citaA) => acciones.comentar(contactoId, texto, yo.nombre, yo.email ?? undefined, adjuntos, respondeA, citaA),
+    reaccionar: (id, emoji) => acciones.reaccionar(id, emoji, yo.nombre, yo.email ?? undefined),
+    borrar: (id) => acciones.borrarComentario(id),
+    lecturas: lecturasFicha,
+    /* Leer el chat también apaga los avisos de esta ficha (supabase/avisos.sql), como en Blue OS. */
+    leer: () => { acciones.marcarLeido(contactoId, quien, yo.nombre); void marcarLeidosDeLaFicha(contactoId); },
+  }, [canalPropio, contactoId, yo.nombre, yo.email, quien, lecturasFicha]);
   const fotos = useMemo(() => mapaDeFotos(estado.fotosPerfil, estado.equipo), [estado.fotosPerfil, estado.equipo]);
   const buscarFoto = useCallback((email: string | null | undefined, nombre: string) => fotoDe(fotos, email, nombre), [fotos]);
   const nombresEquipo = useMemo(() => [...new Set(estado.equipo.filter((m) => m.activo !== false && m.nombre?.trim()).map((m) => m.nombre.trim()))]
@@ -605,7 +639,6 @@ export function ChatEquipo({ contactoId, comentarios: llegados, titulo = "Chat d
   /* En orden de llegada: lo que entra en vivo puede venir desordenado. */
   const comentarios = useMemo(() => [...llegados].sort((a, b) => +new Date(a.creadoEn) - +new Date(b.creadoEn)), [llegados]);
   const porId = useMemo(() => new Map(comentarios.map((c) => [c.id, c] as const)), [comentarios]);
-  const lecturas = useMemo((): ChatLectura[] => (estado.chatLecturas ?? []).filter((l) => l.contactoId === contactoId), [estado.chatLecturas, contactoId]);
 
   /* La conversación son los mensajes de arriba; las respuestas cuelgan de su original. Una respuesta cuyo original
      ya no está se muestra en la conversación, para no perderla. */
@@ -632,17 +665,14 @@ export function ChatEquipo({ contactoId, comentarios: llegados, titulo = "Chat d
 
   /* Con el chat a la vista, lo que escribieron los demás queda LEÍDO (sus tildes se ponen azules).
      Si la pestaña está escondida, recién cuando se vuelve a ella. */
+  const leerCanal = canal.leer;
   useEffect(() => {
-    /* Leer el chat también apaga los avisos de esta ficha (supabase/avisos.sql), como en Blue OS. */
-    const leer = () => {
-      if (document.visibilityState !== "visible") return;
-      acciones.marcarLeido(contactoId, quien, yo.nombre);
-      void marcarLeidosDeLaFicha(contactoId);
-    };
+    if (!leerCanal) return;
+    const leer = () => { if (document.visibilityState === "visible") leerCanal(); };
     leer();
     document.addEventListener("visibilitychange", leer);
     return () => document.removeEventListener("visibilitychange", leer);
-  }, [contactoId, quien, yo.nombre, comentarios]);
+  }, [leerCanal, comentarios]);
 
   /* Esc: primero deja de citar, después cierra el hilo. Va antes que el Esc de la ficha (que la cerraría entera). */
   useEffect(() => {
@@ -659,8 +689,8 @@ export function ChatEquipo({ contactoId, comentarios: llegados, titulo = "Chat d
   }, [hilo, citaId, citaHiloId]);
 
   const esMio = (c: Comentario) => (yo.email ? c.autorEmail === yo.email : c.autor === yo.nombre);
-  const ctxEntrega = useMemo(() => contextoDeEntrega(comentarios, lecturas), [comentarios, lecturas]);
-  const entrega = (c: Comentario): DetalleEntrega | undefined => (esMio(c)
+  const ctxEntrega = useMemo(() => contextoDeEntrega(comentarios, canal.lecturas ?? []), [comentarios, canal.lecturas]);
+  const entrega = (c: Comentario): DetalleEntrega | undefined => (esMio(c) && canal.lecturas
     ? entregaCon(c, ctxEntrega, { pendiente: escrituraPendiente("comentarios", c.id), error: sync.estado === "error" })
     : undefined);
   /* undefined: no cita nada · null: el citado se borró. */
@@ -671,6 +701,7 @@ export function ChatEquipo({ contactoId, comentarios: llegados, titulo = "Chat d
   };
 
   return (
+    <CanalCtx.Provider value={canal}>
     <NombresCtx.Provider value={nombresEquipo}>
     <FotosCtx.Provider value={buscarFoto}>
       <div
@@ -696,7 +727,7 @@ export function ChatEquipo({ contactoId, comentarios: llegados, titulo = "Chat d
                 <Empty
                   icono={<MessageSquare size={22} />}
                   titulo="Todavía nadie escribió"
-                  texto="Lo que anotes acá lo ve todo el equipo."
+                  texto={canal.vacio ?? "Lo que anotes acá lo ve todo el equipo."}
                 />
               ) : raices.map((c, i) => (
                 <Mensaje key={c.id} c={c} esMio={esMio(c)} respuestas={respuestasDe.get(c.id) ?? []} enHilo={false} onAbrirHilo={() => setHilo(c.id)}
@@ -705,7 +736,7 @@ export function ChatEquipo({ contactoId, comentarios: llegados, titulo = "Chat d
               ))}
               <div ref={fin} />
             </div>
-            <Caja contactoId={contactoId} puerta={caja} cita={cita} onSacarCita={() => setCitaId(null)} />
+            <Caja puerta={caja} cita={cita} onSacarCita={() => setCitaId(null)} />
           </section>
 
           {original && (
@@ -724,7 +755,7 @@ export function ChatEquipo({ contactoId, comentarios: llegados, titulo = "Chat d
                 ))}
                 <div ref={finHilo} />
               </div>
-              <Caja key={original.id} contactoId={contactoId} puerta={cajaHilo} respondeA={original.id} enfocar cita={citaHilo} onSacarCita={() => setCitaHiloId(null)} />
+              <Caja key={original.id} puerta={cajaHilo} respondeA={original.id} enfocar cita={citaHilo} onSacarCita={() => setCitaHiloId(null)} />
             </section>
           )}
         </div>
@@ -733,5 +764,6 @@ export function ChatEquipo({ contactoId, comentarios: llegados, titulo = "Chat d
       </div>
     </FotosCtx.Provider>
     </NombresCtx.Provider>
+    </CanalCtx.Provider>
   );
 }

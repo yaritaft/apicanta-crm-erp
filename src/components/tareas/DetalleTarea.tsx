@@ -15,15 +15,17 @@ import {
   sinTildes, textoRecurrencia, type Tarea, type TipoTarea,
 } from "@/lib/tareas/tipos";
 import type { Recurrencia } from "@/lib/tareas/tipos";
-import type { Adjunto, ID } from "@/lib/types";
+import type { Adjunto, Comentario, ID } from "@/lib/types";
 import { useDatosTareas } from "./datos";
 import {
   Bandera, CandadoPrivada, CarasResponsables, IcoCalendarioMas, IcoCerrar, IcoMas, IcoPin, IconoRepite, IconoTarea, OpcionPop, Pop,
   PopEstado, PopObjetivo, PopPersonas, PopPrioridad, SelectorFecha,
 } from "./piezas";
 import { useTareas } from "./TareasShell";
-import { ArchivosDeTarea, CajaComentario } from "./ArchivosTarea";
-import { Adjuntos } from "@/components/adjuntos/Adjuntos";
+import { ArchivosDeTarea } from "./ArchivosTarea";
+import { ChatEquipo, type CanalChat } from "@/components/ficha/ChatEquipo";
+import { BUCKET_TAREAS } from "@/lib/adjuntos-chat";
+import { useUsuarioActual } from "@/lib/usuario";
 
 type Campo = "estado" | "prioridad" | "responsable" | "fecha" | "inicio" | "tipo" | "objetivo" | "proyecto" | "menu" | "depende";
 const claseEstado = (e: string) => e.normalize("NFD").replace(/\p{Diacritic}/gu, "").replace(/\s+/g, "-");
@@ -46,6 +48,21 @@ export function DetalleTarea({ id, onCerrar }: { id: ID; onCerrar: () => void })
 
   const hijas = useMemo(() => d.tareas.filter((x) => x.madreId === id).sort((a, b) => a.orden - b.orden), [d.tareas, id]);
   const coms = useMemo(() => d.comentarios.filter((c) => c.tareaId === id).sort((a, b) => a.creadoEn.localeCompare(b.creadoEn)), [d.comentarios, id]);
+  /* Los comentarios son el mismo chat de la ficha (ChatEquipo): se le pasan con su forma y un canal que guarda en la tarea. */
+  const usuario = useUsuarioActual();
+  const chat = useMemo((): Comentario[] => coms.map((c) => ({
+    id: c.id, contactoId: c.tareaId, autor: c.autor, texto: c.texto, creadoEn: c.creadoEn,
+    /* Los viejos no guardaban el mail: si es mío por el id del equipo, va el mío (así puedo borrarlo y veo mi foto). */
+    autorEmail: c.autorEmail ?? (c.autorId && c.autorId === d.yo ? usuario.email ?? undefined : undefined),
+    adjuntos: c.adjuntos as Adjunto[], respondeA: c.madreId ?? undefined, reacciones: c.reacciones ?? [], citaA: c.citaA ?? undefined,
+  })), [coms, d.yo, usuario.email]);
+  const canal = useMemo((): CanalChat => ({
+    carpeta: id, bucket: BUCKET_TAREAS,
+    comentar: (texto, adjuntos, respondeA, citaA) => { A.comentar(id, texto, { id: d.yo, nombre: d.nombre, email: usuario.email }, respondeA, adjuntos, citaA); },
+    reaccionar: (cid, emoji) => A.reaccionarComentario(cid, emoji, d.nombre, usuario.email),
+    borrar: (cid) => A.borrarComentario(cid),
+    vacio: "Con @nombre le avisás a alguien. Podés mandar archivos, capturas y notas de voz.",
+  }), [id, d.yo, d.nombre, usuario.email]);
 
   if (!t) {
     return (
@@ -288,28 +305,8 @@ export function DetalleTarea({ id, onCerrar }: { id: ID; onCerrar: () => void })
             )}
           </div>
 
-          <div className="bt2-seccion">
-            <strong style={{ fontSize: "var(--text-small)" }}>Comentarios</strong>
-            <div className="bt2-hilo" style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 8 }}>
-              {coms.length === 0 && <div style={{ fontSize: "var(--text-dense)", color: "var(--text-tertiary)" }}>Todavía nadie comentó. Con @nombre le avisás a alguien.</div>}
-              {coms.map((c) => (
-                <div key={c.id} className="bt2-com" style={{ display: "flex", gap: 8 }}>
-                  <Avatar nombre={c.autor} size={24} foto={c.autorId ? d.fotos[c.autorId] : undefined} />
-                  <div className="bt2-com-cuerpo" style={{ flex: 1, minWidth: 0 }}>
-                    <div className="bt2-com-meta" style={{ display: "flex", gap: 6, alignItems: "baseline" }}>
-                      <strong>{c.autor}</strong>
-                      <span style={{ fontSize: "var(--text-dense)", color: "var(--text-tertiary)" }}>{relativo(c.creadoEn)}{c.editadoEn ? " · editado" : ""}</span>
-                      {c.autorId === d.yo && (
-                        <button type="button" className="bt2-com-accion" style={{ marginLeft: "auto" }} onClick={() => A.borrarComentario(c.id)}>Borrar</button>
-                      )}
-                    </div>
-                    {(c.adjuntos?.length ?? 0) > 0 && <Adjuntos lista={c.adjuntos as Adjunto[]} />}
-                    {c.texto && <div className="bt2-com-txt" style={{ whiteSpace: "pre-wrap" }}>{c.texto}</div>}
-                  </div>
-                </div>
-              ))}
-            </div>
-            <CajaComentario tareaId={t.id} autor={{ id: d.yo, nombre: d.nombre }} avisar={avisar} />
+          <div className="bt2-seccion bt2-chat">
+            <ChatEquipo contactoId={t.id} comentarios={chat} titulo="Comentarios" canal={canal} />
           </div>
         </div>
       </aside>

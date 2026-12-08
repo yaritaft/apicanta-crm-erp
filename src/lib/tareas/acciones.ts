@@ -171,13 +171,14 @@ export const accionesTareas = {
 
   /* ---------- comentarios ---------- */
   /** Un comentario con texto, archivos o una nota de voz (alcanza con uno de los tres). */
-  comentar(tareaId: ID, texto: string, autor: { id?: ID | null; nombre: string }, madreId?: ID | null, adjuntos: Adjunto[] = []): ComentarioTarea | null {
+  comentar(tareaId: ID, texto: string, autor: { id?: ID | null; nombre: string; email?: string | null }, madreId?: ID | null, adjuntos: Adjunto[] = [], citaA?: ID | null): ComentarioTarea | null {
     const limpio = texto.trim();
     if (!limpio && adjuntos.length === 0) return null;
     const e = snapshot();
     const c: ComentarioTarea = {
       id: nuevoId("tco"), tareaId, madreId: madreId ?? null, autorId: autor.id ?? null, autor: autor.nombre,
-      texto: limpio, adjuntos, creadoEn: ahora(),
+      texto: limpio, adjuntos, creadoEn: ahora(), reacciones: [],
+      ...(citaA ? { citaA } : {}), ...(autor.email ? { autorEmail: autor.email } : {}),
     };
     guardar({ ...e, tareaComentarios: [...(e.tareaComentarios ?? []), c] });
     empujar({ tipo: "upsert", tabla: "tarea_comentarios", filas: [c] });
@@ -188,6 +189,18 @@ export const accionesTareas = {
     const editadoEn = ahora();
     guardar({ ...e, tareaComentarios: (e.tareaComentarios ?? []).map((c) => (c.id === id ? { ...c, texto, editadoEn } : c)) });
     empujar({ tipo: "update", tabla: "tarea_comentarios", ids: [id], cambios: { texto, editadoEn } });
+  },
+  /** Pone o saca una reacción (una por persona y emoji), como en el chat de la ficha. Sólo cambia `reacciones`:
+      cualquiera que ve la tarea puede reaccionar (supabase/tareas-chat.sql). */
+  reaccionarComentario(id: ID, emoji: string, quien: string, email?: string | null) {
+    const e = snapshot();
+    const c = (e.tareaComentarios ?? []).find((x) => x.id === id);
+    if (!c || !emoji) return;
+    const esMia = (r: { emoji: string; quien: string; email?: string }) => r.emoji === emoji && (email ? r.email === email : !r.email && r.quien === quien);
+    const antes = c.reacciones ?? [];
+    const reacciones = antes.some(esMia) ? antes.filter((r) => !esMia(r)) : [...antes, { emoji, quien, ...(email ? { email } : {}) }];
+    guardar({ ...e, tareaComentarios: (e.tareaComentarios ?? []).map((x) => (x.id === id ? { ...x, reacciones } : x)) });
+    empujar({ tipo: "update", tabla: "tarea_comentarios", ids: [id], cambios: { reacciones } });
   },
   borrarComentario(id: ID) {
     const e = snapshot();

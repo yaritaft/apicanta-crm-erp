@@ -1018,9 +1018,6 @@ textarea.bt2-campo.bt2-comentario { resize: none; field-sizing: content; max-hei
 .bt2-archivo-pie { display: flex; align-items: center; gap: 8px; font-size: var(--text-dense); color: var(--text-tertiary); }
 .bt2-archivo-pie .bt2-com-accion { margin-left: auto; }
 .bt2-sub-add:disabled { opacity: 0.45; cursor: default; }
-.bt2-composer-barra { display: flex; align-items: center; gap: 2px; margin-left: -6px; }
-.bt2-composer-barra .bt2-btn-primario { display: inline-flex; align-items: center; gap: 6px; }
-.bt2-composer .chatx-fichitas { margin: 0; }
 
 /* Los archivos, 28 px como la maqueta. */
 .bt2-adj-chip { height: 28px; border-radius: 8px; }
@@ -1135,6 +1132,8 @@ textarea.bt2-campo.bt2-comentario { resize: none; field-sizing: content; max-hei
 body:has(.bt2-detalle) [role="dialog"][aria-label^="Perfil de"] { z-index: 1300; }
 /* Las confirmaciones (p. ej. «¿Sacar el archivo?») van arriba del panel de detalle (1200) y del scrim. */
 body:has(.bt2-detalle) .modal-backdrop { z-index: 1320; }
+/* Lo que el chat (ChatEquipo, en los comentarios) abre en <body>: el selector de emojis y el visor de fotos. */
+body:has(.bt2-detalle) .chatx-emojis, body:has(.bt2-detalle) .chatx-visor { z-index: 1320; }
 
 
 /* ── Los datos del detalle, sin rótulos (22 sep, segunda vuelta) ──

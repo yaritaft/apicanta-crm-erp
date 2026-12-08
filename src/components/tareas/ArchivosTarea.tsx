@@ -5,11 +5,11 @@
    Dos lugares, con las mismas piezas que el chat de la ficha (components/adjuntos/Adjuntos.tsx):
      · «Archivos» de la tarea: el brief, una captura, el audio de donde salió (Martina lo deja acá). Se suben con el
        clip, soltándolos encima de la sección o grabando una nota de voz; cada uno se puede sacar (con confirmación).
-     · La caja de comentarios: texto, archivos y notas de voz, como el chat. ⌘ Enter manda. Pegar una captura la adjunta.
+     · Los comentarios son el MISMO chat de la ficha (ChatEquipo con un canal de tareas), no una caja propia.
    Los archivos van al bucket privado `tareas`, en la carpeta de la tarea: sólo los ve quien puede ver la tarea.
    Las notas de voz las transcribe Martina y el texto queda debajo del audio («Ver lo que dice»). */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowUp, Check, FileText, Loader2, Mic, Paperclip, Pause, Trash2, X } from "lucide-react";
+import { Check, FileText, Loader2, Mic, Paperclip, Pause, Trash2, X } from "lucide-react";
 import { Adjuntos, useGrabadora } from "@/components/adjuntos/Adjuntos";
 import { Confirmar } from "@/components/ui/Modal";
 import {
@@ -212,87 +212,6 @@ export function ArchivosDeTarea({ tareaId, adjuntos, yoNombre, avisar }: { tarea
         texto={sacando ? `«${sacando.notaDeVoz ? "Nota de voz" : sacando.nombre}» se borra de la tarea y no se puede recuperar.` : ""}
         confirmarTexto="Sacar"
       />
-    </div>
-  );
-}
-
-/* ---------- La caja de comentarios ---------- */
-
-export function CajaComentario({ tareaId, autor, avisar }: { tareaId: ID; autor: { id?: ID | null; nombre: string }; avisar: (m: string) => void }) {
-  const [texto, setTexto] = useState("");
-  const subidas = useSubidas(tareaId, avisar);
-  const grabadora = useGrabadora(avisar);
-  const [mandandoNota, setMandandoNota] = useState(false);
-  const area = useRef<HTMLTextAreaElement>(null);
-  const elegir = useRef<HTMLInputElement>(null);
-
-  const subiendo = subidas.pendientes.some((p) => p.estado === "subiendo");
-  const listos = subidas.pendientes.filter((p) => p.estado === "listo" && p.adjunto).map((p) => p.adjunto as Adjunto);
-  const puedeMandar = !subiendo && (texto.trim().length > 0 || listos.length > 0);
-  const sumaAlMensaje = texto.trim().length > 0 || subidas.pendientes.length > 0;
-  const agregar = (archivos: File[]) => subidas.agregar(archivos, undefined, ADJUNTOS_POR_MENSAJE);
-
-  function mandar() {
-    if (!puedeMandar) return;
-    if (A.comentar(tareaId, texto, autor, null, listos)) {
-      setTexto("");
-      subidas.vaciar();
-      area.current?.focus();
-    }
-  }
-
-  /* Con la caja vacía la nota de voz sale sola al toque (como en el chat); si ya hay algo escrito, se suma. */
-  async function terminarNota() {
-    setMandandoNota(true);
-    try {
-      const nota = await grabadora.terminar();
-      if (!nota) { avisar("No se grabó nada."); return; }
-      const extra: Partial<Adjunto> = { duracion: nota.duracion, picos: nota.picos, notaDeVoz: true };
-      if (sumaAlMensaje) {
-        if (subidas.ref.current.length >= ADJUNTOS_POR_MENSAJE) { avisar(`Entran hasta ${ADJUNTOS_POR_MENSAJE} archivos por comentario.`); return; }
-        subidas.sumar(nota.archivo, extra);
-        window.setTimeout(() => area.current?.focus(), 0);
-        return;
-      }
-      const adjunto = await subirAdjunto(nota.archivo, tareaId, extra, BUCKET_TAREAS);
-      A.comentar(tareaId, "", autor, null, [adjunto]);
-    } catch (err) {
-      avisar(err instanceof Error ? err.message : "No se pudo mandar la nota de voz.");
-    } finally {
-      setMandandoNota(false);
-    }
-  }
-
-  if (grabadora.estado !== "nada" || mandandoNota) {
-    return (
-      <div style={{ marginTop: 10 }}>
-        <Grabando grabadora={grabadora} ocupado={mandandoNota} onTerminar={terminarNota}
-          etiqueta={sumaAlMensaje ? "Sumar la nota de voz al comentario" : "Mandar la nota de voz como comentario"} />
-      </div>
-    );
-  }
-
-  return (
-    <div className="bt2-composer" style={{ marginTop: 10 }}
-      onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) e.preventDefault(); }}
-      onDrop={(e) => { e.preventDefault(); agregar(Array.from(e.dataTransfer.files)); }}>
-      <Fichitas lista={subidas.pendientes} onSacar={subidas.sacar} />
-      <textarea ref={area} className="bt2-campo bt2-composer-campo" rows={2} value={texto}
-        placeholder="Escribí un comentario… (⌘ Enter para mandar)" aria-label="Nuevo comentario" style={{ width: "100%", resize: "vertical" }}
-        onChange={(e) => setTexto(e.target.value)}
-        onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); mandar(); } }}
-        onPaste={(e) => { const archivos = Array.from(e.clipboardData.files); if (archivos.length) { e.preventDefault(); agregar(archivos); } }} />
-      <div className="bt2-composer-barra">
-        <button type="button" className="chatx-boton" onClick={() => elegir.current?.click()} aria-label="Adjuntar archivos al comentario" title="Adjuntar (también podés pegar o soltar)"><Paperclip size={16} /></button>
-        <button type="button" className="chatx-boton" onClick={grabadora.empezar} aria-label="Grabar una nota de voz"
-          title={sumaAlMensaje ? "Grabar una nota de voz (se suma a este comentario)" : "Grabar una nota de voz"}><Mic size={16} /></button>
-        <input ref={elegir} type="file" multiple hidden onChange={(e) => { agregar(Array.from(e.target.files ?? [])); e.target.value = ""; }} />
-        <span style={{ flex: 1 }} />
-        <button type="button" className="bt2-btn-primario" disabled={!puedeMandar} onClick={mandar}
-          title={subiendo ? "Esperá a que terminen de subir los archivos" : undefined}>
-          {subiendo ? <Loader2 size={14} className="chatx-gira" aria-hidden /> : <ArrowUp size={14} aria-hidden />} Comentar
-        </button>
-      </div>
     </div>
   );
 }
