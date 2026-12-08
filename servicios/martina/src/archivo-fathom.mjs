@@ -2,7 +2,7 @@
    Supabase, así Martina consulta ahí y no procesa llamadas de Fathom directamente»).
 
    Es el ÚNICO que habla con Fathom. Cada 5 minutos trae las reuniones nuevas (todas: internas, llamadas de venta,
-   clases) con su transcripción y su resumen, y las guarda en fathom_reuniones + fathom_fragmentos con la función
+   clases) con su transcripción y su resumen, y las guarda en fathom_reuniones con la función
    martina_guardar_reunion (sólo service_role). Todo lo demás (las tareas de las reuniones, las búsquedas) lee de
    Supabase.
 
@@ -61,28 +61,6 @@ const segundos = (ts) => {
   return p.reduce((a, b) => a * 60 + b, 0);
 };
 
-/** Parte la transcripción en fragmentos de ~1.500 caracteres, sin cortar a nadie a mitad de frase. */
-export function fragmentar(transcript, titulo = "") {
-  const lineas = (transcript ?? []).map((x) => ({
-    t: `${x.speaker?.display_name ?? "?"}: ${String(x.text ?? "").trim()}`,
-    s: segundos(x.timestamp),
-  })).filter((x) => x.t.length > 3);
-  const out = [];
-  let actual = [], largo = 0, desde = null;
-  const cerrar = () => {
-    if (!actual.length) return;
-    out.push({ n: out.length, desde_seg: desde, texto: `[${titulo}]\n${actual.join("\n")}` });
-    actual = []; largo = 0; desde = null;
-  };
-  for (const l of lineas) {
-    if (largo + l.t.length > 1500 && actual.length) cerrar();
-    if (desde == null) desde = l.s;
-    actual.push(l.t); largo += l.t.length + 1;
-  }
-  cerrar();
-  return out;
-}
-
 function aFila(m) {
   const titulo = m.title ?? m.meeting_title ?? "Reunión";
   const invitados = (m.calendar_invitees ?? []).map((x) => ({ nombre: x.name ?? "", email: String(x.email ?? "").toLowerCase(), externo: Boolean(x.is_external) }));
@@ -100,7 +78,6 @@ function aFila(m) {
     emails: [...invitados.map((x) => x.email), grabo].filter(Boolean),
     resumen: m.default_summary?.markdown_formatted ?? null,
     transcripcion: transcript.map((x) => `${x.speaker?.display_name ?? "?"}: ${x.text ?? ""}`).join("\n"),
-    fragmentos: fragmentar(transcript, titulo),
   };
 }
 

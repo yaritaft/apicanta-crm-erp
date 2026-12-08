@@ -1,6 +1,5 @@
 -- Archivo de reuniones de Fathom en Supabase (Juan, 07/12): todas las transcripciones quedan guardadas
--- y partidas en fragmentos con búsqueda de texto en español, para que Martina busque ahí (RAG)
--- en vez de pedirle cada vez a Fathom. Aditivo: no toca nada existente.
+-- para que Martina las lea de acá (y el cerebro las parta y las busque) en vez de pedirle cada vez a Fathom. Aditivo: no toca nada existente.
 --
 -- Quién ve qué (RLS): los dueños ven todo; cada persona ve las reuniones en las que estuvo
 -- (invitada o quien grabó). Martina busca con la sesión de quien pregunta, así que un closer
@@ -27,31 +26,20 @@ create table if not exists public.fathom_reuniones (
 create index if not exists fathom_reuniones_inicio on public.fathom_reuniones (inicio desc);
 create index if not exists fathom_reuniones_emails on public.fathom_reuniones using gin (emails);
 
-create table if not exists public.fathom_fragmentos (
-  id         bigserial primary key,
-  reunion_id text not null references public.fathom_reuniones(id) on delete cascade,
-  n          int not null,
-  desde_seg  int,
-  texto      text not null,
-  tsv        tsvector generated always as (to_tsvector('spanish', texto)) stored
-);
-create index if not exists fathom_fragmentos_tsv on public.fathom_fragmentos using gin (tsv);
-create index if not exists fathom_fragmentos_reunion on public.fathom_fragmentos (reunion_id, n);
+-- fathom_fragmentos (los trozos para buscar por palabras) se borró el 08/12: el cerebro (cerebro_docs/trozos)
+-- ya guarda cada reunión partida y con vectores, y nadie leía esta copia (101 MB repetidos).
+drop function if exists public.buscar_en_reuniones(text, timestamptz, int);
+drop table if exists public.fathom_fragmentos;
 
 alter table public.fathom_reuniones enable row level security;
-alter table public.fathom_fragmentos enable row level security;
 
 drop policy if exists fathom_reuniones_ver on public.fathom_reuniones;
 create policy fathom_reuniones_ver on public.fathom_reuniones for select to authenticated
   using (public.es_dueno() or lower(coalesce(public.mi_email(), '')) = any (emails));
 
-drop policy if exists fathom_fragmentos_ver on public.fathom_fragmentos;
-create policy fathom_fragmentos_ver on public.fathom_fragmentos for select to authenticated
-  using (exists (select 1 from public.fathom_reuniones r where r.id = reunion_id));
+grant select on public.fathom_reuniones to authenticated;
 
-grant select on public.fathom_reuniones, public.fathom_fragmentos to authenticated;
-
--- Guardar (o actualizar) una reunión con sus fragmentos. Sólo service_role (Martina).
+-- Guardar (o actualizar) una reunión. Sólo service_role (Martina).
 create or replace function public.martina_guardar_reunion(p jsonb)
 returns boolean language plpgsql security definer set search_path = public as $$
 declare
@@ -82,10 +70,6 @@ begin
     invitados = excluded.invitados, interna = excluded.interna, resumen = excluded.resumen,
     transcripcion = excluded.transcripcion, "actualizadoEn" = now();
 
-  delete from fathom_fragmentos where reunion_id = v_id;
-  insert into fathom_fragmentos (reunion_id, n, desde_seg, texto)
-  select v_id, (f->>'n')::int, nullif(f->>'desde_seg', '')::int, f->>'texto'
-    from jsonb_array_elements(coalesce(p->'fragmentos', '[]')) f where coalesce(f->>'texto', '') <> '';
   return v_nueva;
 end $$;
 
@@ -110,19 +94,3 @@ revoke all on function public.martina_reunion_tareas_leidas(text) from public, a
 grant execute on function public.martina_guardar_reunion(jsonb) to service_role;
 grant execute on function public.martina_reuniones_para_tareas(timestamptz, int) to service_role;
 grant execute on function public.martina_reunion_tareas_leidas(text) to service_role;
-
--- Buscar en las reuniones (RAG). Corre con la sesión de quien pregunta: el RLS decide qué ve.
--- Las palabras se buscan con O (no todas obligatorias) y se ordena por cuántas y qué tan juntas aparecen.
-create or replace function public.buscar_en_reuniones(p_texto text, p_desde timestamptz default null, p_limite int default 12)
-returns table (reunion_id text, titulo text, inicio timestamptz, share_url text, interna boolean, desde_seg int, fragmento text, puntaje real)
-language sql stable security invoker set search_path = public as $$
-  with q as (
-    select nullif(replace(plainto_tsquery('spanish', coalesce(p_texto, ''))::text, ' & ', ' | '), '')::tsquery as q
-  )
-  select r.id, r.titulo, r.inicio, r.share_url, r.interna, f.desde_seg, f.texto, ts_rank_cd(f.tsv, q.q)
-  from q, fathom_fragmentos f join fathom_reuniones r on r.id = f.reunion_id
-  where q.q is not null and f.tsv @@ q.q and (p_desde is null or r.inicio >= p_desde)
-  order by ts_rank_cd(f.tsv, q.q) desc, r.inicio desc
-  limit least(greatest(coalesce(p_limite, 12), 1), 30);
-$$;
-grant execute on function public.buscar_en_reuniones(text, timestamptz, int) to authenticated;
