@@ -8,7 +8,7 @@ import { Markdown } from "@/components/ui/Markdown";
 import { Button, IconButton } from "@/components/ui/ui";
 import { useToast } from "@/components/ui/Toast";
 import { useCambiarEstado } from "@/components/estados/EstadoLlamada";
-import { useEstado } from "@/lib/store";
+import { useEstado, useSync } from "@/lib/store";
 import { useAcceso } from "@/lib/acceso";
 import { puedeEditar } from "@/lib/permisos";
 import { traerInforme, useQc, type InformesQc } from "@/lib/qc/cliente";
@@ -122,6 +122,12 @@ const primerNombre = (s: string | null | undefined) => (s ?? "").trim().split(/\
 /* La grabación de Fathom, embebida. Sin link de Fathom en la llamada, no hay nada que mostrar. */
 function Grabacion({ url }: { url?: string | null }) {
   const id = idDeShare(url);
+  /* Abierto por link, las agendas (de donde sale el link de Fathom) pueden no haber llegado todavía: hasta que lleguen,
+     no se dice que no hay grabación (08/12: Juan vio el cartel en una llamada que sí la tenía). */
+  const { estado } = useSync();
+  if (!id && estado === "cargando") {
+    return <div className="qc-video qc-video--vacio" aria-label="Cargando la grabación"><Video size={20} strokeWidth={1.5} /><span>Cargando la grabación…</span></div>;
+  }
   if (!id) {
     return <div className="qc-video qc-video--vacio"><Video size={20} strokeWidth={1.5} /><span>Esta llamada no tiene la grabación de Fathom atada.</span></div>;
   }
@@ -315,7 +321,9 @@ function Resultado({ q }: { q: QcLlamada }) {
   const e = useEstado();
   const { acceso } = useAcceso();
   const cambiar = useCambiarEstado();
+  const { estado: sync } = useSync();
   const s = q.sesionId ? e.sesiones.find((x) => x.id === q.sesionId) : undefined;
+  const esperando = !s && Boolean(q.sesionId) && sync === "cargando";
   const cargado = s?.estadoLlamada ?? "";
   const sugerido = q.resultadoSugerido ?? "";
   const difiere = Boolean(cargado && sugerido && cargado !== sugerido);
@@ -338,7 +346,7 @@ function Resultado({ q }: { q: QcLlamada }) {
         </div>
         <div className="qcp__caja" data-difiere={difiere ? "1" : "0"}>
           <span className="qcp__rot">En el CRM</span>
-          {cargado ? <span className="qcp__valor">{cargado}</span> : !puede ? <span className="qcp__valor">Sin cargar</span> : null}
+          {esperando ? <span className="qcp__valor t-subtle">Cargando…</span> : cargado ? <span className="qcp__valor">{cargado}</span> : !puede ? <span className="qcp__valor">Sin cargar</span> : null}
           {difiere && <span className="qcp__det">No coincide con la llamada. Puede ser que haya pagado después: revisalo.</span>}
           {puede && s && (
             <Button sm variante={cargado ? "secondary" : "primary"} icono={<Check size={14} />} onClick={() => cambiar(s, "estadoLlamada", sugerido)} className="qcp__cargar">
