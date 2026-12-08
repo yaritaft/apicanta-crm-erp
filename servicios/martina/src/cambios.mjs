@@ -109,7 +109,8 @@ export function crearCambios({ log = console.log } = {}) {
     if (canal) return canal;
     let cursor = "";
     do {
-      const r = await api("conversations.list", { types: "private_channel", exclude_archived: true, limit: 200, ...(cursor ? { cursor } : {}) });
+      /* conversations.list no lee un cuerpo JSON (sin form, types queda en public_channel y nunca ve el canal privado). */
+      const r = await api("conversations.list", { types: "private_channel", exclude_archived: "true", limit: "200", ...(cursor ? { cursor } : {}) }, { form: true });
       const c = (r.channels ?? []).find((x) => x.name === NOMBRE_CANAL);
       if (c) { canal = c.id; return canal; }
       cursor = r.response_metadata?.next_cursor ?? "";
