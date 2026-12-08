@@ -66,6 +66,17 @@ function htmlATexto(h) {
     .filter((l, i, a) => a.indexOf(l) === i);
 }
 
+// La base es chica (Micro, 2 núcleos compartidos con el ERP): más de 3 búsquedas a la vez no salen
+// antes, sólo se pisan, agotan el tiempo (500) y frenan la app del equipo. Las demás esperan turno.
+const MAX_A_LA_VEZ = Number(process.env.MARTINA_CEREBRO_PARALELO || 3);
+let activas = 0;
+const cola = [];
+async function conTurno(fn) {
+  if (activas >= MAX_A_LA_VEZ) await new Promise((ok) => cola.push(ok));
+  activas++;
+  try { return await fn(); } finally { activas--; cola.shift()?.(); }
+}
+
 export function crearCerebro({ log, canales }) {
   const ocupado = new Set();
   const una = (nombre, fn) => async () => {
@@ -125,14 +136,24 @@ export function crearCerebro({ log, canales }) {
   /** Busca con la sesión de quien pregunta. Varias consultas a la vez (sinónimos, otra forma de decirlo) y se fusionan. */
   async function buscar(yo, { consultas = [], fuentes = null, desde = null, hasta = null, cantidad = 12 } = {}) {
     const qs = [...new Set(consultas.map((q) => String(q ?? "").trim()).filter(Boolean))].slice(0, 4);
+    // una fecha mal escrita no debe tumbar la búsqueda: se ignora
+    const fecha = (x) => (/^\d{4}-\d{2}-\d{2}/.test(String(x ?? "")) ? String(x).slice(0, 10) : null);
+    desde = fecha(desde); hasta = fecha(hasta);
     if (!qs.length) return { error: "Decime qué buscar." };
     let vs = [];
     try { vs = await embeber(qs, "query"); } catch (e) { log(`Cerebro: sin embebedor (${e.message}), busco sólo por palabras.`); }
     const juntos = new Map();
-    for (let i = 0; i < qs.length; i++) {
-      const r = await yo.pedir("rpc/cerebro_buscar", { method: "POST", body: {
-        p_texto: qs[i], p_vector: vs[i] ? JSON.stringify(vs[i]) : null, p_fuentes: fuentes?.length ? fuentes : null,
-        p_desde: desde || null, p_hasta: hasta || null, p_limite: 20 } });
+    // las consultas van en paralelo; un 5xx suelto (base fría, corte) se reintenta una vez
+    const pedirUna = async (i) => {
+      const body = { p_texto: qs[i], p_vector: vs[i] ? JSON.stringify(vs[i]) : null, p_fuentes: fuentes?.length ? fuentes : null,
+        p_desde: desde || null, p_hasta: hasta || null, p_limite: 20 };
+      const una = () => conTurno(() => yo.pedir("rpc/cerebro_buscar", { method: "POST", body }));
+      let r = await una();
+      if (!r.ok && r.status >= 500) r = await una();
+      return r;
+    };
+    const respuestas = await Promise.all(qs.map((_, i) => pedirUna(i)));
+    for (const r of respuestas) {
       if (!r.ok) return { error: r.status === 401 || r.status === 403 ? "La base no lo permite con los permisos de esta persona." : `Error ${r.status}` };
       (r.datos ?? []).forEach((f, rango) => {
         const k = `${f.doc_id}#${f.n}`;
