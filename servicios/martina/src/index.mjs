@@ -3,6 +3,7 @@
    quien escribe y propone tareas con botones. */
 import { config, enLista, faltantes, hoyAR } from "./config.mjs";
 import { api, bajarArchivo, conectar, equipoDeSlack } from "./slack.mjs";
+import { iniciarMemoria } from "./memoria.mjs";
 import { esAudio, transcribir, prepararAudio } from "./audio.mjs";
 import { atender, TABLAS_DE_CANAL } from "./agente.mjs";
 import { cuentaDe, comoPersona, hayBase } from "./base.mjs";
@@ -15,6 +16,8 @@ import { crearQcSlack } from "./qc-slack.mjs";
 import { crearArchivoFathom } from "./archivo-fathom.mjs";
 import { crearCerebro } from "./cerebro.mjs";
 import { crearQcAnalisis } from "./qc-analisis.mjs";
+import { adjuntarAudios, borrarArchivosDeTarea } from "./erp-tareas.mjs";
+import { crearNotasDeVoz } from "./notas-de-voz.mjs";
 import { bloquesDeTarea, textoPlano, vistaEditar, leerVistaEditar, bloquesBorrar } from "./mensajes.mjs";
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
@@ -39,6 +42,8 @@ const nombreDe = (id) => equipo.find((p) => p.id === id)?.nombre ?? "";
 const yo = await api("auth.test");
 log(`Soy ${yo.user} (${yo.user_id}) en ${yo.team}. Modelo: ${config.modelo}. Base: ${hayBase() ? "conectada" : "sin conectar"}. Escribe en el ERP: ${config.escribeERP ? "sí" : "no"}.${config.soloPara.length ? ` En prueba: sólo para ${config.soloPara.length} persona(s).` : ""}`);
 
+await iniciarMemoria({ elEquipo, log });
+
 const vistos = new Set();
 const rutinas = crearRutinas({ api, elEquipo, log });
 const canales = crearCanales({ api, elEquipo, yoId: yo.user_id, log });
@@ -46,6 +51,7 @@ const reuniones = crearReuniones({ api, elEquipo, log });
 const qc = crearQcSlack({ api, log });
 const cerebro = crearCerebro({ log, canales });
 const qcAnalisis = crearQcAnalisis({ log, cerebro });
+const notasDeVoz = crearNotasDeVoz({ log });
 const archivo = crearArchivoFathom({ log, alGuardar: () => reuniones.correr().catch(() => {}) });
 
 async function atenderMensaje(ev) {
@@ -69,11 +75,14 @@ async function atenderMensaje(ev) {
   let texto = (ev.text ?? "").replace(new RegExp(`<@${yo.user_id}>`, "g"), "").trim();
   const audios = (ev.files ?? []).filter(esAudio);
   let transcripto = "";
+  /* Los audios tal cual: se adjuntan a las tareas que salgan de ellos (se escuchan en «Archivos» de la tarea). */
+  const crudos = [];
   for (const a of audios) {
     try {
       const bytes = await bajarArchivo(a.url_private_download ?? a.url_private);
       const t = await transcribir(bytes, a.name ?? "audio.m4a");
       transcripto += (transcripto ? "\n" : "") + t;
+      crudos.push({ bytes, nombre: a.name ?? "nota-de-voz.m4a", mime: a.mimetype ?? "audio/mp4", transcripcion: t });
     } catch (e) {
       log(`No pude transcribir: ${e.message}`);
       await api("chat.postMessage", { channel: ev.channel, thread_ts: hilo, text: "uy, no pude escuchar el audio\nme lo mandás de nuevo o me lo escribís?" });
@@ -84,10 +93,10 @@ async function atenderMensaje(ev) {
   if (!texto) return;
 
   /* Para probar las rutinas sin esperar a la mañana: «rutina ya» (sólo quien la está probando). */
-  const manual = texto.match(/^(rutina|rutinas|semanal|seguimiento|reuniones|qc|analisis|análisis|archivo|cerebro)\s+(ya|ahora)\W*$/i);
+  const manual = texto.match(/^(rutina|rutinas|semanal|seguimiento|reuniones|qc|analisis|análisis|archivo|cerebro|notas)\s+(ya|ahora)\W*$/i);
   if (manual && config.soloPara.includes(autor?.mail ?? "")) {
     const que = manual[1].toLowerCase();
-    const r = que === "reuniones" ? await reuniones.correr() : que === "qc" ? await qc.correr() : que === "archivo" ? await archivo.correr() : que === "cerebro" ? await cerebro.correr() : que.startsWith("an") ? await qcAnalisis.correr()
+    const r = que === "reuniones" ? await reuniones.correr() : que === "qc" ? await qc.correr() : que === "archivo" ? await archivo.correr() : que === "cerebro" ? await cerebro.correr() : que.startsWith("an") ? await qcAnalisis.correr() : que === "notas" ? await notasDeVoz.correr()
       : await rutinas.correr({ forzar: true, tipo: que === "semanal" ? "semanal" : que === "seguimiento" ? "tarde" : "manana" });
     await api("chat.postMessage", { channel: ev.channel, thread_ts: hilo, text: r ?? "no había nada para correr" });
     return;
@@ -97,7 +106,7 @@ async function atenderMensaje(ev) {
   let cuenta = null;
   if (hayBase()) cuenta = await cuentaDe(autor?.mail).catch((e) => { log(`Cuenta de ${autor?.nombre}: ${e.message}`); return null; });
   const r = await atender({
-    clave: `${ev.channel}:${hilo}`, texto, esAudio: Boolean(transcripto), lugar, hoy: hoyAR(), equipoSlack: gente,
+    clave: `${ev.channel}:${hilo}`, texto, esAudio: Boolean(transcripto), audios: crudos, lugar, hoy: hoyAR(), equipoSlack: gente,
     slackId: ev.user, autonomo: enLista(config.autonomos, autor), esDirector: enLista(config.directores, autor),
     buscarCanales: (q) => canales.buscar(ev.user, q), cerebro,
     persona: { nombre: autor?.nombre ?? "alguien del equipo", mail: autor?.mail ?? "", cuenta },
@@ -132,6 +141,8 @@ async function atenderMensaje(ev) {
       origen: transcripto ? "audio" : "slack", propuestaDe: autor?.nombre ?? ev.user, autorSlack: ev.user,
       textoOriginal: texto.slice(0, 4000), creadoEn: new Date().toISOString(),
     };
+    /* El audio va ya a la carpeta de la tarea (con el mismo id que tendrá en el ERP): al aprobarla queda adjunto. */
+    if (crudos.length && config.escribeERP) tarea.adjuntos = await adjuntarAudios(tarea.id, crudos, autor?.nombre ?? "");
     const m = await api("chat.postMessage", { channel: ev.channel, thread_ts: hilo, text: textoPlano(tarea), blocks: bloquesDeTarea(tarea, nombreDe) });
     tarea.slack = { canal: ev.channel, ts: m.ts };
     P.agregar([tarea]);
@@ -174,7 +185,7 @@ async function pasarAlERP(t, quien) {
   const resp = t.responsable ? await miembroDelERP(yo, t.responsable) : null;
   const fila = { id: t.id, proyectoId: config.proyectoPorDefecto, nombre: t.titulo, descripcion: t.detalle ?? "",
     responsables: resp ? [resp] : [], fecha: t.fecha || null, prioridad: t.prioridad ?? "normal",
-    origen: t.origen === "audio" ? "audio" : "martina", propuestaDe: t.propuestaDe ?? null };
+    origen: t.origen === "audio" ? "audio" : "martina", propuestaDe: t.propuestaDe ?? null, adjuntos: t.adjuntos ?? [] };
   const r = await yo.pedir("tareas", { method: "POST", body: fila, prefer: "return=minimal" });
   return r.ok ? "ok" : `error ${r.status}`;
 }
@@ -210,7 +221,9 @@ async function atenderBoton(payload) {
       break;
     }
     case "descartar":
-      t = P.cambiar(antes.id, { estado: "descartada", descartadaPor: quien }); break;
+      t = P.cambiar(antes.id, { estado: "descartada", descartadaPor: quien });
+      if (antes.adjuntos?.length) borrarArchivosDeTarea(antes.id).catch(() => {});
+      break;
     case "elegir_responsable":
       if (accion.selected_user) t = P.cambiar(antes.id, { responsable: accion.selected_user, alternativas: (antes.alternativas ?? []).filter((a) => a !== accion.selected_user) });
       break;
@@ -261,5 +274,6 @@ qc.arrancar();
 archivo.arrancar();
 cerebro.arrancar();
 qcAnalisis.arrancar();
+notasDeVoz.arrancar();
 
 process.on("SIGTERM", () => process.exit(0));
