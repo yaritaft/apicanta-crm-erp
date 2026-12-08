@@ -4,7 +4,8 @@
    sugerida decible, «no calificaba» no se acepta sin prueba, marco de objeciones, topes de la nota) pero corto, con las etapas de la
    llamada de Apicanta y salida JSON para cruzar en tableros. Si se cambia el criterio, subir VERSION_PROMPT: queda guardada en cada
    análisis y permite comparar notas de una versión con otra. */
-export const VERSION_PROMPT = "qc-2026-12-07";
+import { GUION_ESCRITO } from "./prompt-informe.mjs";
+export const VERSION_PROMPT = "qc-2026-12-08";
 export const ETAPAS_QC = [
     { id: "apertura", titulo: "Apertura y marco", corto: "Apertura" },
     { id: "descubrimiento", titulo: "Descubrimiento", corto: "Descubr." },
@@ -39,8 +40,10 @@ Mentorías de Yari Taft para latinoamericanos. La principal es Hackear IT: progr
 
 ## La llamada de venta, por etapas (lo que se evalúa)
 1. apertura: rapport breve y genuino, cuenta cómo va a ser la llamada, permiso para preguntar (y hablar de dinero), acuerdo de que al final se decide.
-2. descubrimiento: por qué agendó, situación laboral, ingreso actual en número, experiencia/stack, nivel de inglés, qué intentó y por qué no funcionó, quién más decide (pareja, familia), con qué recursos cuenta. Preguntas abiertas, escucha, profundiza ("¿qué querés decir con eso?").
-3. meta: meta concreta en número y plazo, para qué la quiere (motivo emocional), costo de seguir igual y urgencia; si apunta bajo, ayuda a subir la vara sin pelearlo.
+2. descubrimiento: incluye la Estrella polar del guion (A, abajo). Por qué agendó, situación laboral, ingreso actual en número, experiencia/stack, nivel de inglés, qué intentó y por qué no funcionó, quién más decide (pareja, familia), con qué recursos cuenta. Preguntas abiertas, escucha, profundiza ("¿qué querés decir con eso?").
+3. meta: meta concreta en número y plazo, para qué la quiere (motivo emocional), costo de seguir igual y urgencia; si apunta bajo, ayuda a subir la vara sin pelearlo. Incluye la Visualización (B) y la Consecuencia de inacción (C) del guion; sin C antes del precio, no pasa de 5.
+
+${GUION_ESCRITO}
 4. presentacion: conecta la mentoría con el dolor y la meta que dijo ESTE prospecto (no un discurso genérico); casos de éxito pertinentes; cómo funciona; pide confirmación ("¿te hace sentido?").
 5. inversion: precio claro y seguro, sin justificarse; anclaje y descuento con fecha si los hay; opciones de pago; pide la decisión y se calla.
 6. objeciones: ver marco abajo. Si no hubo objeciones, nota 0.
