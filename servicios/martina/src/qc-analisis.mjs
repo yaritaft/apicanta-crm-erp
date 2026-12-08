@@ -4,7 +4,8 @@
    La lógica NO está reescrita: src/qc-erp/ es src/lib/qc del ERP sin los tipos (scripts/armar-qc.mjs), así los prompts y las reglas
    tienen una sola fuente. Acá sólo está el ciclo:
    - cada 15 min, hasta 2 grabaciones nuevas → análisis corto (qc_llamadas, estado «listo»);
-   - después, 1 informe largo por vuelta (Opus, ~3 min, ~US$0,5) con su mensaje de Slack armado, que publica qc-slack.mjs;
+   - después, 1 informe largo por vuelta (~3 min) con su mensaje de Slack armado, que publica qc-slack.mjs;
+   - desde el 08/12 corre con el plan Max de Juan en Sonnet 5.5 (motor-qc.mjs), sin costo por llamada; si falla, por la API;
    - cada informe va al cerebro como documento PRIVADO de Juan (test@apicanta.com y ceo@tumetamorfosis.com): el QC lo ve sólo él
      hasta que diga otra cosa.
    Tope de gasto mensual compartido (QC_TOPE_MENSUAL_USD, 60 por defecto) y sólo desde QC_DESDE: el histórico no entra solo. */
@@ -13,6 +14,7 @@ import { config } from "./config.mjs";
 import { trozar } from "./cerebro.mjs";
 import { pendientesQc, analizarGrabacion } from "./qc-erp/analizar.mjs";
 import { pendientesInforme, generarInformeLargo } from "./qc-erp/informe-largo.mjs";
+import { MOTOR_QC, logMotorQc } from "./motor-qc.mjs";
 
 const CADA_MS = 15 * 60_000;
 const POR_VUELTA = 2;
@@ -105,7 +107,8 @@ export function crearQcAnalisis({ log, cerebro }) {
       if (!db) return log("QC: sin clave de servicio, no analizo llamadas.");
       if (!config.tieneIA) return log("QC: sin clave de Claude, no analizo llamadas.");
       if (process.env.MARTINA_QC_ANALISIS === "0") return log("QC: apagado (MARTINA_QC_ANALISIS=0).");
-      log("QC: analizo las llamadas nuevas de los closers cada 15 min y guardo los informes en el cerebro.");
+      logMotorQc(log);
+      log(`QC: analizo las llamadas nuevas de los closers cada 15 min (${MOTOR_QC === "suscripcion" ? `suscripción de Claude, ${process.env.QC_MODELO}` : "API de Anthropic"}) y guardo los informes en el cerebro.`);
       setTimeout(vuelta, 3 * 60_000);
       setInterval(vuelta, CADA_MS);
     },

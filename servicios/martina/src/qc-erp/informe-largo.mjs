@@ -3,7 +3,7 @@
    panel de la llamada y va al hilo de Slack. Sólo servidor. Corre DESPUÉS del QC corto (analizar.ts) y aparte, en su propio cron,
    porque tarda varios minutos: escribe ~20 mil tokens. Al terminar deja armado el mensaje de Slack (slack.ts) para que Martina lo
    publique en #qc-llamadas. Reintenta hasta 3 veces si falla. */
-import Anthropic from "@anthropic-ai/sdk";
+import Anthropic from "../motor-qc.mjs";
 import { MODELO_QC, QC_DESDE, transcripcionCompacta } from "./analizar.mjs";
 import { SISTEMA_INFORME, VERSION_INFORME, mensajeInforme } from "./prompt-informe.mjs";
 import { mensajeSlackQc } from "./slack.mjs";

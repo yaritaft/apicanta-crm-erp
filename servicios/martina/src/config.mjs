@@ -76,7 +76,13 @@ export const config = {
   seguimientoHora: Number(env.MARTINA_SEGUIMIENTO_HORA || 16),
   fathomKey: env.FATHOM_API_KEY || "",
   tieneIA: Boolean(env.ANTHROPIC_API_KEY),
+  /* El QC de llamadas con el plan Max de Juan (motor-qc.mjs). El token sale de `claude setup-token`; QC_MOTOR=api vuelve a la API. */
+  claudeToken: env.CLAUDE_CODE_OAUTH_TOKEN || "",
+  qcMotor: env.QC_MOTOR || (env.CLAUDE_CODE_OAUTH_TOKEN ? "suscripcion" : "api"),
 };
+
+/* Con la suscripción el QC corre en Sonnet 5.5 (Juan, 08/12). src/qc-erp lee QC_MODELO al cargarse: va antes de importarlo. */
+if (config.qcMotor === "suscripcion" && !process.env.QC_MODELO) process.env.QC_MODELO = env.QC_MODELO || "claude-sonnet-5-5";
 
 /* La clave de IA la toma el SDK de la variable de entorno: la pasamos sin mostrarla. */
 if (env.ANTHROPIC_API_KEY && !process.env.ANTHROPIC_API_KEY) process.env.ANTHROPIC_API_KEY = env.ANTHROPIC_API_KEY;

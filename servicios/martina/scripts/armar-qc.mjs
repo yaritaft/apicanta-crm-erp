@@ -32,7 +32,9 @@ for (const [nombre, rel] of Object.entries(ARCHIVOS)) {
     if (!ARCHIVOS[mod]) throw new Error(`${rel} importa ${mod}, que no está en la lista`);
     return `from "./${mod}.mjs"`;
   });
-  const quedan = [...js.matchAll(/from\s+["']([^"']+)["']/g)].map((m) => m[1]).filter((m) => !m.startsWith("./") && m !== "@anthropic-ai/sdk");
+  /* El SDK lo pone Martina (src/motor-qc.mjs): corre con la suscripción de Claude y, si falla, con la API. */
+  js = js.replace(/from\s+["']@anthropic-ai\/sdk["']/g, 'from "../motor-qc.mjs"');
+  const quedan = [...js.matchAll(/from\s+["']([^"']+)["']/g)].map((m) => m[1]).filter((m) => !m.startsWith("./") && m !== "../motor-qc.mjs");
   if (quedan.length) throw new Error(`${rel} importa ${quedan.join(", ")}: sumarlo a la lista o a Martina`);
   fs.writeFileSync(path.join(destino, `${nombre}.mjs`),
     `// GENERADO por scripts/armar-qc.mjs desde ${rel}. No editar acá: cambiar el original y volver a armar.\n${js}`);

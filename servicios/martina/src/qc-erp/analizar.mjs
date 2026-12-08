@@ -2,7 +2,7 @@
 /* El analizador del QC de llamadas (07/12). Sólo servidor: usa la clave de Claude y escribe con service role.
    Una grabación de Fathom atada a una llamada (sesionId) entra a la cola si es de un closer, dura lo suficiente y es desde
    QC_DESDE; se analiza una sola vez (reintenta hasta 3 si falla). Cada análisis guarda tokens y costo en dólares. */
-import Anthropic from "@anthropic-ai/sdk";
+import Anthropic from "../motor-qc.mjs";
 import { COLUMNA_NOTA, ESQUEMA_QC, SISTEMA_QC, VERSION_PROMPT } from "./prompt.mjs";
 export const MODELO_QC = process.env.QC_MODELO || "claude-opus-5-5";
 /* Precio por millón de tokens (Opus 5.5). Si se cambia el modelo, ajustar. */
