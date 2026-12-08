@@ -2605,3 +2605,137 @@ div.bt2o-nuevo { cursor: default; }
 @media (max-width: 767px) { .bt2-erp > .bt2-main { padding: 0 0 40px; } }
 /* Por aprobar: elegir de a muchas es el uso principal, así que las casillas se ven siempre (en la lista aparecen al pasar el mouse). */
 .bt2-aprobar .bt2-check { opacity: 1; }
+
+/* ══ El detalle con propiedades, como Notion y ClickUp (08/12) ══════════════════════════
+   Una sola escala de letra para todo el panel: 13 px el valor y el rótulo, 12 px lo de
+   costado (meta, cuentas, ayudas). Nada de campos del navegador ni anillos naranjas: el
+   renglón se resalta al pasar el mouse y lo que se edita abre su menú. */
+.bt2p-lista { display: flex; flex-direction: column; gap: 1px; margin: 2px 0 4px; }
+.bt2p-fila { display: grid; grid-template-columns: 148px minmax(0, 1fr); align-items: center; min-height: 34px; }
+.bt2p-rotulo {
+  display: flex; align-items: center; gap: 8px; min-width: 0; height: 34px; padding-right: 8px;
+  font-size: 13px; color: var(--text-tertiary); white-space: nowrap;
+}
+.bt2p-rotulo > svg { flex: none; opacity: 0.85; }
+.bt2p-valor { display: flex; align-items: center; gap: 4px; min-width: 0; flex-wrap: wrap; }
+.bt2p-btn {
+  display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; height: 30px;
+  padding: 0 8px; margin-left: -8px; border: 0; border-radius: 6px; background: none; cursor: pointer;
+  font: inherit; font-size: 13px; font-weight: 450; color: var(--text-primary); white-space: nowrap;
+  transition: background var(--dur-fast, 120ms) ease;
+}
+.bt2p-valor > .bt2p-btn + .bt2p-btn, .bt2p-flecha + .bt2p-btn { margin-left: 0; }
+.bt2p-btn:hover { background: var(--bg-4); }
+.bt2 .bt2p-btn:focus-visible, .bt2 .bt2p-item-x:focus-visible, .bt2 .bt2p-item-ico.boton:focus-visible { outline: none; box-shadow: inset 0 0 0 1.5px var(--border-strong); }
+.bt2p-btn .avatar { flex: none; }
+.bt2p-recorte { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.bt2p-vacio { color: var(--text-tertiary); font-weight: 400; }
+.bt2p-vacio.falta { color: var(--warning); font-weight: 500; }
+.bt2p-flecha { color: var(--text-tertiary); font-size: 12px; padding: 0 2px; }
+.bt2p-meta {
+  height: 22px; display: inline-flex; align-items: center; padding: 0 7px; margin-left: 4px; border-radius: 5px;
+  background: var(--bg-4); font-size: 12px; color: var(--text-secondary); white-space: nowrap;
+}
+.bt2p-fijo { font-size: 13px; color: var(--text-secondary); padding: 0 0 0 0; }
+/* El estado: la pastilla teñida con el color de cada uno, en letra normal (no en mayúsculas). */
+.bt2p-estado { height: 26px; padding: 0 9px; margin-left: -1px; font-weight: 600; font-size: 12.5px;
+  background: color-mix(in srgb, var(--bt2-st-sin) 16%, transparent); color: var(--bt2-st-sin); }
+.bt2p-estado.st-idea { background: color-mix(in srgb, var(--bt2-st-idea) 16%, transparent); color: var(--bt2-st-idea); }
+.bt2p-estado.st-en-progreso { background: color-mix(in srgb, var(--bt2-st-prog) 18%, transparent); color: var(--bt2-st-prog); }
+.bt2p-estado.st-en-revision { background: color-mix(in srgb, var(--bt2-st-rev) 18%, transparent); color: var(--bt2-st-rev); }
+.bt2p-estado.st-corregir { background: color-mix(in srgb, var(--bt2-st-corr) 18%, transparent); color: var(--bt2-st-corr); }
+.bt2p-estado.st-completada { background: color-mix(in srgb, var(--bt2-st-comp) 18%, transparent); color: var(--bt2-st-comp); }
+.bt2p-estado:hover { background: color-mix(in srgb, currentColor 24%, transparent); }
+[data-theme="light"] .bt2p-estado { background: #F2F3F6; color: #434B61; }
+[data-theme="light"] .bt2p-estado.st-idea { background: #F2F3F6; color: #8D8D8D; }
+[data-theme="light"] .bt2p-estado.st-en-progreso { background: #FEF6DF; color: #8A6100; }
+[data-theme="light"] .bt2p-estado.st-en-revision { background: #FCEBE2; color: #A8481A; }
+[data-theme="light"] .bt2p-estado.st-corregir { background: #F8E3E2; color: #B63936; }
+[data-theme="light"] .bt2p-estado.st-completada { background: #E4F1E9; color: #2F6B46; }
+[data-theme="light"] .bt2p-estado:hover { filter: brightness(0.96); }
+
+/* El menú de la estimación: el campo arriba, la ayuda que dice lo que entendió y los atajos. */
+.bt2p-pop-campo { padding: 6px 6px 8px; border-bottom: 1px solid var(--border-subtle); margin-bottom: 4px; }
+.bt2p-input {
+  width: 100%; height: 34px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--border-default);
+  background: var(--bg-1); color: var(--text-primary); font: inherit; font-size: 13px; outline: none;
+}
+.bt2p-input:focus { border-color: var(--border-strong); background: var(--bg-2); }
+.bt2p-input[aria-invalid="true"] { border-color: var(--negative); }
+.bt2p-pop-ayuda { padding: 6px 2px 0; font-size: 12px; color: var(--text-tertiary); }
+.bt2p-pop-ayuda.mal { color: var(--negative); }
+
+/* Secciones: un título de 13 px semibold y la lista pegada abajo. */
+.bt2p-seccion { gap: 2px; padding-top: 14px; }
+.bt2p-titulo { display: flex; align-items: center; gap: 8px; min-height: 26px; margin-bottom: 4px; font-size: 13px; font-weight: 600; color: var(--text-primary); }
+.bt2p-cuenta { font-size: 12px; font-weight: 400; color: var(--text-tertiary); }
+.bt2p-etiqueta { height: 20px; display: inline-flex; align-items: center; padding: 0 7px; border-radius: 5px; font-size: 11.5px; font-weight: 600; }
+.bt2p-etiqueta.aviso { background: color-mix(in srgb, var(--warning) 16%, transparent); color: var(--warning); }
+.bt2p-caret {
+  width: 20px; height: 20px; margin-left: -4px; margin-right: -4px; padding: 0; border: 0; border-radius: 5px; background: none;
+  color: var(--text-tertiary); cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+}
+.bt2p-caret:hover { background: var(--bg-4); color: var(--text-primary); }
+.bt2p-nota { padding: 6px 0 0; font-size: 12px; color: var(--text-tertiary); }
+
+/* Una fila de lista (subtarea, dependencia): 34 px, ícono, nombre y lo de costado. */
+.bt2p-item {
+  display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 6px; margin: 0 -6px;
+  border-radius: 6px;
+}
+.bt2p-item:hover { background: var(--bg-row-hover); }
+.bt2p-item-ico { width: 20px; height: 20px; flex: none; display: inline-flex; align-items: center; justify-content: center; }
+.bt2p-item-ico.boton { padding: 0; border: 0; border-radius: 5px; background: none; cursor: pointer; }
+.bt2p-item-ico.boton:hover { background: var(--bg-4); }
+.bt2p-item-nombre {
+  flex: 1; min-width: 0; display: flex; align-items: center; height: 34px; padding: 0; border: 0; background: none;
+  cursor: pointer; font: inherit; font-size: 13px; color: var(--text-primary); text-align: left;
+}
+.bt2p-item-nombre > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.bt2p-item-nombre > span.hecha { color: var(--text-tertiary); text-decoration: line-through; }
+.bt2p-item-meta { font-size: 12px; color: var(--text-tertiary); white-space: nowrap; min-width: 0; text-align: right; }
+.bt2p-item-meta.vencida { color: var(--negative); }
+.bt2p-item-x {
+  width: 24px; height: 24px; flex: none; padding: 0; border: 0; border-radius: 5px; background: none; cursor: pointer;
+  color: var(--text-tertiary); display: inline-flex; align-items: center; justify-content: center; opacity: 0;
+}
+.bt2p-item-x svg { width: 14px; height: 14px; }
+.bt2p-item:hover .bt2p-item-x, .bt2p-item-x:focus-visible { opacity: 1; }
+.bt2p-item-x:hover { background: var(--bg-4); color: var(--text-primary); }
+
+/* «+ Agregar …» al pie: fantasma hasta que se toca; escribiendo, la misma fila con su campo. */
+.bt2p-agregar {
+  display: flex; align-items: center; gap: 8px; width: calc(100% + 12px); min-height: 34px; padding: 0 6px; margin: 0 -6px;
+  border: 0; border-radius: 6px; background: none; cursor: pointer; font: inherit; font-size: 13px;
+  color: var(--text-tertiary); text-align: left;
+}
+.bt2p-agregar:hover { background: var(--bg-row-hover); color: var(--text-secondary); }
+.bt2 .bt2p-agregar:focus-visible { outline: none; box-shadow: inset 0 0 0 1.5px var(--border-strong); }
+.bt2p-agregar-ico { width: 20px; height: 20px; flex: none; display: inline-flex; align-items: center; justify-content: center; }
+.bt2p-agregar.escribiendo { cursor: text; background: var(--bg-row-hover); color: var(--text-tertiary); }
+.bt2p-agregar-input {
+  flex: 1; min-width: 0; height: 34px; padding: 0; border: 0; outline: none; background: none;
+  font: inherit; font-size: 13px; color: var(--text-primary);
+}
+.bt2p-agregar-input::placeholder { color: var(--text-tertiary); }
+.bt2p-agregar-tecla { font-size: 11.5px; color: var(--text-disabled); white-space: nowrap; }
+
+/* La descripción, como en Notion: sin caja; se escribe sobre la página. */
+.bt2p-desc {
+  width: calc(100% + 16px); min-height: 64px; margin: 0 -8px; padding: 6px 8px; resize: none; field-sizing: content;
+  border: 0; border-radius: 6px; outline: none; background: none;
+  font: inherit; font-size: 13px; line-height: 1.55; color: var(--text-primary);
+}
+.bt2p-desc:hover { background: var(--bg-row-hover); }
+.bt2p-desc:focus { background: var(--bg-row-hover); }
+.bt2p-desc::placeholder { color: var(--text-tertiary); }
+
+@media (max-width: 560px) {
+  .bt2p-fila { grid-template-columns: 116px minmax(0, 1fr); }
+}
+/* La estimación como celda de la tabla de una plantilla: sin el corrimiento de la fila de propiedad. */
+.bt2p-celda > .bt2p-btn { margin-left: 0; width: 100%; justify-content: flex-start; }
+/* Sin las flechitas del navegador en ningún número de Tareas (08/12): se escribe el número y listo. */
+.bt2 input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
+.bt2 input[type="number"]::-webkit-inner-spin-button,
+.bt2 input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }

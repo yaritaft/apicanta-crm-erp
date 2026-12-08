@@ -11,19 +11,20 @@ import { Avatar } from "@/components/ui/ui";
 import { relativo } from "@/lib/format";
 import { accionesTareas as A } from "@/lib/tareas/acciones";
 import {
-  TIPOS, bloqueaA, bloqueos, calendarioDe, diasEntre, estaAtrasada, estaCerrada, fechaLarga, fechaRelativa, haceCiclo, infoPrioridad,
+  TIPOS, bloqueaA, bloqueos, calendarioDe, diasEntre, estaAtrasada, estaCerrada, fechaLarga, fechaRelativa, haceCiclo, infoEstado, infoPrioridad,
   sinTildes, textoRecurrencia, type Tarea, type TipoTarea,
 } from "@/lib/tareas/tipos";
 import type { Recurrencia } from "@/lib/tareas/tipos";
 import type { Adjunto, Comentario, ID } from "@/lib/types";
 import { useDatosTareas } from "./datos";
 import {
-  Bandera, CandadoPrivada, CarasResponsables, IcoCalendarioMas, IcoCerrar, IcoMas, IcoPin, IconoRepite, IconoTarea, OpcionPop, Pop,
+  Bandera, CandadoPrivada, CarasResponsables, IcoCerrar, IcoPin, IconoTarea, OpcionPop, Pop,
   PopEstado, PopObjetivo, PopPersonas, PopPrioridad, SelectorFecha,
 } from "./piezas";
 import { useTareas } from "./TareasShell";
 import { ArchivosDeTarea } from "./ArchivosTarea";
 import { ChatEquipo, type CanalChat } from "@/components/ficha/ChatEquipo";
+import { CampoEstimacion, FilaAgregar, IcoProp, Propiedad, Vacio } from "./campos-detalle";
 import { BUCKET_TAREAS } from "@/lib/adjuntos-chat";
 import { useUsuarioActual } from "@/lib/usuario";
 
@@ -91,7 +92,9 @@ export function DetalleTarea({ id, onCerrar }: { id: ID; onCerrar: () => void })
   const cambiar = (c: Partial<Tarea>) => A.editarTarea(t.id, c);
   const abrirCampo = (campo: Campo) => (e: React.MouseEvent<HTMLElement>) => setEdit({ campo, ancla: e.currentTarget });
   const cerrarEdit = () => setEdit(null);
-  const espera = bloqueos(t, d.porId);
+  /* Todas de las que depende, también las cerradas (tachadas): si no, una ya hecha no se podía sacar. */
+  const espera = t.bloqueadaPor.map((b) => d.porId.get(b)).filter((x): x is Tarea => !!x);
+  const trabada = bloqueos(t, d.porId).length > 0;
   const bloquea = bloqueaA(t.id, d.tareas);
   const responsables = t.responsables;
   const unoSolo = responsables.length === 1 ? d.equipo.find((m) => m.id === responsables[0]) : undefined;
@@ -169,139 +172,133 @@ export function DetalleTarea({ id, onCerrar }: { id: ID; onCerrar: () => void })
             </button>
           )}
 
-          <div className="bt2-detalle-chips">
-            <button type="button" className="bt2-chip-tipo" onClick={abrirCampo("tipo")} aria-haspopup="listbox">
-              <IconoTarea tipo={t.tipo} estado="sin iniciar" tam={13} decorativo />
-              {TIPOS.find((x) => x.id === t.tipo)?.label}
-              <Chevron />
-            </button>
-            <button type="button" className={`bt2-chip-estado st-${claseEstado(t.estado)}`} onClick={abrirCampo("estado")} aria-haspopup="listbox">
-              <IconoTarea tipo={t.tipo} estado={t.estado} tam={13} decorativo />
-              {t.estado}
-              <Chevron />
-            </button>
-            <button type="button" className="bt2-chip-prio" onClick={abrirCampo("prioridad")} aria-haspopup="listbox"
-              aria-label={`Prioridad ${infoPrioridad(t.prioridad).label}. Cambiar`}>
-              <Bandera prioridad={t.prioridad} tam={16} />
-              <span>{infoPrioridad(t.prioridad).label}</span>
-            </button>
-            <button type="button" className="bt2-chip-resp" onClick={abrirCampo("responsable")}
-              title={responsables.map((r) => d.equipo.find((m) => m.id === r)?.nombre ?? "").join(", ") || "Responsable"}>
-              {responsables.length === 0
-                ? <span className="bt2-falta">Falta responsable</span>
-                : unoSolo
-                  ? <><Avatar nombre={unoSolo.nombre} size={22} foto={d.fotos[unoSolo.id]} />{unoSolo.nombre}</>
-                  : <CarasResponsables ids={responsables} equipo={d.equipoTodo} fotos={d.fotos} />}
-            </button>
-          </div>
-
-          <div className="bt2-datos-linea">
-            <button type="button" className="bt2-dato-btn" onClick={abrirCampo("inicio")} data-tip={t.inicio ? `Arranca ${fechaLarga(t.inicio)}` : undefined}
-              aria-label={t.inicio ? `Inicio ${fechaLarga(t.inicio)}. Cambiar` : "Sin inicio. Elegir"}>
-              {t.inicio ? <span>{fechaRelativa(t.inicio, d.hoy)}</span> : <span style={{ color: "var(--text-tertiary)" }}>Inicio</span>}
-            </button>
-            <span aria-hidden style={{ color: "var(--text-tertiary)" }}>→</span>
-            <button type="button" className="bt2-dato-btn" onClick={abrirCampo("fecha")} data-tip={t.fecha ? fechaLarga(t.fecha) : undefined}
-              aria-label={t.fecha ? `Fecha ${fechaLarga(t.fecha)}. Cambiar` : "Falta la fecha. Elegir"}>
-              {t.fecha
-                ? <span className={estaAtrasada(t, d.hoy) ? "bt2-vencida" : undefined} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                    {IcoCalendarioMas}{fechaRelativa(t.fecha, d.hoy)}
-                  </span>
-                : <span className="bt2-falta">Falta fecha</span>}
-            </button>
-            {duracion !== null && duracion > 1 && <span className="bt2-chip" title="Duración">{duracion} días</span>}
-            {t.fecha && <span className="bt2-chip" title="Calendario">{calendarioDe(t.fecha)}</span>}
-            {t.recurrencia && (
-              <button type="button" className="bt2-chip bt2-chip-dato" onClick={abrirCampo("fecha")} title="Se repite">
-                <IconoRepite />{textoRecurrencia(t.recurrencia as Recurrencia)}
+          <div className="bt2p-lista">
+            <Propiedad icono={IcoProp.estado} etiqueta="Estado">
+              <button type="button" className={`bt2p-btn bt2p-estado st-${claseEstado(t.estado)}`} onClick={abrirCampo("estado")} aria-haspopup="listbox"
+                aria-label={`Estado ${infoEstado(t.estado).label}. Cambiar`}>
+                <IconoTarea tipo="tarea" estado={t.estado} tam={13} decorativo />
+                {infoEstado(t.estado).label}
               </button>
+            </Propiedad>
+            <Propiedad icono={IcoProp.persona} etiqueta="Responsables">
+              <button type="button" className="bt2p-btn" onClick={abrirCampo("responsable")}
+                aria-label={responsables.length ? `Responsables ${responsables.map((r) => d.equipoTodo.find((m) => m.id === r)?.nombre ?? "").join(", ")}. Cambiar` : "Falta responsable. Elegir"}>
+                {responsables.length === 0
+                  ? <Vacio falta>Falta responsable</Vacio>
+                  : unoSolo
+                    ? <><Avatar nombre={unoSolo.nombre} size={20} foto={d.fotos[unoSolo.id]} /><span>{unoSolo.nombre}</span></>
+                    : <><CarasResponsables ids={responsables} equipo={d.equipoTodo} fotos={d.fotos} tam={20} />
+                        <span className="bt2p-recorte">{responsables.map((r) => d.equipoTodo.find((m) => m.id === r)?.nombre.split(" ")[0] ?? "").join(", ")}</span></>}
+              </button>
+            </Propiedad>
+            <Propiedad icono={IcoProp.fecha} etiqueta="Fechas">
+              <button type="button" className="bt2p-btn" onClick={abrirCampo("inicio")}
+                aria-label={t.inicio ? `Inicio ${fechaLarga(t.inicio)}. Cambiar` : "Sin inicio. Elegir"}>
+                {t.inicio ? <span>{fechaRelativa(t.inicio, d.hoy)}</span> : <Vacio>Inicio</Vacio>}
+              </button>
+              <span className="bt2p-flecha" aria-hidden>→</span>
+              <button type="button" className="bt2p-btn" onClick={abrirCampo("fecha")}
+                aria-label={t.fecha ? `Vence ${fechaLarga(t.fecha)}. Cambiar` : "Falta la fecha. Elegir"}>
+                {t.fecha
+                  ? <span className={estaAtrasada(t, d.hoy) ? "bt2-vencida" : undefined}>{fechaRelativa(t.fecha, d.hoy)}</span>
+                  : <Vacio falta>Falta fecha</Vacio>}
+              </button>
+              {(duracion ?? 0) > 1 && <span className="bt2p-meta">{duracion} días</span>}
+              {t.fecha && <span className="bt2p-meta">{calendarioDe(t.fecha)}</span>}
+            </Propiedad>
+            {t.recurrencia && (
+              <Propiedad icono={IcoProp.repite} etiqueta="Se repite">
+                <button type="button" className="bt2p-btn" onClick={abrirCampo("fecha")}>{textoRecurrencia(t.recurrencia as Recurrencia)}</button>
+              </Propiedad>
             )}
-            <label className="bt2-chip" title="Horas estimadas: con esto se mide la carga de cada uno" style={{ gap: 4 }}>
-              <input type="number" min={0} step={0.5} className="bt2-campo" aria-label="Horas estimadas"
-                style={{ width: 54, padding: "0 4px", height: 22 }} value={t.estimacionHoras ?? ""}
-                onChange={(e) => cambiar({ estimacionHoras: e.target.value === "" ? null : Math.max(0, Number(e.target.value)) })} />
-              h
-            </label>
-            {t.creadoEn && <span className="bt2-datos-edad" data-tip={fechaLarga(t.creadoEn)}>creada {relativo(t.creadoEn)}</span>}
+            <Propiedad icono={IcoProp.prioridad} etiqueta="Prioridad">
+              <button type="button" className="bt2p-btn" onClick={abrirCampo("prioridad")} aria-haspopup="listbox"
+                aria-label={`Prioridad ${t.prioridad ? infoPrioridad(t.prioridad).label : "vacía"}. Cambiar`}>
+                {t.prioridad ? <><Bandera prioridad={t.prioridad} tam={14} /><span>{infoPrioridad(t.prioridad).label}</span></> : <Vacio />}
+              </button>
+            </Propiedad>
+            <Propiedad icono={IcoProp.reloj} etiqueta="Estimación">
+              <CampoEstimacion valor={t.estimacionHoras} onCambiar={(estimacionHoras) => cambiar({ estimacionHoras })} />
+            </Propiedad>
+            <Propiedad icono={IcoProp.tipo} etiqueta="Tipo">
+              <button type="button" className="bt2p-btn" onClick={abrirCampo("tipo")} aria-haspopup="listbox">
+                <IconoTarea tipo={t.tipo} estado="sin iniciar" tam={13} decorativo />
+                <span>{TIPOS.find((x) => x.id === t.tipo)?.label}</span>
+              </button>
+            </Propiedad>
+            {t.creadoEn && (
+              <Propiedad icono={IcoProp.creada} etiqueta="Creada">
+                <span className="bt2p-fijo" title={fechaLarga(t.creadoEn)}>{relativo(t.creadoEn)}{t.origen in ORIGEN ? `, desde ${ORIGEN[t.origen]}` : ""}</span>
+              </Propiedad>
+            )}
           </div>
 
           {/* Depende de / Bloquea a: lo del Gantt de Expansión. Una tarea bloqueada no
               arranca hasta que terminan las de antes; al cerrarse la última, la base le
               avisa a su responsable «Ya podés arrancar». */}
-          <div className="bt2-seccion">
-            <div className="bt2-sub-head" style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <strong style={{ fontSize: "var(--text-small)" }}>Depende de</strong>
-              {espera.some((x) => x.estado !== "completada") && <span className="bt2-chip" style={{ color: "var(--warning)" }}>Bloqueada</span>}
-              <span className="bt2-esp" style={{ flex: 1 }} />
-              <button type="button" className="bt2-sub-add" onClick={abrirCampo("depende")}>{IcoMas} Agregar</button>
+          <div className="bt2-seccion bt2p-seccion">
+            <div className="bt2p-titulo">
+              <span>Depende de</span>
+              {trabada && <span className="bt2p-etiqueta aviso">Bloqueada</span>}
+              {espera.length > 0 && <span className="bt2p-cuenta">{espera.filter((x) => estaCerrada(x.estado)).length}/{espera.length}</span>}
             </div>
-            {espera.length === 0 && <div style={{ fontSize: "var(--text-dense)", color: "var(--text-tertiary)", padding: "4px 0" }}>Puede arrancar cuando quiera</div>}
             {espera.map((x) => (
-              <div key={x.id} className="bt2-sub-fila" style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <IconoTarea tipo={x.tipo} estado={x.estado} />
-                <button type="button" className="bt2-sub-nombre" onClick={() => abrir(x.id)} style={{ flex: 1, textAlign: "left" }}>{x.nombre}</button>
-                <span style={{ fontSize: "var(--text-dense)", color: "var(--text-tertiary)" }}>{x.fecha ? fechaRelativa(x.fecha, d.hoy) : ""}</span>
-                <button type="button" className="bt2-ico-btn" aria-label={`Ya no depende de ${x.nombre}`}
+              <div key={x.id} className="bt2p-item">
+                <span className="bt2p-item-ico"><IconoTarea tipo={x.tipo} estado={x.estado} decorativo /></span>
+                <button type="button" className="bt2p-item-nombre" onClick={() => abrir(x.id)}>
+                  <span className={estaCerrada(x.estado) ? "hecha" : undefined}>{x.nombre}</span>
+                </button>
+                <span className="bt2p-item-meta">{x.fecha ? fechaRelativa(x.fecha, d.hoy) : ""}</span>
+                <button type="button" className="bt2p-item-x" aria-label={`Ya no depende de ${x.nombre}`}
                   onClick={() => cambiar({ bloqueadaPor: t.bloqueadaPor.filter((b) => b !== x.id) })}>{IcoCerrar}</button>
               </div>
             ))}
+            <FilaAgregar texto="Agregar una tarea de la que depende" onClick={abrirCampo("depende")} />
             {bloquea.length > 0 && (
-              <div style={{ fontSize: "var(--text-dense)", color: "var(--text-tertiary)", paddingTop: 6 }}>
-                Bloquea a: {bloquea.map((x, i) => (
+              <div className="bt2p-nota">
+                Bloquea a {bloquea.map((x, i) => (
                   <span key={x.id}>{i > 0 && ", "}<button type="button" className="bt2-migaja-btn" onClick={() => abrir(x.id)}>{x.nombre}</button></span>
                 ))}
               </div>
             )}
           </div>
 
-          <div className="bt2-seccion bt2-descripcion">
-            <textarea ref={descRef} className="bt2-campo bt2-desc-edit" rows={Math.min(14, Math.max(3, (desc ?? t.descripcion).split("\n").length + 1))}
-              placeholder="Agregá una descripción, el alcance, los recursos o un link…" aria-label="Descripción"
-              value={desc ?? t.descripcion} onChange={(e) => setDesc(e.target.value)} onBlur={guardarDesc}
-              style={{ width: "100%", resize: "vertical", lineHeight: 1.5 }} />
+          <div className="bt2-seccion bt2p-seccion">
+            <div className="bt2p-titulo"><span>Descripción</span></div>
+            <textarea ref={descRef} className="bt2p-desc" rows={3}
+              placeholder="Escribí el alcance, los recursos o pegá un link…" aria-label="Descripción"
+              value={desc ?? t.descripcion} onChange={(e) => setDesc(e.target.value)} onBlur={guardarDesc} />
           </div>
 
           <ArchivosDeTarea tareaId={t.id} adjuntos={t.adjuntos} yoNombre={d.nombre} avisar={avisar} />
 
-          <div className="bt2-seccion bt2-subtareas">
-            <div className="bt2-sub-head">
-              <button type="button" className="bt2-caret" aria-expanded={verSub} onClick={() => setVerSub((v) => !v)}
+          <div className="bt2-seccion bt2p-seccion">
+            <div className="bt2p-titulo">
+              <button type="button" className="bt2p-caret" aria-expanded={verSub} onClick={() => setVerSub((v) => !v)}
                 aria-label={verSub ? "Plegar las subtareas" : "Desplegar las subtareas"}>
                 <svg width="10" height="10" viewBox="0 0 10 10" style={{ transform: verSub ? undefined : "rotate(-90deg)" }}><path d="M1.2 2.6h7.6L5 7.6Z" fill="currentColor" /></svg>
               </button>
-              <strong>{t.tipo === "milestone" ? "Tareas" : "Subtareas"}</strong>
-              <span className="bt2-sub-cuenta">{hijas.filter((h) => h.estado === "completada").length}/{hijas.length}</span>
-              <span style={{ flex: 1 }} />
-              <button type="button" className="bt2-sub-add" onClick={() => { setVerSub(true); setNuevaSub(""); }}>{IcoMas} Agregar</button>
+              <span>{t.tipo === "milestone" ? "Tareas" : "Subtareas"}</span>
+              {hijas.length > 0 && <span className="bt2p-cuenta">{hijas.filter((h) => h.estado === "completada").length}/{hijas.length}</span>}
             </div>
             {verSub && hijas.map((h) => (
-              <div key={h.id} className="bt2-sub-fila" style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <button type="button" className="bt2-celda" style={{ padding: 0, width: 20, height: 20 }} aria-label={`Completar ${h.nombre}`}
+              <div key={h.id} className="bt2p-item">
+                <button type="button" className="bt2p-item-ico boton" aria-label={estaCerrada(h.estado) ? `Reabrir ${h.nombre}` : `Completar ${h.nombre}`}
                   onClick={() => A.editarTarea(h.id, { estado: h.estado === "completada" ? "sin iniciar" : "completada" })}>
                   {/* Ya está en «Subtareas»: el ícono muestra el estado (el círculo), no la flechita de subtarea. */}
-                  <IconoTarea tipo={h.tipo} estado={h.estado} esSub={false} />
+                  <IconoTarea tipo={h.tipo} estado={h.estado} esSub={false} decorativo />
                 </button>
-                <button type="button" className="bt2-sub-nombre" style={{ flex: 1, textAlign: "left" }} onClick={() => abrir(h.id)}>
-                  <span className="bt2-sub-nombre-txt" style={estaCerrada(h.estado) ? { textDecoration: "line-through", color: "var(--text-tertiary)" } : undefined}>{h.nombre}</span>
+                <button type="button" className="bt2p-item-nombre" onClick={() => abrir(h.id)}>
+                  <span className={estaCerrada(h.estado) ? "hecha" : undefined}>{h.nombre}</span>
                 </button>
                 {h.responsables.length > 0 && <CarasResponsables ids={h.responsables} equipo={d.equipoTodo} fotos={d.fotos} tam={18} />}
-                <span style={{ fontSize: "var(--text-dense)", color: estaAtrasada(h, d.hoy) ? "var(--negative)" : "var(--text-tertiary)", minWidth: 56, textAlign: "right" }}>
-                  {h.fecha ? fechaRelativa(h.fecha, d.hoy) : ""}
-                </span>
+                <span className={`bt2p-item-meta${estaAtrasada(h, d.hoy) ? " vencida" : ""}`}>{h.fecha ? fechaRelativa(h.fecha, d.hoy) : ""}</span>
               </div>
             ))}
-            {nuevaSub !== null && (
-              <input autoFocus className="bt2-campo bt2-sub-campo" value={nuevaSub} placeholder="Nombre de la subtarea y Enter"
-                aria-label="Nueva subtarea" style={{ width: "100%", marginTop: 6 }}
-                onChange={(e) => setNuevaSub(e.target.value)}
-                onBlur={() => setNuevaSub(null)}
-                onKeyDown={(e) => {
-                  if (e.key === "Escape") { e.preventDefault(); setNuevaSub(null); }
-                  if (e.key === "Enter" && nuevaSub.trim()) {
-                    A.crearTarea(t.proyectoId, nuevaSub, { madreId: t.id, areaId: t.areaId, privada: t.privada, responsables: t.responsables, orden: hijas.length }, d.yo ?? undefined);
-                    setNuevaSub("");
-                  }
-                }} />
+            {verSub && (
+              <FilaAgregar texto={t.tipo === "milestone" ? "Agregar tarea" : "Agregar subtarea"} placeholder="Nombre y Enter"
+                abierta={nuevaSub !== null} onAbrir={() => setNuevaSub("")} onCerrar={() => setNuevaSub(null)}
+                onCrear={(n) => A.crearTarea(t.proyectoId, n, { madreId: t.id, areaId: t.areaId, privada: t.privada, responsables: t.responsables, orden: hijas.reduce((m, h) => Math.max(m, h.orden), -1) + 1 }, d.yo ?? undefined)} />
             )}
           </div>
 

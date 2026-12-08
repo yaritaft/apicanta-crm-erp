@@ -16,6 +16,7 @@ import { useDatosTareas } from "./datos";
 import { Avatar } from "@/components/ui/ui";
 import { IcoMas, OpcionPop, Pop, PopPersonas } from "./piezas";
 import { useTareas } from "./TareasShell";
+import { CampoEstimacion } from "./campos-detalle";
 
 /** Un responsable de la plantilla («m_agus», «Trafficker», «closer», «Lili») → alguien del equipo. */
 export function resolverResponsable(equipo: MiembroEquipo[]) {
@@ -195,7 +196,7 @@ function EditorPlantilla({ p: inicial, onCerrar }: { p: Plantilla; onCerrar: () 
             <input className="bt2-campo num" type="number" value={t.dia} onChange={(e) => poner(i, { dia: Number(e.target.value) || 0 })} style={celda} />
             <input className="bt2-campo" value={t.nombre} placeholder="Qué hay que hacer" onChange={(e) => poner(i, { nombre: e.target.value })} style={celda} />
             <input className="bt2-campo num" type="number" min={1} value={t.duracion} onChange={(e) => poner(i, { duracion: Math.max(1, Number(e.target.value) || 1) })} style={celda} />
-            <input className="bt2-campo num" type="number" min={0} value={t.estimacionHoras ?? ""} onChange={(e) => poner(i, { estimacionHoras: e.target.value === "" ? undefined : Number(e.target.value) })} style={celda} />
+            <div className="bt2p-celda"><CampoEstimacion valor={t.estimacionHoras} onCambiar={(h) => poner(i, { estimacionHoras: h ?? undefined })} /></div>
             <select className="bt2-campo" value={t.area ?? ""} onChange={(e) => poner(i, { area: e.target.value || undefined })} style={celda}>
               <option value="">—</option>
               {p.areas.map((a) => <option key={a.id} value={a.id}>{a.nombre}</option>)}

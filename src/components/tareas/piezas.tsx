@@ -282,7 +282,7 @@ export function Pop({ ancla, ancho = 220, alto = 340, alinear = "izquierda", onC
   return createPortal(
     <div className="bt2" style={{ display: "contents" }}>
       <div ref={caja} className={`bt2-pop${clase ? ` ${clase}` : ""}`} role="dialog" aria-label={etiqueta} onClick={(e) => e.stopPropagation()}
-        style={{ position: "fixed", zIndex: 1000, left: pos.left, width: ancho, maxHeight: pos.maxAlto, overflowY: "auto",
+        style={{ position: "fixed", zIndex: 1300, left: pos.left, width: ancho, maxHeight: pos.maxAlto, overflowY: "auto",
           ...(pos.bottom !== undefined ? { bottom: pos.bottom } : { top: pos.top }) }}>
         {children}
       </div>
