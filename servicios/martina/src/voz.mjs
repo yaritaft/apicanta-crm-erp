@@ -30,7 +30,7 @@ export async function hablar(texto) {
     method: "POST",
     headers: { "xi-api-key": config.elevenKey, "Content-Type": "application/json", Accept: "audio/mpeg" },
     body: JSON.stringify({ text: texto, model_id: config.vozModelo,
-      voice_settings: { stability: 0.5, similarity_boost: 0.75, style: 0, speed: 1, use_speaker_boost: true } }),
+      voice_settings: { stability: 0.5, similarity_boost: 0.75, style: 0, speed: config.vozVelocidad, use_speaker_boost: true } }),
   });
   if (!r.ok) throw new Error(`ElevenLabs ${r.status}: ${(await r.text()).slice(0, 200)}`);
   return Buffer.from(await r.arrayBuffer());
