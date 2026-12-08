@@ -32,14 +32,16 @@ grant select on public.youtube_videos to authenticated;
 create or replace function public.cerebro_sincronizar_youtube(p_limite int default 60)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare
-  r record; v_lineas text[]; v_segs int[]; v_titulo text; v_res text; c int := 0;
+  r record; v_lineas text[]; v_segs int[]; v_titulo text; v_res text; c int := 0; vistos int := 0;
+  -- marca de agua (fecha, id): con sólo la fecha, un lote guardado en el mismo instante se cortaba a la mitad y el resto no entraba nunca
   m timestamptz := coalesce((select (estado ->> 'youtube')::timestamptz from cerebro_fuentes where fuente = 'youtube'), '-infinity');
-  m_nueva timestamptz := m;
+  m_id text := coalesce((select estado ->> 'youtube_id' from cerebro_fuentes where fuente = 'youtube'), '');
+  m_nueva timestamptz := m; m_id_nuevo text := m_id;
 begin
   for r in
     select v.*, w.titulo as webinar_titulo from youtube_videos v left join webinars w on w.id = v."webinarId"
-    where v."actualizadoEn" > m and jsonb_typeof(v.transcripcion) = 'array' and jsonb_array_length(v.transcripcion) > 0
-    order by v."actualizadoEn" limit greatest(p_limite, 1)
+    where (v."actualizadoEn", v.id) > (m, m_id) and jsonb_typeof(v.transcripcion) = 'array' and jsonb_array_length(v.transcripcion) > 0
+    order by v."actualizadoEn", v.id limit greatest(p_limite, 1)
   loop
     v_titulo := case when r.webinar_titulo is not null then 'Replay del webinar «' || r.webinar_titulo || '»: ' else 'YouTube: ' end || r.titulo;
     select array_agg(x ->> 'texto' order by ord), array_agg((x ->> 't')::int order by ord)
@@ -56,10 +58,11 @@ begin
       'hash', md5(v_titulo || '|' || array_to_string(v_lineas, '|')),
       'trozos', public.cerebro_partir(v_lineas, v_segs, v_titulo)));
     if v_res <> 'igual' then c := c + 1; end if;
-    if r."actualizadoEn" > m_nueva then m_nueva := r."actualizadoEn"; end if;
+    vistos := vistos + 1;
+    m_nueva := r."actualizadoEn"; m_id_nuevo := r.id;
   end loop;
-  perform public.cerebro_marcar_fuente('youtube', jsonb_build_object('youtube', m_nueva));
-  return jsonb_build_object('youtube', c);
+  perform public.cerebro_marcar_fuente('youtube', jsonb_build_object('youtube', m_nueva, 'youtube_id', m_id_nuevo));
+  return jsonb_build_object('youtube', c, 'vistos', vistos);
 end $$;
 revoke all on function public.cerebro_sincronizar_youtube(int) from public, anon, authenticated;
 grant execute on function public.cerebro_sincronizar_youtube(int) to service_role;
