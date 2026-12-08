@@ -9,9 +9,9 @@
    con esta URL de vuelta autorizada:
      https://<dominio>/api/google/callback
 
-   Con ese cliente la conexión pide permiso de SÓLO LECTURA para todo lo
-   de la empresa de una vez (Drive, Docs, Sheets, Slides, Calendar, Gmail,
-   Forms y contactos): el mismo refresh token sirve para lo que se sume
+   Con ese cliente la conexión pide permiso para todo lo de la empresa de
+   una vez (Drive, Docs, Sheets y Slides para editar; Calendar, Gmail,
+   Forms y contactos sólo lectura): el mismo refresh token sirve para lo que se sume
    después sin volver a conectar. Mientras no esté cargado, el Drive de la
    wiki sigue usando el cliente de YouTube (GOOGLE_CLIENT_ID) y sólo pide
    el Drive.
@@ -46,12 +46,20 @@ export function vueltaDe(cliente: ClienteGoogle, origen: string): string {
 }
 
 const G = "https://www.googleapis.com/auth/";
-/** Todo lo de la empresa, sólo lectura. */
+/** Todo lo de la empresa. Desde el 08/12 (pedido de Juan) los documentos con permiso de EDICIÓN, para que Martina
+    proponga cambios y, cuando alguien los aprueba, los escriba en el Drive. Correo, calendario, formularios y
+    contactos siguen de sólo lectura. */
+export const PERMISO_EDITAR_DRIVE = `${G}drive`;
 export const PERMISOS_EMPRESA = [
   "openid", "email",
-  `${G}drive.readonly`, `${G}documents.readonly`, `${G}spreadsheets.readonly`, `${G}presentations.readonly`,
+  PERMISO_EDITAR_DRIVE, `${G}documents`, `${G}spreadsheets`, `${G}presentations`,
   `${G}calendar.readonly`, `${G}gmail.readonly`, `${G}forms.body.readonly`, `${G}forms.responses.readonly`, `${G}contacts.readonly`,
 ];
+
+/** ¿El permiso guardado deja editar los documentos? (los de antes del 08/12 eran de sólo lectura). */
+export function permiteEditar(permisos: string | null | undefined): boolean {
+  return (permisos ?? "").split(/\s+/).includes(PERMISO_EDITAR_DRIVE);
+}
 
 /** Los permisos que se piden con cada cliente: con el de YouTube, sólo el Drive (como hasta ahora). */
 export function permisosPara(cliente: ClienteGoogle, soloDrive: string): string {

@@ -92,13 +92,18 @@ export async function carpetaDeDrive(acceso: string, id: string): Promise<{ id: 
 }
 
 async function hijos(acceso: string, carpeta: string): Promise<ArchivoDrive[] | { error: string }> {
+  return listar(acceso, `'${carpeta.replace(/'/g, "\\'")}' in parents and trashed = false`);
+}
+
+async function listar(acceso: string, consulta: string, extra: Record<string, string> = {}): Promise<ArchivoDrive[] | { error: string }> {
   const out: ArchivoDrive[] = [];
   let pagina: string | undefined;
   do {
     const q = new URLSearchParams({
-      q: `'${carpeta.replace(/'/g, "\\'")}' in parents and trashed = false`,
+      q: consulta,
       fields: "nextPageToken, files(id, name, mimeType, modifiedTime, shortcutDetails)",
       pageSize: "1000", supportsAllDrives: "true", includeItemsFromAllDrives: "true", orderBy: "folder,name_natural",
+      ...extra,
       ...(pagina ? { pageToken: pagina } : {}),
     });
     const j = await pedir<{ files?: ArchivoDrive[]; nextPageToken?: string }>(acceso, `/files?${q}`);
@@ -109,6 +114,33 @@ async function hijos(acceso: string, carpeta: string): Promise<ArchivoDrive[] | 
   return out;
 }
 
+/** «Todo el Drive» (la carpeta `root`): Mi unidad, más lo compartido con la cuenta y las unidades compartidas,
+    cada uno como una subcarpeta más. Lo que falla de los extras no frena Mi unidad. */
+export const TODO_EL_DRIVE = "root";
+export const COMPARTIDO = "Compartido conmigo";
+export const UNIDADES = "Unidades compartidas";
+
+async function raicesExtra(acceso: string): Promise<{ archivos: ArchivoDrive[]; carpetas: { id: string; camino: string[] }[] }> {
+  const archivos: ArchivoDrive[] = [];
+  const carpetas: { id: string; camino: string[] }[] = [];
+  const compartido = await listar(acceso, "sharedWithMe = true and trashed = false", { orderBy: "folder,name_natural" });
+  if (!("error" in compartido)) {
+    for (const a of compartido) {
+      if (a.mimeType === CARPETA) carpetas.push({ id: a.id, camino: [COMPARTIDO, a.name.trim()] });
+      else archivos.push(a);
+    }
+  }
+  let pagina: string | undefined;
+  do {
+    const q = new URLSearchParams({ pageSize: "100", fields: "nextPageToken, drives(id, name)", ...(pagina ? { pageToken: pagina } : {}) });
+    const j = await pedir<{ drives?: { id: string; name: string }[]; nextPageToken?: string }>(acceso, `/drives?${q}`);
+    if ("error" in j) break;
+    for (const d of j.drives ?? []) carpetas.push({ id: d.id, camino: [UNIDADES, d.name.trim()] });
+    pagina = j.nextPageToken;
+  } while (pagina);
+  return { archivos, carpetas };
+}
+
 export interface Encontrado { archivo: ArchivoDrive; grupo: string | null; posicion: number }
 
 /** Todo lo de una carpeta y sus subcarpetas que es documentación, con su subsección (el camino de subcarpetas). */
@@ -116,6 +148,22 @@ export async function recorrer(acceso: string, raiz: string): Promise<Encontrado
   const out: Encontrado[] = [];
   const cola: { id: string; camino: string[]; nivel: number }[] = [{ id: raiz, camino: [], nivel: 0 }];
   const vistas = new Set<string>([raiz]);
+  const sueltos: { archivo: ArchivoDrive; camino: string[] }[] = [];
+  const anotados = new Set<string>();
+  if (raiz === TODO_EL_DRIVE) {
+    const extra = await raicesExtra(acceso);
+    for (const c of extra.carpetas) if (!vistas.has(c.id)) { vistas.add(c.id); cola.push({ id: c.id, camino: c.camino, nivel: 1 }); }
+    for (const a of extra.archivos) sueltos.push({ archivo: a, camino: [COMPARTIDO] });
+  }
+  const anotar = (a: ArchivoDrive, camino: string[]) => {
+    /* Un atajo cuenta como el archivo al que apunta. */
+    const real: ArchivoDrive = a.mimeType === ATAJO && a.shortcutDetails?.targetId
+      ? { ...a, id: a.shortcutDetails.targetId, mimeType: a.shortcutDetails.targetMimeType ?? "" }
+      : a;
+    if (!MIMES_DE_WIKI.has(real.mimeType) || anotados.has(real.id)) return;
+    anotados.add(real.id);
+    out.push({ archivo: real, grupo: camino.length ? camino.join(" / ").slice(0, 120) : null, posicion: out.length });
+  };
   while (cola.length && out.length < TOPE_ARCHIVOS) {
     const c = cola.shift()!;
     const lista = await hijos(acceso, c.id);
@@ -128,14 +176,10 @@ export async function recorrer(acceso: string, raiz: string): Promise<Encontrado
         if (c.nivel < PROFUNDIDAD && !vistas.has(a.id)) { vistas.add(a.id); cola.push({ id: a.id, camino: [...c.camino, a.name.trim()], nivel: c.nivel + 1 }); }
         continue;
       }
-      /* Un atajo cuenta como el archivo al que apunta. */
-      const real: ArchivoDrive = a.mimeType === ATAJO && a.shortcutDetails?.targetId
-        ? { ...a, id: a.shortcutDetails.targetId, mimeType: a.shortcutDetails.targetMimeType ?? "" }
-        : a;
-      if (!MIMES_DE_WIKI.has(real.mimeType)) continue;
-      out.push({ archivo: real, grupo: c.camino.length ? c.camino.join(" / ").slice(0, 120) : null, posicion: out.length });
+      anotar(a, c.camino);
     }
   }
+  for (const s of sueltos) if (out.length < TOPE_ARCHIVOS) anotar(s.archivo, s.camino);
   return out;
 }
 
@@ -143,7 +187,7 @@ export async function recorrer(acceso: string, raiz: string): Promise<Encontrado
 export async function textoDe(acceso: string, a: { id: string; mimeType: string }): Promise<{ texto: string } | { error: string } | null> {
   const formato = a.mimeType === "application/vnd.google-apps.document" || a.mimeType === "application/vnd.google-apps.presentation"
     ? "text/plain" : a.mimeType === "application/vnd.google-apps.spreadsheet" ? "text/csv" : null;
-  if (!formato) return null;
+  if (!formato) return archivoATexto(acceso, a);
   const r = await fetch(`${API}/files/${encodeURIComponent(a.id)}/export?mimeType=${encodeURIComponent(formato)}`, {
     headers: { Authorization: `Bearer ${acceso}` }, cache: "no-store", signal: AbortSignal.timeout(ESPERA_MS),
   }).catch(() => null);
@@ -151,6 +195,41 @@ export async function textoDe(acceso: string, a: { id: string; mimeType: string 
   if (!r.ok) return { error: r.status === 403 ? "El documento es muy grande para traer su texto." : `Google Drive respondió ${r.status}.` };
   const texto = (await r.text()).replace(/\u0000/g, "").slice(0, TOPE_TEXTO);
   return { texto };
+}
+
+const PDF = "application/pdf";
+const DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+const TOPE_DESCARGA = 30_000_000;
+/** Los formatos a los que se les trae el texto: los de Google y, desde el 08/12, PDF y Word. */
+const CON_TEXTO = ["application/vnd.google-apps.document", "application/vnd.google-apps.presentation", "application/vnd.google-apps.spreadsheet", PDF, DOCX];
+
+/** El texto de un PDF o un Word subido a Drive: se baja el archivo y se lee acá (Drive no exporta esos formatos).
+    Un PDF escaneado (sólo imágenes) no tiene texto: queda vacío. */
+async function archivoATexto(acceso: string, a: { id: string; mimeType: string }): Promise<{ texto: string } | { error: string } | null> {
+  if (a.mimeType !== PDF && a.mimeType !== DOCX) return null;
+  const r = await fetch(`${API}/files/${encodeURIComponent(a.id)}?alt=media&supportsAllDrives=true`, {
+    headers: { Authorization: `Bearer ${acceso}` }, cache: "no-store", signal: AbortSignal.timeout(ESPERA_MS * 2),
+  }).catch(() => null);
+  if (!r) return { error: "Google Drive no contestó a tiempo." };
+  if (!r.ok) return { error: `Google Drive respondió ${r.status}.` };
+  if (Number(r.headers.get("content-length") ?? 0) > TOPE_DESCARGA) return { error: "El archivo es muy grande para traer su texto." };
+  const bytes = new Uint8Array(await r.arrayBuffer());
+  if (bytes.byteLength > TOPE_DESCARGA) return { error: "El archivo es muy grande para traer su texto." };
+  try {
+    let texto: string;
+    if (a.mimeType === PDF) {
+      const { extractText, getDocumentProxy } = await import("unpdf");
+      const pdf = await getDocumentProxy(bytes);
+      const leido = await extractText(pdf, { mergePages: false });
+      texto = (leido.text as string[]).join("\n\n");
+    } else {
+      const mammoth = await import("mammoth");
+      texto = (await mammoth.extractRawText({ buffer: Buffer.from(bytes) })).value;
+    }
+    return { texto: texto.replace(/\u0000/g, "").replace(/[ \t]+\n/g, "\n").trim().slice(0, TOPE_TEXTO) };
+  } catch (e) {
+    return { error: `No se pudo leer el ${a.mimeType === PDF ? "PDF" : "Word"}: ${e instanceof Error ? e.message.slice(0, 120) : "error"}.` };
+  }
 }
 
 const DOC = "application/vnd.google-apps.document";
@@ -276,7 +355,7 @@ export async function pasadaDrive(db: SupabaseClient, opciones: { soloCarpeta?: 
     /* El texto (y el Doc para verlo) de lo que cambió o todavía no lo tiene. */
     if (textosQueQuedan > 0) {
       const sinTexto = await db.from("wiki_documentos").select('id, "driveId", "driveMime"')
-        .eq("carpetaId", carpeta.id).or(FALTA_TRAER).eq("quitadoDelDrive", false).like("driveMime", "application/vnd.google-apps.%")
+        .eq("carpetaId", carpeta.id).or(FALTA_TRAER).eq("quitadoDelDrive", false).in("driveMime", CON_TEXTO)
         .limit(textosQueQuedan);
       for (const f of (sinTexto.data ?? []) as { id: string; driveId: string; driveMime: string }[]) {
         textosQueQuedan -= 1;

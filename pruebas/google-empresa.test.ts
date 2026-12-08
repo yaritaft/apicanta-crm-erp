@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { clienteDe, clienteParaConectar, PERMISOS_EMPRESA, permisosPara, urlDePermiso, vueltaDe } from "@/lib/google-empresa";
+import { clienteDe, clienteParaConectar, PERMISOS_EMPRESA, permisosPara, permiteEditar, urlDePermiso, vueltaDe } from "@/lib/google-empresa";
 
 /* El Google de la empresa (08/12): Yari crea su propio cliente OAuth en el Workspace nuevo. Con ése se pide todo lo de la
-   empresa (sólo lectura) y la vuelta es /api/google/callback; sin él, el Drive sigue con el cliente de YouTube, como antes. */
+   empresa (documentos para editar, lo demás sólo lectura) y la vuelta es /api/google/callback; sin él, el Drive sigue con el cliente de YouTube, como antes. */
 
 const ENV = ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_EMPRESA_CLIENT_ID", "GOOGLE_EMPRESA_CLIENT_SECRET"] as const;
 function con(valores: Partial<Record<(typeof ENV)[number], string>>, f: () => void) {
@@ -23,11 +23,13 @@ test("con el cliente de la empresa cargado, se conecta con ése, pide todo y vue
     assert.equal(u.searchParams.get("redirect_uri"), `${ORIGEN}/api/google/callback`);
     assert.equal(u.searchParams.get("access_type"), "offline");
     const pedidos = u.searchParams.get("scope")!.split(" ");
-    for (const p of ["drive.readonly", "documents.readonly", "spreadsheets.readonly", "calendar.readonly", "gmail.readonly"]) {
-      assert.ok(pedidos.some((x) => x.endsWith(p)), `falta ${p}`);
-    }
-    /* Todo de sólo lectura (menos la identidad). */
-    assert.ok(PERMISOS_EMPRESA.every((x) => x === "openid" || x === "email" || x.endsWith(".readonly")));
+    const G = "https://www.googleapis.com/auth/";
+    /* Los documentos, para editar (Martina aplica lo que se aprueba). */
+    for (const p of ["drive", "documents", "spreadsheets", "presentations"]) assert.ok(pedidos.includes(G + p), `falta ${p}`);
+    /* Correo, calendario, formularios y contactos: sólo lectura; nunca para mandar mails ni tocar la agenda. */
+    for (const p of ["calendar.readonly", "gmail.readonly", "forms.body.readonly", "contacts.readonly"]) assert.ok(pedidos.includes(G + p), `falta ${p}`);
+    assert.ok(!pedidos.some((x) => /\/(gmail\.(send|modify|compose)|calendar|calendar\.events|mail\.google\.com\/)$/.test(x)));
+    assert.ok(PERMISOS_EMPRESA.filter((x) => !x.endsWith(".readonly")).every((x) => ["openid", "email", G + "drive", G + "documents", G + "spreadsheets", G + "presentations"].includes(x)));
   });
 });
 
@@ -51,4 +53,12 @@ test("un permiso guardado se renueva con el cliente del que salió; los viejos (
     assert.equal(clienteDe("empresa"), null);
   });
   con({}, () => assert.equal(clienteParaConectar(), null));
+});
+
+test("el permiso de edición se reconoce sólo con drive completo (el de sólo lectura de antes no alcanza)", () => {
+  const G = "https://www.googleapis.com/auth/";
+  assert.equal(permiteEditar(`openid ${G}drive ${G}documents`), true);
+  assert.equal(permiteEditar(`openid ${G}drive.readonly ${G}documents.readonly`), false);
+  assert.equal(permiteEditar(null), false);
+  assert.equal(permiteEditar(""), false);
 });

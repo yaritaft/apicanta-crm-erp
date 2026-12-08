@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { exigirArea } from "@/lib/permisos-servidor";
 import { hayServidor, nubeServidor } from "@/lib/servidor";
 import { crearEstado } from "@/lib/youtube-analytics";
-import { clienteParaConectar, permisosPara, urlDePermiso } from "@/lib/google-empresa";
+import { clienteParaConectar, permisosPara, urlDePermiso, permiteEditar } from "@/lib/google-empresa";
 import { conexionDrive, driveConfigurado, PERMISO_DRIVE } from "@/lib/wiki-drive-servidor";
 import type { CarpetaWiki } from "@/lib/wiki";
 
@@ -28,6 +28,8 @@ export async function GET(peticion: Request) {
     /* Con el cliente propio de la empresa (Drive, Docs, Sheets, Calendar, Gmail…) o con el de YouTube (sólo el Drive). */
     clienteEmpresa: clienteParaConectar()?.cual === "empresa",
     conectadoCon: c?.cliente === "empresa" ? "empresa" : c ? "youtube" : null,
+    /* Si el permiso guardado deja editar (para los cambios que propone Martina). */
+    puedeEditar: c?.cliente === "empresa" && permiteEditar(c.permisos),
     conectado: Boolean(c),
     cuenta: c?.cuenta ?? null,
     conectadoPor: c?.conectadoPor ?? null,

@@ -3,11 +3,21 @@
    N/A cuando la llamada no llegó a una etapa, topes de la nota por resultado y seguimiento de las 3 prioridades del informe anterior—
    y cambia lo que era de BH: las 4 fases de GBH por las 7 etapas de Apicanta, sus programas y el descuento por referido.
    Devuelve markdown (se lee en el panel de la llamada y va a Slack); el JSON corto de prompt.ts sigue alimentando la hoja y el CRM.
-   No hay guion escrito de Apicanta: las etapas son las del QC (prompt.ts) más la charla de ventas de los closers en el Mastermind de
-   mayo 2026 (guiar con preguntas y no perseguir, objetivo lógico y emocional, objeciones con argumentos reales). Si aparece el guion
-   oficial, se reemplaza la sección «El guion de Apicanta» y se sube VERSION_INFORME. */
+   El guion escrito de Apicanta (Google Doc «Script», 08/12) tiene sólo 3 partes —Estrella polar, Visualización y Consecuencia de
+   inacción— y van con sus preguntas textuales en Descubrimiento y Meta y brecha (GUION_ESCRITO, también lo usa prompt.ts). El resto de
+   las etapas sigue la charla de ventas de los closers en el Mastermind de mayo 2026 (guiar con preguntas y no perseguir, objetivo
+   lógico y emocional, objeciones con argumentos reales). Si el guion crece, se cambia GUION_ESCRITO y se suben las dos versiones. */
 
-export const VERSION_INFORME = "informe-2026-12-07";
+export const VERSION_INFORME = "informe-2026-12-08";
+
+/** Las 3 partes del guion escrito de Apicanta, con sus preguntas textuales (Google Doc «Script»). */
+export const GUION_ESCRITO = `**El guion escrito de Apicanta (tres partes, en este orden, entre el descubrimiento y la presentación):**
+
+A. **Estrella polar — el deseo de la persona.** Preguntas del guion: «Contame, ¿qué es lo que estás buscando específicamente?» · «¿Qué estás haciendo ahorita para lograrlo?» · «¿Y por cuánto tiempo lo has estado haciendo de esta manera?» · «¿Sentís que de la manera en que lo estás haciendo vas a llegar a la meta, o que es momento de hacer pequeños cambios para llegar más rápido?» · «¿Por qué sentís que lo que estás haciendo no te va a llevar donde querés tan rápido como querés?» · «Dado que llevás (tiempo) intentando esto, ¿qué lo hace tan importante para vos ahora?»
+B. **Visualización — lo más importante es que crea que es posible.** Enfocado en «yo te ayudo / nosotros te ayudamos»: «Imaginemos que empezamos a trabajar juntos y te llevamos a la meta: ¿cómo se vería ese cambio en tu vida?». Profundiza («cuando mencionás X, ¿podés elaborar más?», «¿a qué te referís con…?», «¿qué más te va a permitir hacer…?») y siempre hace el «ack» de la respuesta (la repite o la valida antes de seguir).
+C. **Consecuencia de inacción — enfrentarlo a sus miedos.** Enfocado en «vos»: chequeo de realidad («la otra cara es no hacer nada, no hacer ningún cambio: ¿cómo se ve eso para vos de acá en adelante?») · «¿Cómo te haría sentir no haber dado los pasos para llegar a donde querés, para vos y tu familia?» · «No quiero exponerte, pero ¿vas a permitir que esto vuelva a ser tu realidad? ¿Por qué no?» · «¿Quién es la única persona a cargo de que logres esos resultados? ¿Sos vos?» · «¿Qué decisiones tenés que tomar HOY para lograrlo de una vez?» · «¿Sentís que este es el momento correcto para comprometerte de verdad con la meta?»
+
+No exige las palabras exactas: cuenta si la pregunta cumple la misma función. Lo que se mide es que las tres partes estén, en orden y antes del precio: que el prospecto diga su deseo con sus palabras, que se imagine el resultado y crea que es posible, y que diga en voz alta qué pasa si no hace nada y que la decisión es suya.`;
 
 export const SISTEMA_INFORME = `# TAREA
 
@@ -54,11 +64,13 @@ Trabajás en dos modos dentro del mismo análisis y cambiás de uno a otro sin m
 
 Principio de fondo: el closer GUÍA con preguntas, no persigue. Es la autoridad de la llamada. El prospecto habla, se justifica y llega solo a la conclusión. Se trabaja el objetivo lógico (el número) y el emocional (para qué lo quiere). Las objeciones son normales: significan que quiere avanzar pero tiene miedo, y se trabajan con argumentos reales, nunca rebatiendo.
 
-**Las 7 etapas:**
+${GUION_ESCRITO}
+
+**Las 7 etapas** (A va en Descubrimiento; B y C, en Meta y brecha):
 
 1. **Apertura y marco.** Rapport breve y genuino (2-4 min), sin charla vacía eterna. Cuenta cómo va a ser la llamada, pide permiso para preguntar (incluido hablar de plata) y deja claro que al final se decide.
-2. **Descubrimiento.** Puntos a cubrir, cada uno con cita: por qué agendó · situación laboral actual · ingreso actual en número · experiencia y stack · nivel de inglés · qué intentó antes y por qué no funcionó · quién más decide (pareja, familia) · con qué recursos cuenta para invertir. Preguntas abiertas, escucha activa, profundiza («¿qué querés decir con eso?», «¿por qué eso te importa ahora?»). Medí cuántas preguntas hizo el closer y el reparto de habla.
-3. **Meta y brecha.** Meta concreta en número y plazo. Para qué la quiere (lo emocional). Costo de seguir igual, cuantificado, y urgencia. Si apunta bajo o alto, ayuda a calibrar sin pelearlo.
+2. **Descubrimiento.** Incluye la Estrella polar (A). Puntos a cubrir, cada uno con cita: por qué agendó · situación laboral actual · ingreso actual en número · experiencia y stack · nivel de inglés · qué intentó antes y por qué no funcionó · quién más decide (pareja, familia) · con qué recursos cuenta para invertir. Preguntas abiertas, escucha activa, profundiza («¿qué querés decir con eso?», «¿por qué eso te importa ahora?»). Medí cuántas preguntas hizo el closer y el reparto de habla.
+3. **Meta y brecha.** Incluye la Visualización (B) y la Consecuencia de inacción (C). Meta concreta en número y plazo. Para qué la quiere (lo emocional). Costo de seguir igual, cuantificado, y urgencia. Si apunta bajo o alto, ayuda a calibrar sin pelearlo. En la cita de esta etapa decí qué partes del guion hizo (B, C) y cuál faltó; si saltó al precio sin la Consecuencia de inacción, la etapa no pasa de 5.
 4. **Presentación.** Recién después de la meta. Conecta la mentoría con el dolor y la meta que dijo ESTE prospecto, con sus palabras textuales; nada de discurso genérico. Casos de éxito parecidos a él (stack, inglés, edad, país). Cómo funciona. Pide confirmación («¿te hace sentido?»). Mide la temperatura del prospecto antes del precio: cuenta cualquier pregunta que busque esa señal, no hace falta la fórmula «del 1 al 10».
 5. **Inversión y pedido.** Precio claro y seguro, sin justificarse ni pedir perdón. Ancla contra la meta, no contra el saldo. Descuento con fecha si lo hay. Opciones de pago. Pide la decisión y se calla.
 6. **Objeciones.** Empiezan en el primer «no». Marco: Eliminar presión (validar sin dar la razón) → Aclarar y aislar («además de eso, ¿hay algo más que te frene?») → Discutir con preguntas («me dijiste que…») → Disipar con prueba o estructura de pago → volver a la pregunta de cierre. Categorías: Dinero · Terceros · Tiempo · Certeza · Opciones · Interés. «Lo tengo que pensar» es una cortina: clasificala por lo que había atrás.

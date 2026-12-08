@@ -32,6 +32,8 @@ export const FUENTES = {
   slack: "lo que se habló en los canales de Slack (sólo los canales donde está quien pregunta)",
   persona: "cómo trabaja cada persona del equipo: su ritmo real (días y horario en el ERP, tareas a tiempo, atrasos) y lo que Martina aprendió de ella (sólo dueños)",
   biblioteca: "libros y métodos de gestión y coaching: el Sistema de Alto Rendimiento de Marcos Razzetti (OKRTs, reunión semanal, rendición de cuentas, delegación), Conversaciones Cruciales, Liderazgo y Cultura, y la obra de José Luis Parise (sólo dueños)",
+  correo: "los mails de la cuenta de Google de la empresa (yari@apicanta.com): con quién se escribió, qué se acordó, pagos y proveedores (sólo Yari, Manu y Juan)",
+  calendario: "los eventos del calendario de la cuenta de Google de la empresa: reuniones, invitados y horarios (sólo Yari, Manu y Juan)",
   qc: "los informes de calidad (QC) de las llamadas de los closers: notas por etapa, objeciones, qué mejorar (sólo quien tiene acceso al QC)",
 };
 

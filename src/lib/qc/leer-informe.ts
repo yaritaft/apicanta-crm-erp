@@ -203,7 +203,7 @@ export function leerInforme(md: string | null | undefined): InformeLeido | null 
   const desTexto = sinTablas(des).split("\n").filter((l) => !/^\*\*Descubrimiento a detalle\*\*/.test(l.trim()) && !/^Preguntas del closer/.test(l.trim()) && !/^Reparto de habla/.test(l.trim())).join("\n").trim();
 
   const obj = s.get("objeciones") ?? "";
-  const total = obj.match(/\(total:\s*(\d+)\)/i)?.[1];
+  const total = obj.match(/\(total:\s*(\d+)/i)?.[1];
   const filasObj: ObjecionLeida[] = tabla(obj).filter((f) => f.length >= 4).map((f) => ({
     categoria: f[1] ?? "", cita: f[2] ?? "", manejo: f[3] ?? "", resuelta: f[4] ?? "",
   }));

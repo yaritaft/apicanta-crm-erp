@@ -73,6 +73,8 @@ export const config = {
   /* El modelo chico que lee los canales y las reuniones en segundo plano (barato: corre todo el día). */
   vigiaModelo: env.MARTINA_VIGIA_MODELO || "claude-haiku-5-5",
   leerCanales: env.MARTINA_LEER_CANALES !== "0",
+  /* El canal privado donde Martina publica los cambios de documentos para aprobar (si no, lo busca: #martina-cambios). */
+  canalCambios: env.MARTINA_CANAL_CAMBIOS || "",
   seguimientoHora: Number(env.MARTINA_SEGUIMIENTO_HORA || 16),
   fathomKey: env.FATHOM_API_KEY || "",
   tieneIA: Boolean(env.ANTHROPIC_API_KEY),
