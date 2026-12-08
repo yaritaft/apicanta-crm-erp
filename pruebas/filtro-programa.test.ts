@@ -97,6 +97,26 @@ test("dos tasas de cierre: mentoría y downsell, sobre las mismas llamadas que v
   assert.equal(mapaDeHoras(e, "2026-09-30", AHORA).ventas, 1);
 });
 
+test("el cierre va con la llamada: la mentoría cerrada en el seguimiento cuenta en el mes de la llamada, no en el de la venta", () => {
+  /* Dante (08/12): 3 mentorías de diciembre salían de llamadas de noviembre y daba 150%. */
+  const e = estado();
+  const OCT = { desde: "2026-10-01", hasta: "2026-10-31", titulo: "Octubre" };
+  const ventas = e.ventas.map((v) => (v.id === "v1" ? { ...v, fecha: "2026-10-05T15:00:00.000Z" } : v));
+  const e2 = { ...e, ventas } as typeof e;
+  const sep = equipoEn(e2, SEP, AHORA).closers.find((c) => c.miembro.id === "mariano")!;
+  assert.equal(sep.cierre.mentorias, 1, "la llamada m1 es de septiembre");
+  const oct = equipoEn(e2, OCT, AHORA).closers.find((c) => c.miembro.id === "mariano");
+  assert.ok(!oct || oct.cierre.mentorias === 0, "octubre no tiene llamadas: no puede tener cierres");
+  assert.ok(!oct || (oct.cierre.pctMentoria ?? 0) <= 100);
+});
+
+test("una venta sin llamada (Principals de una venta interna) no es cierre de mentoría", () => {
+  const e = estado();
+  const ventas = [...e.ventas, { ...e.ventas.find((v) => v.id === "v1")!, id: "v9", sesionId: undefined }];
+  const mariano = equipoEn({ ...e, ventas } as typeof e, SEP, AHORA).closers.find((c) => c.miembro.id === "mariano")!;
+  assert.equal(mariano.cierre.mentorias, 1);
+});
+
 test("la mentoría del lanzamiento interno no es cierre de llamada", () => {
   const e = estado();
   const ventas = e.ventas.map((v) => (v.id === "v1" ? { ...v, embudoId: "emb_lanzamiento_interno" } : v));
