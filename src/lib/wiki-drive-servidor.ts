@@ -285,6 +285,15 @@ export async function existentesPorArchivo(db: SupabaseClient, ids: string[]): P
   return { data, error: null };
 }
 
+/** Drive manda «2026-12-01T18:23:02.782Z» y la base devuelve «2026-12-01 18:23:02.782+00»: se comparan como fechas.
+    Comparadas como texto nunca coincidían, y cada pasada tocaba todos los archivos y volvía a pedir todos los textos. */
+export function cambioLaFecha(guardada: string | null, deDrive: string): boolean {
+  if (!guardada) return true;
+  const a = Date.parse(guardada.includes("T") ? guardada : guardada.replace(" ", "T").replace(/\+00$/, "Z"));
+  const b = Date.parse(deDrive);
+  return Number.isNaN(a) || Number.isNaN(b) ? guardada !== deDrive : a !== b;
+}
+
 export async function pasadaDrive(db: SupabaseClient, opciones: { soloCarpeta?: string } = {}): Promise<ResultadoPasada> {
   const res: ResultadoPasada = { carpetas: 0, nuevos: 0, renombrados: 0, textos: 0, quitados: 0, errores: [] };
   const c = await conexionDrive(db);
@@ -341,7 +350,7 @@ export async function pasadaDrive(db: SupabaseClient, opciones: { soloCarpeta?: 
       }
       if (ya.quitadoDelDrive) cambios.quitadoDelDrive = false;
       if (!ya.carpetaId) cambios.carpetaId = carpeta.id;
-      if (a.modifiedTime && ya.driveModificado !== a.modifiedTime) {
+      if (a.modifiedTime && cambioLaFecha(ya.driveModificado, a.modifiedTime)) {
         cambios.driveModificado = a.modifiedTime;
         /* Cambió en Drive: el texto viejo ya no vale. Se marca para traerlo de nuevo (abajo). */
         if (ya.textoEn) cambios.textoEn = null;

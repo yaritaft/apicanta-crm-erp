@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { recorrer, TODO_EL_DRIVE, existentesPorArchivo, TANDA_IDS } from "@/lib/wiki-drive-servidor";
+import { recorrer, TODO_EL_DRIVE, existentesPorArchivo, TANDA_IDS, cambioLaFecha } from "@/lib/wiki-drive-servidor";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 /* «Todo el Drive» (08/12): la carpeta `root` trae Mi unidad, lo compartido con la cuenta y las unidades compartidas,
@@ -62,4 +62,14 @@ test("los documentos existentes se piden en tandas cortas, todas", async () => {
   assert.equal(r.data.length, 1234);
   assert.ok(pedidos.every((n) => n <= TANDA_IDS));
   assert.equal((await existentesPorArchivo(db, [])).data.length, 0);
+});
+
+/* 08/12: la fecha de Drive y la de la base se comparaban como texto y nunca coincidían: cada pasada tocaba los
+   3000 archivos (se pasaba de los 5 minutos) y volvía a pedir todos los textos. */
+test("la misma fecha en los formatos de Drive y de la base no cuenta como cambio", () => {
+  assert.equal(cambioLaFecha("2026-12-01 18:23:02.782+00", "2026-12-01T18:23:02.782Z"), false);
+  assert.equal(cambioLaFecha("2026-12-01T18:23:02.782+00:00", "2026-12-01T18:23:02.782Z"), false);
+  assert.equal(cambioLaFecha("2026-12-01 18:23:02+00", "2026-12-01T18:23:02.000Z"), false);
+  assert.equal(cambioLaFecha("2026-12-01 18:23:02.782+00", "2026-12-08T23:43:46.000Z"), true);
+  assert.equal(cambioLaFecha(null, "2026-12-01T18:23:02.782Z"), true);
 });
