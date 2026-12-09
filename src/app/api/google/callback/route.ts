@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { nubeServidor } from "@/lib/servidor";
 import { leerEstado } from "@/lib/youtube-analytics";
-import { canjearConCliente, clienteDe } from "@/lib/google-empresa";
+import { canjearConCliente, clienteDe, esSoloLectura } from "@/lib/google-empresa";
 import { cuentaDeDrive } from "@/lib/wiki-drive-servidor";
 
 /* Vuelta de Google con el permiso de la cuenta de la empresa (cliente propio, lib/google-empresa.ts).
@@ -23,7 +23,7 @@ export async function GET(req: Request) {
 
   const cliente = clienteDe("empresa");
   if (!cliente || cliente.cual !== "empresa") return volver("sin-configurar");
-  if (!estado || estado.para !== "drive") return volver("state-invalido");
+  if (!estado || (estado.para !== "drive" && estado.para !== "respaldo")) return volver("state-invalido");
   if (url.searchParams.get("error")) return volver("cancelado");
   const code = url.searchParams.get("code");
   if (!code) return volver("sin-codigo");
@@ -36,6 +36,15 @@ export async function GET(req: Request) {
   const db = nubeServidor();
   if (!db) return volver("sin-base");
   const cuenta = await cuentaDeDrive(t.acceso);
+  /* La copia semanal: sólo se guarda si Google dio nada más que lectura (si vino con edición, no sirve). */
+  if (estado.para === "respaldo") {
+    if (!esSoloLectura(t.permisos)) return volver("respaldo-con-edicion");
+    const g = await db.from("drive_conexion").upsert({
+      id: "respaldo", refreshToken: t.refresh, cuenta, cliente: "empresa", permisos: t.permisos ?? null,
+      conectadoPor: estado.quien ?? null, conectadoEn: new Date().toISOString(),
+    });
+    return volver(g.error ? "error-base" : "respaldo-conectado");
+  }
   const r = await db.from("drive_conexion").upsert({
     id: "drive", refreshToken: t.refresh, cuenta, cliente: "empresa", permisos: t.permisos ?? null,
     conectadoPor: estado.quien ?? null, conectadoEn: new Date().toISOString(),

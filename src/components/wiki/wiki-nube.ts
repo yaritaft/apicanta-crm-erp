@@ -266,7 +266,18 @@ export interface EstadoDrive {
   conectadoEn: string | null;
   carpetas: CarpetaWiki[];
   ultimaPasada: string | null;
+  /** La copia semanal: permiso de sólo lectura del Drive y lo último de cada copia. */
+  respaldo?: {
+    conectado: boolean;
+    soloLectura: boolean | null;
+    cuenta: string | null;
+    conectadoEn: string | null;
+    base: CopiaSemanal | null;
+    drive: CopiaSemanal | null;
+  };
 }
+
+export interface CopiaSemanal { tipo: "base" | "drive"; terminoEn: string; ok: boolean; resumen: string }
 
 async function api<T>(ruta: string, init: RequestInit = {}): Promise<T> {
   let r: Response;
@@ -282,6 +293,7 @@ async function api<T>(ruta: string, init: RequestInit = {}): Promise<T> {
 
 export const estadoDrive = () => api<EstadoDrive>("/api/wiki/drive");
 export const conectarDrive = (quien: string) => api<{ url: string }>("/api/wiki/drive", { method: "POST", body: JSON.stringify({ volver: "/documentacion", quien }) });
+export const conectarRespaldo = (quien: string) => api<{ url: string }>("/api/wiki/drive", { method: "POST", body: JSON.stringify({ volver: "/documentacion", quien, para: "respaldo" }) });
 export const desconectarDrive = () => api<{ ok: true }>("/api/wiki/drive", { method: "DELETE" });
 export const agregarCarpeta = (link: string, seccionId: string) =>
   api<{ ok: true; carpeta: CarpetaWiki; resultado: ResultadoPasada }>("/api/wiki/carpetas", { method: "POST", body: JSON.stringify({ link, seccionId }) });

@@ -1,0 +1,16 @@
+[Unit]
+Description=Copia semanal del Drive de Apicanta (sólo lectura, con revisión de cada archivo)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=respaldo
+Group=respaldo
+ExecStart=/opt/apicanta-respaldo/node /opt/apicanta-respaldo/bin/respaldo-drive.mjs
+Nice=10
+IOSchedulingClass=idle
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/opt/apicanta-respaldo
+PrivateTmp=yes

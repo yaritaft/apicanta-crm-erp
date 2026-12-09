@@ -73,3 +73,18 @@ test("la herramienta pide frases y avisa que es para no dejarse documentos", () 
   assert.deepEqual(HERR_BUSCAR_EXACTO.input_schema.required, ["frases"]);
   assert.match(HERR_BUSCAR_EXACTO.description, /TODOS/);
 });
+
+/* Copias semanales (09/12): Martina avisa cada resultado y si se atrasan. */
+import { textoDeRespaldo, atrasoDeCopia } from "../src/cambios.mjs";
+
+test("textoDeRespaldo: tilde o cruz según cómo salió, y de qué es", () => {
+  assert.equal(textoDeRespaldo({ tipo: "base", ok: true, resumen: "118 tablas iguales." }), "✅ *Copia semanal de la base:* 118 tablas iguales.");
+  assert.match(textoDeRespaldo({ tipo: "drive", ok: false, resumen: "falló" }), /^❌ \*Copia semanal del Drive:\*/);
+});
+
+test("atrasoDeCopia: sin copia o con más de 8 días avisa; al día no", () => {
+  const ahora = Date.parse("2026-12-20T12:00:00Z");
+  assert.equal(atrasoDeCopia(null, ahora), "todavía no hay ninguna copia buena.");
+  assert.equal(atrasoDeCopia("2026-12-13T07:30:00Z", ahora), null);
+  assert.equal(atrasoDeCopia("2026-12-10T07:30:00Z", ahora), "la última copia buena es de hace 10 días.");
+});

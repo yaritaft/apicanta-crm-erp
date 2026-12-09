@@ -4,7 +4,7 @@ import React, { startTransition, useCallback, useEffect, useMemo, useRef, useSta
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   AlertTriangle, BookOpen, ChevronRight, CloudOff, ExternalLink, FileText, FolderSync, HardDrive, KeyRound, Link2, Lock, NotebookText, Pencil,
-  Plus, RefreshCw, Search, Trash2, X,
+  Plus, RefreshCw, Search, ShieldCheck, Trash2, X,
 } from "lucide-react";
 import type { DocNativo } from "@/lib/wiki-doc";
 import { DocumentoNativo } from "./DocNativo";
@@ -20,8 +20,8 @@ import {
 } from "@/lib/wiki";
 import {
   actualizarDesdeDrive, actualizarDesdeNotion, agregarCarpeta, borrarDocumento, borrarPdf, buscarAdentro, conectarDrive, conectarNotion, contenidoDe,
-  crearDocumento, desconectarDrive, desconectarNotion, estadoDrive, estadoNotion, guardarDocumento, quitarCarpeta, subirPdf, urlDelPdf, useWiki,
-  type EstadoDrive, type EstadoNotion, type ResultadoNotion, type Resultado,
+  conectarRespaldo, crearDocumento, desconectarDrive, desconectarNotion, estadoDrive, estadoNotion, guardarDocumento, quitarCarpeta, subirPdf, urlDelPdf, useWiki,
+  type CopiaSemanal, type EstadoDrive, type EstadoNotion, type ResultadoNotion, type Resultado,
 } from "./wiki-nube";
 import "./wiki.css";
 
@@ -90,8 +90,10 @@ export function Wiki() {
       conectado: "Drive conectado. Ahora elegí qué carpetas seguir.",
       cancelado: "No se conectó el Drive: se canceló en Google.",
       "sin-permiso-largo": "Google no dio el permiso permanente. Probá de nuevo y aceptá todo.",
+      "respaldo-conectado": "Listo: la copia semanal del Drive ya tiene su permiso de sólo lectura.",
+      "respaldo-con-edicion": "Google mandó el permiso con edición incluida y la copia sólo acepta lectura: no se guardó. Probá de nuevo.",
     };
-    toast(texto[driveDelLink] ?? `No se pudo conectar el Drive (${driveDelLink}).`, driveDelLink === "conectado" ? "ok" : "err");
+    toast(texto[driveDelLink] ?? `No se pudo conectar el Drive (${driveDelLink}).`, driveDelLink === "conectado" || driveDelLink === "respaldo-conectado" ? "ok" : "err");
     const u = new URLSearchParams(params.toString());
     u.delete("drive");
     router.replace(`/documentacion${u.toString() ? `?${u}` : ""}`);
@@ -774,6 +776,16 @@ function FormNuevo({ seccion, docsSeccion, quien, onListo, onCancelar }: {
 }
 
 /* ---------- El Drive de la empresa ---------- */
+/** Cómo salió la última copia: el estado va en el casillero (verde, rojo o gris), con el resumen al pasar el mouse. */
+function EstadoCopia({ nombre, copia }: { nombre: string; copia: CopiaSemanal | null }) {
+  if (!copia) return <Badge variante="neutral">{nombre}: todavía sin copia</Badge>;
+  return (
+    <span title={copia.resumen}>
+      <Badge variante={copia.ok ? "success" : "danger"}>{nombre}: {copia.ok ? "copiada" : "falló"} {relativo(copia.terminoEn)}</Badge>
+    </span>
+  );
+}
+
 function PanelDrive({ local, secciones, quien, onCerrar, onCambio }: {
   local: boolean; secciones: SeccionWiki[]; quien: string; onCerrar: () => void; onCambio: () => void;
 }) {
@@ -783,7 +795,7 @@ function PanelDrive({ local, secciones, quien, onCerrar, onCambio }: {
   const [vuelta, setVuelta] = useState(0);
   const [link, setLink] = useState("");
   const [seccionId, setSeccionId] = useState<string>(secciones[0]?.id ?? "");
-  const [ocupado, setOcupado] = useState<null | "conectar" | "agregar" | "actualizar" | "desconectar">(null);
+  const [ocupado, setOcupado] = useState<null | "conectar" | "agregar" | "actualizar" | "desconectar" | "respaldo">(null);
   const [aQuitar, setAQuitar] = useState<{ id: string; nombre: string } | null>(null);
   const [desconectar, setDesconectar] = useState(false);
   const primera = useRef(true);
@@ -870,6 +882,31 @@ function PanelDrive({ local, secciones, quien, onCerrar, onCambio }: {
                 </Button>
               ))}
             </div>
+
+            {estado.configurado && estado.clienteEmpresa && estado.respaldo && (
+              <div className="wiki-tarjeta wiki-drive__conexion">
+                <div>
+                  <h2 className="wiki-h2">Copia de seguridad semanal</h2>
+                  <p className="t-sm t-muted">
+                    Todos los domingos se copian la base y el Drive a un servidor aparte y se prueba restaurarlos. Para el Drive usa un
+                    permiso propio que sólo puede leer: con él no se puede cambiar ni borrar nada.
+                  </p>
+                  <div className="wiki-drive__botones">
+                    <EstadoCopia nombre="Base" copia={estado.respaldo.base} />
+                    <EstadoCopia nombre="Drive" copia={estado.respaldo.drive} />
+                    {estado.respaldo.conectado && estado.respaldo.soloLectura && (
+                      <Badge variante="success" icono={<ShieldCheck size={13} />}>Permiso de sólo lectura{estado.respaldo.cuenta ? ` (${estado.respaldo.cuenta})` : ""}</Badge>
+                    )}
+                  </div>
+                </div>
+                {(!estado.respaldo.conectado || !estado.respaldo.soloLectura) && (
+                  <Button sm variante="brand" icono={<ShieldCheck size={14} />} cargando={ocupado === "respaldo"}
+                    onClick={() => void correr("respaldo", async () => { const r = await conectarRespaldo(quien); window.location.href = r.url; })}>
+                    Dar permiso de sólo lectura
+                  </Button>
+                )}
+              </div>
+            )}
 
             {estado.conectado && (
               <div className="wiki-tarjeta">

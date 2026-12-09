@@ -62,6 +62,18 @@ export function resumenDeBusqueda(filas) {
   return { documentos, cuantos: documentos.length, vecesExactas: documentos.reduce((n, d) => n + d.exactas, 0) };
 }
 
+/** El mensaje de una copia semanal para el canal. */
+export function textoDeRespaldo(r) {
+  return `${r.ok ? "✅" : "❌"} *Copia semanal ${r.tipo === "base" ? "de la base" : "del Drive"}:* ${r.resumen}`;
+}
+
+/** Si la última copia buena es de hace más de 8 días (o nunca hubo), por qué avisar; si está al día, null. */
+export function atrasoDeCopia(ultimaBuena, ahora = Date.now()) {
+  if (!ultimaBuena) return "todavía no hay ninguna copia buena.";
+  const dias = Math.floor((ahora - Date.parse(ultimaBuena)) / 86_400_000);
+  return dias > 8 ? `la última copia buena es de hace ${dias} días.` : null;
+}
+
 /** Cuántas veces aparece un texto exacto (mayúsculas incluidas). */
 export function vecesEn(texto, buscar) {
   if (!texto || !buscar) return 0;
@@ -224,9 +236,35 @@ export function crearCambios({ log = console.log } = {}) {
     }
   }
 
+  /* Las copias semanales (servicios/respaldo, pedido de Yari): cada resultado se avisa una vez en el canal, y si
+     pasan más de 8 días sin una copia buena de la base o del Drive, se avisa una vez por día. */
+  const avisoDeAtraso = new Map();
+  async function avisarRespaldos() {
+    const ch = await elCanal();
+    if (!ch) return;
+    const nuevos = await servicio("respaldos", { query: 'select=id,tipo,ok,resumen&"avisadoEn"=is.null&order=id&limit=10' });
+    for (const r of nuevos.ok ? nuevos.datos ?? [] : []) {
+      /* Se marca antes de mandar: si dos vueltas se pisan, sólo una lo manda. */
+      const m = await servicio("respaldos", { method: "PATCH", query: `id=eq.${r.id}&"avisadoEn"=is.null`, body: { avisadoEn: new Date().toISOString() }, prefer: "return=representation" });
+      if (!m.ok || !m.datos?.length) continue;
+      await api("chat.postMessage", { channel: ch, text: textoDeRespaldo(r), unfurl_links: false });
+    }
+    const hoy = new Date().toISOString().slice(0, 10);
+    for (const tipo of ["base", "drive"]) {
+      const u = await servicio("respaldos", { query: `select=terminoEn&tipo=eq.${tipo}&ok=is.true&order=terminoEn.desc&limit=1` });
+      if (!u.ok) continue;
+      const atraso = atrasoDeCopia(u.datos?.[0]?.terminoEn ?? null);
+      if (atraso && avisoDeAtraso.get(tipo) !== hoy) {
+        avisoDeAtraso.set(tipo, hoy);
+        await api("chat.postMessage", { channel: ch, text: `⚠️ ${tipo === "base" ? "La base" : "El Drive"}: ${atraso}`, unfurl_links: false });
+      }
+    }
+  }
+
   function arrancar() {
     if (!config.supabaseServicio) return;
     setInterval(() => { vigilar().catch((e) => log(`Cambios: ${e.message}`)); }, 60_000);
+    setInterval(() => { avisarRespaldos().catch((e) => log(`Copias: ${e.message}`)); }, 10 * 60_000);
   }
 
   return { proponer, buscarExacto, boton, vigilar, arrancar, elCanal };

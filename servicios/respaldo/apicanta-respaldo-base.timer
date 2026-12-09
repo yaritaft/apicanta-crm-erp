@@ -1,0 +1,10 @@
+[Unit]
+Description=Copia de la base: domingos 04:00 de Argentina
+
+[Timer]
+OnCalendar=Sun *-*-* 07:00:00 UTC
+Persistent=true
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target

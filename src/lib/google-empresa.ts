@@ -56,6 +56,17 @@ export const PERMISOS_EMPRESA = [
   `${G}calendar.readonly`, `${G}gmail.readonly`, `${G}forms.body.readonly`, `${G}forms.responses.readonly`, `${G}contacts.readonly`,
 ];
 
+/** La copia semanal del Drive (pedido de Yari, 09/12) usa un permiso aparte que SÓLO puede leer: si la copia o el
+    servidor donde vive se comprometen, con ese permiso no se puede cambiar ni borrar nada del Drive. */
+export const PERMISOS_RESPALDO = ["openid", "email", `${G}drive.readonly`];
+
+/** ¿Lo que dio Google es sólo lectura? (nada más que lo de PERMISOS_RESPALDO y los datos de la cuenta). */
+export function esSoloLectura(permisos: string | null | undefined): boolean {
+  const dados = (permisos ?? "").split(/\s+/).filter(Boolean);
+  const permitidos = new Set([...PERMISOS_RESPALDO, `${G}userinfo.email`]);
+  return dados.includes(`${G}drive.readonly`) && dados.every((p) => permitidos.has(p));
+}
+
 /** ¿El permiso guardado deja editar los documentos? (los de antes del 08/12 eran de sólo lectura). */
 export function permiteEditar(permisos: string | null | undefined): boolean {
   return (permisos ?? "").split(/\s+/).includes(PERMISO_EDITAR_DRIVE);
@@ -67,14 +78,16 @@ export function permisosPara(cliente: ClienteGoogle, soloDrive: string): string 
 }
 
 /** La URL de Google para dar el permiso. offline + consent: sin eso Google no repite el refresh token. */
-export function urlDePermiso(cliente: ClienteGoogle, origen: string, permisos: string, estado: string): string {
+/* sumarAnteriores: Google suma al permiso nuevo lo que la cuenta ya había dado. Para la copia va en false: si no,
+   el permiso «de sólo lectura» vendría con el de edición adentro. */
+export function urlDePermiso(cliente: ClienteGoogle, origen: string, permisos: string, estado: string, sumarAnteriores = true): string {
   const u = new URL("https://accounts.google.com/o/oauth2/v2/auth");
   u.searchParams.set("client_id", cliente.id);
   u.searchParams.set("redirect_uri", vueltaDe(cliente, origen));
   u.searchParams.set("response_type", "code");
   u.searchParams.set("scope", permisos);
   u.searchParams.set("access_type", "offline");
-  u.searchParams.set("include_granted_scopes", "true");
+  u.searchParams.set("include_granted_scopes", sumarAnteriores ? "true" : "false");
   u.searchParams.set("prompt", "consent select_account");
   u.searchParams.set("state", estado);
   return u.toString();

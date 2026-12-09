@@ -1,0 +1,69 @@
+# Copias de seguridad semanales
+
+Lo pidió Yari el 09/12, con tres reglas:
+
+1. **La copia es una base separada del original.** Vive en el servidor de Martina, no en Supabase ni en Google.
+2. **La copia tiene menos permisos que el sistema.**
+   - En Supabase usa la cuenta `respaldo_lector`. Puede leer todo, pero no puede cambiar ni borrar nada; lo único que puede escribir es su resultado en `public.respaldos`.
+   - En Google usa un permiso propio que solo puede leer el Drive (`drive.readonly`). Si el permiso guardado puede escribir, la copia no corre.
+   - En el servidor, todo es del usuario `respaldo` (carpeta 700). PostgreSQL escucha solo adentro del servidor, y Martina no puede leer la copia.
+3. **Cada semana se prueba recuperar el sistema con la copia.**
+
+## Qué corre y cuándo
+
+| Qué | Cuándo (Argentina) | Archivo |
+|---|---|---|
+| Base | Domingos 04:00 | `respaldo-base.sh`, `apicanta-respaldo-base.{service,timer}` |
+| Drive | Domingos 05:00 | `respaldo-drive.mjs`, `apicanta-respaldo-drive.{service,timer}` |
+
+**La base**
+1. Copia todo el esquema `public` de Supabase con `pg_dump`.
+2. La restaura en una base nueva del servidor, armada desde la plantilla `plantilla_supabase` (ver `plantilla.sql`).
+3. Cuenta las filas de cada tabla en los dos lados, y tienen que coincidir. Si una tabla cambió mientras se copiaba, su cantidad tiene que quedar entre la de antes y la de después.
+4. Si todo coincide, la base restaurada pasa a ser `apicanta_respaldo`, la copia viva. Si no coincide, queda la de la semana anterior y se avisa.
+5. Guarda los archivos de las últimas 8 semanas en `/opt/apicanta-respaldo/base/`.
+
+**El Drive**
+1. Baja los Docs, Planillas y Presentaciones como Word, Excel y PowerPoint, y los archivos subidos tal cual.
+2. Los videos, los audios y lo que pesa más de 300 MB no se bajan, pero quedan anotados en el inventario.
+3. Es incremental: solo baja lo que cambió.
+4. Lo que se borra del Drive no se borra de la copia: queda marcado como borrado.
+5. Guarda una foto por semana en `/opt/apicanta-respaldo/drive/semanas/`, con enlaces duros para que solo ocupe lo que cambió, y conserva las últimas 8.
+6. Revisa que cada archivo esté entero: los de Office se validan como zip y los PDF por su encabezado.
+
+Cada resultado queda en `public.respaldos`. Martina lo avisa en #martina-cambios, y también avisa si pasan más de 8 días sin una copia buena. En el ERP se ve en Documentación → Drive → «Copia de seguridad semanal».
+
+## Recuperar
+
+**La base completa o una tabla**
+- La copia viva ya está restaurada y se consulta directo:
+  ```bash
+  sudo -u respaldo psql -d apicanta_respaldo
+  ```
+- Para devolver una tabla a Supabase, se exporta desde ahí:
+  ```bash
+  sudo -u respaldo pg_dump -d apicanta_respaldo -t public.<tabla> --data-only
+  ```
+  Ese archivo se carga en Supabase con una cuenta de administrador.
+- Para una semana anterior, se usa el `.dump` de esa fecha con `pg_restore`.
+
+**Un archivo del Drive**
+- La versión de hoy está en `/opt/apicanta-respaldo/drive/actual/<carpeta>/<archivo>`.
+- La de una semana anterior está en `semanas/<fecha>/…`.
+- `inventario.json` dice qué archivo es cada id del Drive y si se borró del Drive.
+
+## Instalar de cero
+
+1. Instalar PostgreSQL 17 con pgvector (repositorio de PGDG).
+2. Crear el usuario `respaldo`.
+3. Correr `plantilla.sql` como `postgres`.
+4. Correr `supabase/respaldo-lector.sql` en Supabase.
+5. Poner la clave de `respaldo_lector` en `/etc/apicanta-respaldo/base.env`. La clave se genera y se guarda en el servidor sin mostrarse. El archivo es root:respaldo con permisos 640.
+6. Poner `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` y `DRIVE_REFRESH_TOKEN` en `/etc/apicanta-respaldo/drive.env`. El refresh token es el de `drive_conexion` con id `respaldo`, el permiso de solo lectura.
+7. Copiar los scripts a `/opt/apicanta-respaldo/bin/` y el binario de node a `/opt/apicanta-respaldo/node`.
+8. Instalar los `.service` y `.timer` en `/etc/systemd/system/` y activar los timers.
+
+## Lo que todavía no cubre
+
+- **Los archivos subidos a Supabase Storage**, como los comprobantes y las fotos. Viven fuera de la base y no se copian.
+- **Una segunda copia fuera del servidor.** La copia y Martina comparten servidor. Si se pierde el servidor entero, se pierde la copia, aunque el original sigue en Supabase y Google.

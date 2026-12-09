@@ -1,0 +1,10 @@
+[Unit]
+Description=Copia del Drive: domingos 05:00 de Argentina
+
+[Timer]
+OnCalendar=Sun *-*-* 08:00:00 UTC
+Persistent=true
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target
