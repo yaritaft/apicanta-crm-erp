@@ -235,11 +235,20 @@ async function main() {
   }
 
   const errores = [];
+  /* Archivos que su dueño bloqueó para bajar o exportar, o que Google marcó como malware:
+     no hay forma de copiarlos con ningún permiso, así que se listan aparte y no hacen fallar la copia. */
+  const bloqueados = [];
+  const BLOQUEADO = /cannot be (downloaded|exported) by the user|identified as malware|cannotDownloadAbusiveFile/i;
   let hechos = 0;
   const cola = [...tareas];
   await Promise.all(Array.from({ length: A_LA_VEZ }, async () => {
     for (let t = cola.shift(); t; t = cola.shift()) {
       const e = await bajar(t.url, path.join(ACTUAL, t.archivo));
+      if (e && BLOQUEADO.test(e) && !fs.existsSync(path.join(ACTUAL, t.archivo))) {
+        bloqueados.push({ id: t.a.id, nombre: t.a.name, motivo: /malware/i.test(e) ? "Google lo marcó como malware" : "el dueño no deja bajarlo" });
+        delete inventario[t.a.id];
+        continue;
+      }
       if (e) { errores.push({ id: t.a.id, nombre: t.a.name, error: e }); continue; }
       inventario[t.a.id].modificado = t.a.modifiedTime;
       hechos += 1;
@@ -273,12 +282,12 @@ async function main() {
   const gb = (bytes / 1e9).toFixed(1);
   const detalle = {
     enElDrive: vistos.size, copiados: presentes, bajadosAhora: hechos, gb: Number(gb), borradosDelDrive: borrados,
-    salteados: salteados.length, ejemplosSalteados: salteados.slice(0, 20), errores: errores.slice(0, 50), rotos: rotos.slice(0, 50),
+    salteados: salteados.length, ejemplosSalteados: salteados.slice(0, 20), bloqueados, errores: errores.slice(0, 50), rotos: rotos.slice(0, 50),
     fotos: fotos.length,
   };
   const ok = errores.length === 0 && rotos.length === 0;
   const resumen = ok
-    ? `Copia del Drive lista y revisada: ${presentes} archivos (${gb} GB), ${hechos} bajados esta vez; ${salteados.length} videos o archivos enormes sin copiar.`
+    ? `Copia del Drive lista y revisada: ${presentes} archivos (${gb} GB), ${hechos} bajados esta vez; ${salteados.length} videos o archivos enormes sin copiar${bloqueados.length ? ` y ${bloqueados.length} que su dueño no deja bajar` : ""}.`
     : `La copia del Drive quedó incompleta: ${errores.length} no se pudieron bajar y ${rotos.length} no abren (de ${vistos.size}).`;
   anotar(ok, resumen, detalle);
   console.log(resumen);
