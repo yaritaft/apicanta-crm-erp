@@ -44,3 +44,32 @@ test("la herramienta pide documento, texto viejo exacto, nuevo y motivo, y deja 
   assert.match(HERR_CAMBIOS.description, /NO lo cambia/);
   assert.match(HERR_CAMBIOS.description, /aprueban/);
 });
+
+/* Búsqueda exacta (09/12): para no dejarse ningún documento al proponer cambios. */
+import { frasesDe, resumenDeBusqueda, HERR_BUSCAR_EXACTO } from "../src/cambios.mjs";
+
+test("frasesDe: sin repetir, de 3 letras o más y hasta 6", () => {
+  assert.deepEqual(frasesDe(["15 días", " 15 días ", "ab", "", "quince días"]), ["15 días", "quince días"]);
+  assert.deepEqual(frasesDe("garantía"), ["garantía"]);
+  assert.equal(frasesDe(["uno1", "dos2", "tres", "cuatro", "cinco", "seis", "siete"]).length, 6);
+});
+
+test("resumenDeBusqueda: exactas, con otras mayúsculas, si se puede editar y el total", () => {
+  const r = resumenDeBusqueda([
+    { id: "wdoc_a", titulo: "Manual de cobros", driveMime: "application/vnd.google-apps.document", exactas: 2, todas: 3, muestra: "la garantía\n es de  15 días" },
+    { id: "wdoc_b", titulo: "Contrato", driveMime: "application/pdf", exactas: 1, todas: 1, muestra: null },
+    { id: "wdoc_c", titulo: "Guía", driveMime: null, exactas: 0, todas: 1, muestra: "Garantía" },
+  ]);
+  assert.equal(r.cuantos, 3);
+  assert.equal(r.vecesExactas, 3);
+  assert.deepEqual(r.documentos[0], { doc: "wiki:wdoc_a", titulo: "Manual de cobros", tipo: "Doc", editable: true, exactas: 2, conOtrasMayusculas: 1, muestra: "la garantía es de 15 días" });
+  assert.equal(r.documentos[1].editable, false);
+  assert.equal(r.documentos[1].tipo, "PDF");
+  assert.equal(r.documentos[2].tipo, "de la app");
+});
+
+test("la herramienta pide frases y avisa que es para no dejarse documentos", () => {
+  assert.equal(HERR_BUSCAR_EXACTO.name, "buscar_texto_exacto");
+  assert.deepEqual(HERR_BUSCAR_EXACTO.input_schema.required, ["frases"]);
+  assert.match(HERR_BUSCAR_EXACTO.description, /TODOS/);
+});
