@@ -66,27 +66,25 @@ const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /* ---------- Google ---------- */
 
+/* El servidor de la copia no guarda el permiso de Google: le pide al ERP un acceso de una hora, de sólo lectura,
+   con una clave propia (RESPALDO_SECRETO) que no sirve para nada más. */
 const g = (() => { try { return leerEnv("/etc/apicanta-respaldo/drive.env"); } catch { return null; } })();
-if (!g?.DRIVE_REFRESH_TOKEN) fallo("todavía no está el permiso de sólo lectura (Documentación → Drive → Copia de seguridad semanal)");
+if (!g?.RESPALDO_SECRETO || !g?.ERP_URL) fallo("falta la clave de la copia en el servidor (/etc/apicanta-respaldo/drive.env)");
 
 let acceso = null;
 let venceEn = 0;
 async function token() {
   if (acceso && Date.now() < venceEn - 60_000) return acceso;
-  const r = await fetch("https://oauth2.googleapis.com/token", {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ client_id: g.GOOGLE_CLIENT_ID, client_secret: g.GOOGLE_CLIENT_SECRET, refresh_token: g.DRIVE_REFRESH_TOKEN, grant_type: "refresh_token" }),
-  });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok || !j.access_token) fallo(`Google no renovó el permiso (${j.error ?? r.status}): hay que darlo de nuevo`);
-  const permisos = String(j.scope ?? "").split(/\s+/).filter(Boolean);
+  const r = await fetch(`${g.ERP_URL.replace(/\/$/, "")}/api/respaldo/acceso`, { method: "POST", headers: { Authorization: `Bearer ${g.RESPALDO_SECRETO}` } }).catch(() => null);
+  const j = r ? await r.json().catch(() => ({})) : {};
+  if (!r?.ok || !j.acceso) fallo(`el ERP no dio el acceso al Drive (${j.error ?? r?.status ?? "sin respuesta"})`);
+  const permisos = String(j.permisos ?? "").split(/\s+/).filter(Boolean);
   /* La regla de Yari: la copia no puede tener permisos de más. Si el permiso escribe, no se usa. */
   if (!permisos.includes(SOLO_LECTURA) || permisos.some((p) => !PERMITIDOS.has(p))) {
     fallo("el permiso guardado no es de sólo lectura: no lo uso", { permisos });
   }
-  acceso = j.access_token;
-  venceEn = Date.now() + (j.expires_in ?? 3600) * 1000;
+  acceso = j.acceso;
+  venceEn = Date.now() + (j.venceEnSegundos ?? 3600) * 1000;
   return acceso;
 }
 

@@ -59,7 +59,7 @@ Cada resultado queda en `public.respaldos`. Martina lo avisa en #martina-cambios
 3. Correr `plantilla.sql` como `postgres`.
 4. Correr `supabase/respaldo-lector.sql` en Supabase.
 5. Poner la clave de `respaldo_lector` en `/etc/apicanta-respaldo/base.env`. La clave se genera y se guarda en el servidor sin mostrarse. El archivo es root:respaldo con permisos 640.
-6. Poner `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` y `DRIVE_REFRESH_TOKEN` en `/etc/apicanta-respaldo/drive.env`. El refresh token es el de `drive_conexion` con id `respaldo`, el permiso de solo lectura.
+6. Poner `ERP_URL` y `RESPALDO_SECRETO` en `/etc/apicanta-respaldo/drive.env`. La misma `RESPALDO_SECRETO` va como variable de entorno en Vercel. El servidor no guarda nada de Google: le pide al ERP (`/api/respaldo/acceso`) un acceso de una hora, que sale del permiso de solo lectura guardado en `drive_conexion` con id `respaldo`.
 7. Copiar los scripts a `/opt/apicanta-respaldo/bin/` y el binario de node a `/opt/apicanta-respaldo/node`.
 8. Instalar los `.service` y `.timer` en `/etc/systemd/system/` y activar los timers.
 
