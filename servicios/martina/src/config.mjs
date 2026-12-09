@@ -61,8 +61,9 @@ export const config = {
   elevenKey: env.ELEVENLABS_API_KEY || "",
   vozId: env.MARTINA_VOZ || "klD8ai7tOs4cUL3kcChn",
   vozModelo: env.MARTINA_VOZ_MODELO || "eleven_v4",
-  /* Juan, 08/12: «habla muy pausado». ElevenLabs acepta 0,7–1,2. */
-  vozVelocidad: Math.min(1.2, Math.max(0.7, Number(env.MARTINA_VOZ_VELOCIDAD || 1.14))),
+  /* Juan, 08/12: «habla muy pausado». eleven_v4 ignora el «speed» de ElevenLabs, así que el audio se acelera después con
+     ffmpeg (atempo: más rápido sin cambiar el tono). Juan eligió 1,18 de oído (opción A). */
+  vozVelocidad: Math.min(1.4, Math.max(0.8, Number(env.MARTINA_VOZ_VELOCIDAD || 1.18))),
   rutinaHora: Number(env.MARTINA_RUTINA_HORA || 9),
   rutinaComo: (env.MARTINA_RUTINA_COMO || "").toLowerCase(),
   cooMail: (env.MARTINA_COO || "").toLowerCase(),
