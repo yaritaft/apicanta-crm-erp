@@ -35,6 +35,7 @@ const ATAJO = "application/vnd.google-apps.shortcut";
 /** Para que una pasada entre en el tiempo de una función: el resto, en la siguiente. */
 const TOPE_ARCHIVOS = 3000;
 const TOPE_TEXTOS_POR_PASADA = 80;
+export const TIEMPO_PARA_TEXTOS_MS = 210_000;
 const TOPE_TEXTO = 400_000;
 const PROFUNDIDAD = 4;
 
@@ -296,6 +297,10 @@ export function cambioLaFecha(guardada: string | null, deDrive: string): boolean
 
 export async function pasadaDrive(db: SupabaseClient, opciones: { soloCarpeta?: string } = {}): Promise<ResultadoPasada> {
   const res: ResultadoPasada = { carpetas: 0, nuevos: 0, renombrados: 0, textos: 0, quitados: 0, errores: [] };
+  const inicio = Date.now();
+  /* Leer textos (un PDF grande tarda) sólo mientras quede tiempo: la función corta a los 5 minutos y lo que falta
+     queda para la pasada siguiente. */
+  const quedaTiempo = () => Date.now() - inicio < TIEMPO_PARA_TEXTOS_MS;
   const c = await conexionDrive(db);
   if (!c) { res.errores.push("El Drive no está conectado."); return res; }
   const acceso = await tokenDrive(c.refreshToken, c.cliente);
@@ -379,8 +384,9 @@ export async function pasadaDrive(db: SupabaseClient, opciones: { soloCarpeta?: 
     if (textosQueQuedan > 0) {
       const sinTexto = await db.from("wiki_documentos").select('id, "driveId", "driveMime"')
         .eq("carpetaId", carpeta.id).or(FALTA_TRAER).eq("quitadoDelDrive", false).in("driveMime", CON_TEXTO)
-        .limit(textosQueQuedan);
+        .order("driveMime", { ascending: false }).limit(textosQueQuedan);
       for (const f of (sinTexto.data ?? []) as { id: string; driveId: string; driveMime: string }[]) {
+        if (!quedaTiempo()) { textosQueQuedan = 0; break; }
         textosQueQuedan -= 1;
         if (await traerUno(db, acceso, f)) res.textos += 1;
       }
@@ -397,6 +403,7 @@ export async function pasadaDrive(db: SupabaseClient, opciones: { soloCarpeta?: 
     for (const f of (sueltos.data ?? []) as { id: string; enlace: string; driveId: string | null; driveMime: string | null }[]) {
       const driveId = f.driveId ?? embebibleDe(f.enlace)?.driveId ?? null;
       if (!driveId) continue;
+      if (!quedaTiempo()) break;
       textosQueQuedan -= 1;
       if (await traerUno(db, acceso, { id: f.id, driveId, driveMime: DOC })) res.textos += 1;
     }
