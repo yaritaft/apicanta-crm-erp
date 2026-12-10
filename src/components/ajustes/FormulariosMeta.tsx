@@ -240,11 +240,18 @@ function QueNecesitaMeta({ dx, avisosActivos }: { dx: DiagnosticoMeta; avisosAct
 
       <p className="aj-req__titulo">Cómo arreglarlo</p>
       <ol className="aj-req__pasos">
+        {dx.faltan.some((x) => x === "leads_retrieval" || x === "pages_manage_metadata") && (
+          <li>
+            En <strong>developers.facebook.com</strong> → app <strong>Apicanta</strong> → Casos de uso → «Agregar casos de uso» →
+            <strong> Captar y administrar clientes potenciales de anuncios con la API de marketing</strong>. Sin eso, leads_retrieval y
+            pages_manage_metadata no aparecen para marcar en el token.
+          </li>
+        )}
         <li>
           En <strong>business.facebook.com</strong> → Configuración del negocio → Usuarios del sistema → <strong>{USUARIO_DEL_SISTEMA}</strong> →
           «Generar nuevo token». App: <strong>Apicanta</strong>. Caducidad: <strong>Nunca</strong>. Marcá los {n} permisos de esta lista.
         </li>
-        <li>Otro administrador del negocio lo tiene que aprobar (Meta lo pide). Si alguno de los permisos no aparece para marcar, primero hay que sumarlo a la app Apicanta en developers.facebook.com.</li>
+        <li>Otro administrador del negocio lo tiene que aprobar (Meta lo pide). El token viejo sigue andando hasta que se cargue el nuevo.</li>
         {dx.paginas.length === 0 && <li>En «Activos asignados» de {USUARIO_DEL_SISTEMA}, asignale la página de Yari Taft con control total.</li>}
         <li>Copiá el token y corré <code>scripts/meta-token.sh</code> en la Mac: lo revisa y lo carga en Vercel. Si le falta algo o es de otra app, no lo carga y dice qué.</li>
         <li>Después de publicar, tocá «Activar los avisos de Meta» y «Traer los últimos 90 días».</li>
