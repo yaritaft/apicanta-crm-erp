@@ -15,14 +15,14 @@
    (sólo de los canales en los que están) qué habría hecho. Los mensajes privados nunca se guardan acá. */
 import fs from "node:fs";
 import path from "node:path";
-import Anthropic from "@anthropic-ai/sdk";
+import { clienteClaude } from "./motor-charla.mjs";
 import { config, DATOS, enLista, hoyAR } from "./config.mjs";
 import { cuentaDe, comoPersona, hayBase } from "./base.mjs";
 import { completarTarea, crearTarea, proyectosActivos, tareasAbiertas } from "./erp-tareas.mjs";
 import { recordar } from "./memoria.mjs";
 import { humanizar } from "./personalidad.mjs";
 
-const client = new Anthropic();
+const client = clienteClaude("Canales");
 const DIR = path.join(DATOS, "canales");
 const ESTADO = path.join(DIR, "_estado.json");
 const DIAS = 14;

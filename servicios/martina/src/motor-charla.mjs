@@ -1,4 +1,4 @@
-/* Con qué corren las charlas de Julieta (10/12, Juan Cruz: «quiero que se use el propio Claude para procesar la info»).
+/* Con qué corre todo lo de Julieta que usa Claude (charlas, reuniones, voz, borradores y canales; el QC va por motor-qc.mjs) (10/12, Juan Cruz: «quiero que se use el propio Claude para procesar la info»).
 
    agente.mjs arma cada vuelta de la charla como un pedido de la API (system, messages, tools) y espera un Message.
    Este archivo le da un `messages.create` con esa misma forma:
@@ -75,10 +75,34 @@ Usá sólo las herramientas de la lista, con su nombre exacto y parámetros que 
 ## Herramientas
 `;
 
+/* Juan Cruz, 10/12: todo lo de Julieta que pasa por la suscripción va con Sonnet 5.5 (el QC tiene su propio modelo). */
+export const MODELO_SUSCRIPCION = "claude-sonnet-5-5";
+
+/** Un pedido sin herramientas (texto libre o JSON con output_config.format). */
+async function simplePorSuscripcion(p) {
+  const r = await pedirSuscripcion({ model: MODELO_SUSCRIPCION, system: p.system ?? "", output_config: p.output_config, messages: p.messages });
+  return { ...r, model: MODELO_SUSCRIPCION };
+}
+
+/** Herramienta forzada (tool_choice tool): se pide el JSON con el esquema de esa herramienta y vuelve como su tool_use. */
+async function forzadaPorSuscripcion(p) {
+  const h = (p.tools ?? []).find((t) => t.name === p.tool_choice.name);
+  if (!h) throw new Error(`no está la herramienta ${p.tool_choice.name}`);
+  const r = await pedirSuscripcion({
+    model: MODELO_SUSCRIPCION,
+    system: `${textoDe(p.system)}\n\nRespondé con los parámetros de «${h.name}»: ${h.description ?? ""}`,
+    output_config: { effort: p.output_config?.effort || "medium", format: { type: "json_schema", schema: h.input_schema } },
+    messages: p.messages,
+  });
+  const entrada = JSON.parse(r.content[0].text);
+  return { role: "assistant", model: MODELO_SUSCRIPCION, stop_reason: "tool_use", usage: r.usage,
+    content: [{ type: "tool_use", id: `toolu_sus_${randomBytes(9).toString("hex")}`, name: h.name, input: entrada }] };
+}
+
 async function porSuscripcion(p) {
   const sistema = `${textoDe(p.system)}${PROTOCOLO}${describirHerramientas(p.tools ?? [])}`;
   const r = await pedirSuscripcion({
-    model: p.model,
+    model: MODELO_SUSCRIPCION,
     system: sistema,
     output_config: { effort: p.output_config?.effort || "medium", format: { type: "json_schema", schema: ESQUEMA } },
     messages: [{ role: "user", content: `${transcribir(p.messages)}\n\n(Seguí la conversación: tu próximo paso, en el formato JSON.)` }],
@@ -97,15 +121,19 @@ async function porSuscripcion(p) {
   return { role: "assistant", model: p.model, stop_reason: "end_turn", content: [{ type: "text", text: String(j.texto ?? "") }], usage: r.usage };
 }
 
-/** Lo que usa agente.mjs en lugar de `new Anthropic()`. */
-export function clienteCharla() {
+/** Lo que usan agente, reuniones, voz, borradores y canales en lugar de `new Anthropic()`. `quien` sólo es para el log. */
+export function clienteClaude(quien = "Charla") {
   const api = new AnthropicApi();
   return {
     messages: {
       create: async (p) => {
         if (MOTOR_CHARLA === "suscripcion") {
-          try { return await porSuscripcion(p); } catch (e) {
-            avisar(`Charla: la suscripción falló (${String(e.message).slice(0, 160)}); esta vuelta sale por la API.`);
+          try {
+            if (p.tool_choice?.type === "tool") return await forzadaPorSuscripcion(p);
+            if (p.tools?.length) return await porSuscripcion(p);
+            return await simplePorSuscripcion(p);
+          } catch (e) {
+            avisar(`${quien}: la suscripción falló (${String(e.message).slice(0, 160)}); este pedido sale por la API.`);
           }
         }
         return api.messages.create(p);
@@ -113,3 +141,4 @@ export function clienteCharla() {
     },
   };
 }
+export const clienteCharla = () => clienteClaude("Charla");

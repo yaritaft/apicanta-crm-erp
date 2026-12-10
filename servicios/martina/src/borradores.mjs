@@ -10,7 +10,7 @@
    - con cada versión cambiada, el modelo reescribe una guía corta de cómo escribe Manu (martina_estilo), y la guía más
      los últimos pares (lo de ella / lo de él) entran en el prompt de Julieta cada vez que arma un borrador.
    La medida del éxito: el % de borradores que Manu manda sin tocar (sale en el prompt y en `estadoBorradores`). */
-import Anthropic from "@anthropic-ai/sdk";
+import { clienteClaude } from "./motor-charla.mjs";
 import { config } from "./config.mjs";
 
 const DIAS_PENDIENTE = 5;      // hasta cuándo un borrador puede recibir la versión de Manu
@@ -163,7 +163,7 @@ export async function versionDeManu(texto) {
 }
 
 async function esSuVersion(b, texto) {
-  client ??= new Anthropic();
+  client ??= clienteClaude("Borradores");
   const r = await client.messages.create({
     model: config.vigiaModelo,
     max_tokens: 5,
@@ -195,7 +195,7 @@ async function actualizarGuia() {
   reescribiendo = (async () => {
     const pares = borradores.filter((b) => b.version && !b.igual).slice(0, PARES_PARA_GUIA);
     if (!pares.length) return;
-    client ??= new Anthropic();
+    client ??= clienteClaude("Borradores");
     const r = await client.messages.create({
       model: config.modelo,
       max_tokens: 1200,

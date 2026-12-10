@@ -14,7 +14,7 @@
    Nunca carga una tarea sin que alguien la apruebe. */
 import fs from "node:fs";
 import path from "node:path";
-import Anthropic from "@anthropic-ai/sdk";
+import { clienteClaude } from "./motor-charla.mjs";
 import { config, DATOS, hoyAR } from "./config.mjs";
 import { cuentaDe, comoPersona, hayBase } from "./base.mjs";
 import { proyectosActivos } from "./erp-tareas.mjs";
@@ -24,7 +24,7 @@ import { recordar } from "./memoria.mjs";
 import { humanizar } from "./personalidad.mjs";
 import { hayFathom, rpcServicio } from "./archivo-fathom.mjs";
 
-const client = new Anthropic();
+const client = clienteClaude("Reuniones");
 const ARCHIVO = path.join(DATOS, "reuniones.json");
 const leer = () => { try { return JSON.parse(fs.readFileSync(ARCHIVO, "utf8")); } catch { return {}; } };
 const guardar = (e) => { fs.mkdirSync(DATOS, { recursive: true }); fs.writeFileSync(ARCHIVO, JSON.stringify(e)); };

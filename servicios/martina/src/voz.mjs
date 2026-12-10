@@ -1,12 +1,12 @@
 /* Notas de voz de Julieta: la respuesta escrita se pasa a cómo lo diría hablando (ESTILO_VOZ), se convierte en audio con
    ElevenLabs (la voz de Rita) y se sube al hilo de Slack. Si algo falla, quien llama manda el texto como siempre. */
-import Anthropic from "@anthropic-ai/sdk";
+import { clienteClaude } from "./motor-charla.mjs";
 import { spawn } from "node:child_process";
 import { config } from "./config.mjs";
 import { ESTILO_VOZ } from "./personalidad.mjs";
 import { api } from "./slack.mjs";
 
-const client = new Anthropic();
+const client = clienteClaude("Voz");
 
 export const hayVoz = () => Boolean(config.elevenKey);
 
