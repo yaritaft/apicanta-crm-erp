@@ -125,6 +125,8 @@ export function Campanita() {
     /* Un mensaje automático de Telegram que no salió (lib/telegram-programados-servidor.ts). */
     if (a.tipo === "telegram") { router.push("/mensajes-automaticos"); return; }
     if (a.tipo === "reporte-semanal") { router.push("/reportes?seccion=alumnos"); return; }
+    /* Al token de Meta le falta un permiso (lib/meta-permisos.ts): la lista y los pasos están en la conexión. */
+    if (a.tipo === "meta") { router.push("/ajustes?seccion=integraciones"); return; }
     /* Las grabaciones de Fathom que no llegan: quien puede, ve la lista por closer en Ajustes; el closer, sus llamadas en la Agenda. */
     if (a.tipo === "fathom") { router.push(esDueno ? "/ajustes?seccion=integraciones" : "/agenda"); return; }
     /* Finanzas pide conciliar el origen de un mes: lleva a esa lista, en el panel de quien la resuelve. */

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { metaConfigurado, tokenDeSistema, traerCuentas } from "@/lib/meta";
 import { sincronizarMeta, ventana } from "@/lib/meta-sync";
+import { avisarSiFaltaMeta, diagnosticarMeta } from "@/lib/meta-permisos-servidor";
 import { cuentasDeWhatsapp, pedirAMeta, sincronizarCostosWhatsapp, type ResultadoCostosWhatsapp } from "@/lib/meta-whatsapp";
 import { nubeServidor } from "@/lib/servidor";
 
@@ -78,6 +79,23 @@ export async function GET(req: Request) {
   const ahora = new Date();
   const completo = ahora.getUTCHours() === HORA_DEL_SYNC_COMPLETO && ahora.getUTCMinutes() < 15;
   const { desde, hasta } = ventana(completo ? 30 : 3);
+
+  /* Una vez por día (con el sync completo), que el token tenga todo lo que
+     usa la app: los formularios estuvieron meses sin andar por un permiso
+     que faltaba y nadie se enteró (10/12). Si falta algo, la campanita les
+     avisa a los dueños. Nunca frena el sync. */
+  if (completo) {
+    const db = nubeServidor();
+    if (db) {
+      try {
+        const dx = await diagnosticarMeta(token);
+        if (!dx.ok) console.warn("[cron/meta] al token le falta:", dx.faltan.join(", ") || dx.token.error);
+        await avisarSiFaltaMeta(db, dx);
+      } catch (e) {
+        console.error("[cron/meta] revisión de permisos:", e instanceof Error ? e.message : e);
+      }
+    }
+  }
 
   const whatsapp = await costosDeWhatsapp(token, desde, hasta, completo ? "completo" : "rapido");
 

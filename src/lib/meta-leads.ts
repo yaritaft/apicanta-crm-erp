@@ -1,5 +1,6 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { GRAPH } from "./meta";
+import { PERMISOS_REQUERIDOS, permisosNombrados, USUARIO_DEL_SISTEMA } from "./meta-permisos";
 
 /* ==================================================================
    Los formularios de Meta (Lead Ads): quién se anotó en un formulario
@@ -20,8 +21,9 @@ import { GRAPH } from "./meta";
    pages_show_list, pages_read_engagement, pages_manage_metadata (para
    suscribir la página al webhook) y pages_manage_ads, la página
    asignada, y el acceso a los clientes potenciales (Configuración del
-   negocio → Integraciones → Acceso a clientes potenciales). Si falta
-   algo, el error lo dice con esas palabras.
+   negocio → Integraciones → Acceso a clientes potenciales). La lista
+   vive en lib/meta-permisos.ts (REQUISITOS) y Ajustes la muestra con
+   lo que falta.
    ================================================================== */
 
 export interface PaginaMeta { id: string; nombre: string; token: string }
@@ -45,19 +47,21 @@ export interface LeadMeta {
 
 interface ErrorGraph { message?: string; code?: number; error_subcode?: number }
 
-const PERMISOS_LEADS = "leads_retrieval, pages_show_list, pages_read_engagement, pages_manage_metadata y pages_manage_ads";
-
+/* El error de Meta, en castellano y corto: la lista entera de lo que hace
+   falta la muestra Ajustes (lib/meta-permisos.ts), no cada error. */
 function errorDeMeta(err: ErrorGraph | undefined, status: number): Error {
   const msg = err?.message ?? `Meta respondió ${status}`;
   const codigo = err?.code ?? 0;
   if (codigo === 190) {
-    return new Error("El token de Meta venció o no sirve: hay que generar uno nuevo para el usuario del sistema.");
+    return new Error(`El token de Meta venció o no sirve: hay que generar uno nuevo para ${USUARIO_DEL_SISTEMA}.`);
   }
   if (codigo === 10 || (codigo >= 200 && codigo < 300) || /permission|permiso/i.test(msg)) {
-    return new Error(
-      `A Meta le falta un permiso para leer los formularios (${msg}). El usuario del sistema necesita `
-      + `${PERMISOS_LEADS}, la página asignada y el acceso a clientes potenciales en el Business Manager.`,
-    );
+    const nombrados = permisosNombrados(msg);
+    /* «one of these permissions is needed: leads_retrieval, pages_…»: Meta nombra varios; el que importa es el primero. */
+    const cual = nombrados.length ? nombrados.slice(0, /one of these/i.test(msg) ? 1 : nombrados.length).join(", ") : undefined;
+    return new Error(cual
+      ? `A Meta le falta el permiso ${cual} para leer los formularios.`
+      : `A Meta le falta un permiso para leer los formularios (${msg}). Hacen falta ${PERMISOS_REQUERIDOS.join(", ")}.`);
   }
   return new Error(msg);
 }

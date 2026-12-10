@@ -2,13 +2,14 @@ import { NextResponse } from "next/server";
 import { exigirArea } from "@/lib/permisos-servidor";
 import { tokenDeSistema } from "@/lib/meta";
 import { activarWebhook, estadoWebhook } from "@/lib/meta-leads";
+import { diagnosticarMeta } from "@/lib/meta-permisos-servidor";
 import { sincronizarLeadsMeta } from "@/lib/meta-leads-sync";
 
 /* ==================================================================
    Los formularios de Meta, desde Ajustes → Integraciones.
 
    GET: si los avisos están activos (la app escucha "leadgen" en nuestra
-   dirección y cada página le avisa).
+   dirección y cada página le avisa), y qué permisos tiene el token.
    POST { accion: "activar" }: los activa con lo que ya tenemos (el token
    de sistema y el App Secret). Meta verifica la dirección en el momento.
    POST { accion: "traer" }: la carga de una vez de los últimos 90 días,
@@ -27,7 +28,10 @@ export async function GET(peticion: Request) {
   if (noPuede) return noPuede;
   const token = tokenDeSistema();
   if (!token) return NextResponse.json({ error: "Falta META_SYSTEM_TOKEN en el servidor." }, { status: 503 });
-  return NextResponse.json(await estadoWebhook(token));
+  /* Qué permisos tiene el token, al lado de si los avisos andan: si falta
+     algo, Ajustes muestra la lista y cómo arreglarlo (lib/meta-permisos.ts). */
+  const [estado, diagnostico] = await Promise.all([estadoWebhook(token), diagnosticarMeta(token)]);
+  return NextResponse.json({ ...estado, diagnostico });
 }
 
 export async function POST(peticion: Request) {
