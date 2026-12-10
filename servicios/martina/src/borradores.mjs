@@ -64,12 +64,14 @@ export function coincidencia(borrador, texto) {
   let comunes = 0;
   for (const w of a) if (b.has(w)) comunes++;
   /* Lo que pegó Manu tiene que ser sobre todo el mensaje (no un pedido nuevo que nombra dos palabras del borrador). */
-  if (comunes / b.size < 0.25) return 0;
-  return comunes / a.size; // cuánto del borrador sobrevivió
+  if (comunes / b.size < 0.25 || b.size < 5) return 0;
+  /* Mitad cuánto del borrador sobrevivió, mitad cuánto de lo de Manu salió del borrador: si lo acorta mucho (lo que
+     más hay que aprender), lo primero baja pero lo segundo sigue alto. */
+  return (comunes / a.size + comunes / b.size) / 2;
 }
 
 /** El borrador pendiente al que corresponde lo que pegó Manu, o null. */
-export function elegirBorrador(lista, texto, ahora = Date.now()) {
+export function elegirBorrador(lista, texto, ahora = Date.now(), umbral = 0.45) {
   const largo = normalizar(texto).length;
   let mejor = null;
   for (const b of lista) {
@@ -78,9 +80,9 @@ export function elegirBorrador(lista, texto, ahora = Date.now()) {
     /* Ya respondido: sólo si Manu sigue pegando mensajes de esa misma tanda. */
     const juntando = b.version && b.respondidoEn && ahora - Date.parse(b.respondidoEn) < JUNTAR_MS;
     if (b.version && !juntando) continue;
-    if (!juntando && largo < normalizar(b.borrador).length * 0.35) continue;
+    if (!juntando && largo < normalizar(b.borrador).length * 0.25) continue;
     const c = coincidencia(b.borrador, texto);
-    if (c >= (juntando ? 0.3 : 0.4) && (!mejor || c > mejor.c)) mejor = { b, c, juntando };
+    if (c >= (juntando ? Math.min(0.35, umbral) : umbral) && (!mejor || c > mejor.c)) mejor = { b, c, juntando };
   }
   return mejor;
 }
@@ -142,7 +144,12 @@ export async function guardarBorradores(texto, { origen = "charla" } = {}) {
 
 /** Si lo que escribió Manu es su versión de un borrador, la guarda y devuelve { para, igual }; si no, null. */
 export async function versionDeManu(texto) {
-  const m = elegirBorrador(borradores, texto);
+  let m = elegirBorrador(borradores, texto);
+  /* Dudoso (lo reescribió mucho, o es un pedido que nombra lo mismo): que lo confirme el modelo chico. */
+  if (!m) {
+    const gris = elegirBorrador(borradores, texto, Date.now(), 0.2);
+    if (gris && await esSuVersion(gris.b, texto).catch((e) => { log(`Versión de Manu (dudosa): ${e.message}`); return false; })) m = gris;
+  }
   if (!m) return null;
   const b = m.b;
   const version = m.juntando ? `${b.version}\n${texto.trim()}` : texto.trim();
@@ -153,6 +160,24 @@ export async function versionDeManu(texto) {
   } catch (e) { log(`Versión de Manu: ${e.message}`); }
   if (!igual) actualizarGuia().catch((e) => log(`Guía de estilo: ${e.message}`));
   return { para: b.para, igual, juntando: m.juntando };
+}
+
+async function esSuVersion(b, texto) {
+  client ??= new Anthropic();
+  const r = await client.messages.create({
+    model: config.vigiaModelo,
+    max_tokens: 5,
+    messages: [{ role: "user", content: `Julieta le pasó a Manu este borrador de mensaje para ${b.para}:
+<borrador>
+${b.borrador}
+</borrador>
+Después Manu le escribió a Julieta esto:
+<manu>
+${texto}
+</manu>
+¿Lo de Manu es el mensaje que él le mandó a ${b.para} (el borrador, igual o cambiado por él, aunque lo haya acortado o reescrito), y no un pedido, una pregunta o un comentario nuevo para Julieta? Contestá sólo SI o NO.` }],
+  });
+  return /^\s*s[ií]/i.test(r.content.find((c) => c.type === "text")?.text ?? "");
 }
 
 export const estiloManu = () => textoParaPrompt(borradores, guia);

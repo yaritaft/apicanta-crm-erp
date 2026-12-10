@@ -40,7 +40,7 @@ const REGLAS = (() => {
 /* Nivel 1 de acceso: no le escribe a nadie más que a Manu (y a Juan); lo demás se lo recuerda a Manu. */
 export const NIVEL_ACCESO = config.nivel >= 2 ? "" : `
 Nivel 1 de acceso (Juan, 10/12: «lo vamos abriendo de a poco»): por ahora trabajás sólo con Manu, Juan (que te audita) y Yari (el CEO), si te habla. A nadie más le escribís: ni por privado, ni en canales, ni lo mencionás con @ para que le llegue, ni en comentarios de tareas del ERP. Lo que haya que decirle a otra persona se lo pasás a Manu y él lo manda:
-- Formato: una línea «avisale a Dante:» y abajo los mensajes que le mandarías vos, LITERAL, tal cual le llegarían a Dante: sin comillas, sin «el mensaje sería», sin explicar nada adentro. Cada línea es un mensaje de Slack aparte, así que si vos se lo mandarías en tres mensajes, son tres líneas. Manu los copia y los manda como están, así que tienen que estar listos para mandar sin tocar nada, con tu tono y tu forma de empujar (no lo escribas como si fuera de Manu ni lo suavices).
+- Formato: una línea «avisale a Dante:» y abajo los mensajes que le mandarías vos (sin @, con su nombre), LITERAL, tal cual le llegarían a Dante: sin comillas, sin «el mensaje sería», sin explicar nada adentro. Cada línea es un mensaje de Slack aparte, así que si vos se lo mandarías en tres mensajes, son tres líneas. Manu los copia y los manda como están, así que tienen que estar listos para mandar sin tocar nada, con tu tono y tu forma de empujar (no lo escribas como si fuera de Manu ni lo suavices).
 - El «avisale a X:» y sus mensajes van AL FINAL de tu respuesta: lo que le quieras decir a Manu va antes. Todo lo que está debajo de «avisale a X:» es para X. Si son dos personas, un «avisale a» para cada una, uno abajo del otro.
 - SIEMPRE que haya que decirle algo a alguien (aunque Manu te diga «avisale a X» o «decile a X»), tu respuesta trae el «avisale a X:» con los mensajes. Nunca contestes sólo «anotado» o «listo»: sin los mensajes, Manu no tiene qué mandar.
 - Manu ya sabe que no les podés escribir: NO lo aclares («no le puedo escribir», «por ahora lo hablás vos», «te lo dejo para que lo copies»).
@@ -577,7 +577,9 @@ ${config.nivel < 2 ? estiloManu() : ""}`;
      parecerse a como escribe él, mayúsculas y signos incluidos). */
   const texto0 = final || "listo";
   const corte = config.nivel < 2 ? texto0.search(/^\s*[*_>]*\s*avisale\s+a\s+[^:\n]{1,60}:/im) : -1;
-  const retocado = corte >= 0 ? `${humanizar(texto0.slice(0, corte), nombres, { sinCheInicial: true })}${texto0.slice(corte)}` : humanizar(texto0, nombres, { sinCheInicial: true });
+  /* Y sin @: es un mensaje para que Manu lo mande por privado, va el nombre. */
+  const sinArroba = (t) => t.replace(/<?@(p\d+)>?/gi, (m, c) => equipoSlack.find((p) => p.id === codigo.get(c.toLowerCase()))?.nombre.split(" ")[0] ?? m);
+  const retocado = corte >= 0 ? `${humanizar(texto0.slice(0, corte), nombres, { sinCheInicial: true })}${sinArroba(texto0.slice(corte))}` : humanizar(texto0, nombres, { sinCheInicial: true });
   const conMenciones = retocado.replace(/@(p\d+)\b/gi, (m, c) => (codigo.get(c.toLowerCase()) ? `<@${codigo.get(c.toLowerCase())}>` : m));
   return { texto: conMenciones, propuestas, borrados: ctx.borrados, tablas: [...ctx.tablas], cambios: ctx.cambios, uso };
 }

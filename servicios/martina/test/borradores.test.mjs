@@ -23,6 +23,11 @@ test("reconoce la versión de Manu igual, editada o en varias partes, y no un pe
   const editada = elegirBorrador([borrador], "Dante buen día, mañana antes de las 10 necesito sí o sí el reporte de llamadas de la semana. Gracias!");
   assert.equal(editada?.b.id, 1);
 
+  /* Manu lo acorta mucho: igual es su versión. */
+  const largo = { ...borrador, borrador: "Hola Dante, buen día!\nMañana viernes 11 necesito que pases el reporte de llamadas antes de las 10\nMe confirmás que llegás?\nSi hay algo que te trabe para tenerlo, decime hoy así lo vemos y no nos agarra justo" };
+  assert.equal(elegirBorrador([largo], "Dante buen día! Mañana antes de las 10 necesito el reporte de llamadas.\nAvisame cualquier cosa. Gracias!")?.b.id, 1);
+  assert.equal(elegirBorrador([largo], "y fijate lo del reporte de llamadas de Dante"), null);
+
   assert.equal(elegirBorrador([borrador], "decile a Dante que mañana hay reunión a las 10"), null);
   assert.equal(elegirBorrador([borrador], "cómo viene el webinar del 20? quién tiene la landing"), null);
 
