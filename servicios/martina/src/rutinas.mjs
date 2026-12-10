@@ -118,7 +118,7 @@ export function crearRutinas({ api, elEquipo, log }) {
       const gente = await elEquipo();
       const slackDe = (mail) => gente.find((g) => g.mail && g.mail === String(mail ?? "").toLowerCase());
       const prueba = config.soloPara.length > 0;
-      const probadores = gente.filter((g) => config.soloPara.includes(g.mail));
+      const probadores = gente.filter((g) => config.informesPara.includes(g.mail));
       const coo = gente.find((g) => config.cooMail && g.mail === config.cooMail) ?? gente.find((g) => /^manuel\b|^manu\b/i.test(g.nombre));
       /* Nivel 1: todo va al canal con Manu (#test-julieta, donde Juan audita) o, sin canal, a Manu por privado con copia a Juan.
          Lo de los demás es «avisale a X» con el mensaje exacto que ella le mandaría. */

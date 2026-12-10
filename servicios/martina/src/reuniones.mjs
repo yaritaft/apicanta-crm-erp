@@ -72,7 +72,7 @@ export function crearReuniones({ api, elEquipo, log }) {
       const proyectos = await proyectosActivos(yo);
       const prueba = config.soloPara.length > 0;
       const coo = gente.find((g) => config.cooMail && g.mail === config.cooMail) ?? gente.find((g) => /^manuel\b|^manu\b/i.test(g.nombre));
-      const destinos = prueba ? gente.filter((g) => config.soloPara.includes(g.mail)) : [coo].filter(Boolean);
+      const destinos = prueba ? gente.filter((g) => config.informesPara.includes(g.mail)) : [coo].filter(Boolean);
       let leidas = 0, cargadas = 0;
 
       for (const m of (await rpcServicio("martina_reuniones_para_tareas", { p_desde: desde, p_limite: 5 })) ?? []) {

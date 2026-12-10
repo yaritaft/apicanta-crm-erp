@@ -39,6 +39,9 @@ export const config = {
   /* Mientras se prueba, Julieta sólo le contesta a estas personas (mails de Slack, separados por coma).
      Vacío = le contesta a cualquiera del Slack. */
   soloPara: (env.MARTINA_SOLO ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean),
+  /* Quiénes reciben los informes de prueba (canales, reuniones): por defecto los mismos de MARTINA_SOLO. Así se puede
+     sumar a alguien para que hable con ella (Yari, 10/12) sin que le lleguen los informes. */
+  informesPara: (env.MARTINA_INFORMES ?? env.MARTINA_SOLO ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean),
   /* Juan (07/12 noche): Sonnet 5.5 para todo, la inteligencia vive en el VPS. */
   modelo: env.MARTINA_MODELO || "claude-sonnet-5-5",
   /* La base del ERP. La clave de servicio sólo abre sesiones de la persona que pregunta (ver base.mjs). */
