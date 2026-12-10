@@ -2,7 +2,7 @@
   "name": "martina",
   "private": true,
   "type": "module",
-  "description": "Martina, la project manager de Apicanta en Slack (Socket Mode; corre en la Mac o en un VPS).",
+  "description": "Julieta, la project manager de Apicanta en Slack (Socket Mode; corre en la Mac o en un VPS).",
   "scripts": {
     "start": "node src/index.mjs",
     "test": "node --test test/*.test.mjs"

@@ -1,11 +1,26 @@
 /* Slack sin librerías: la API web con fetch y Socket Mode con el WebSocket de Node.
-   Socket Mode = Slack le manda los eventos a Martina por una conexión que abre ella misma,
+   Socket Mode = Slack le manda los eventos a Julieta por una conexión que abre ella misma,
    así que corre en la Mac sin publicar ninguna URL. */
 import fs from "node:fs";
 import path from "node:path";
 import { config, RAIZ } from "./config.mjs";
 
-export async function api(metodo, datos = {}, { form = false } = {}) {
+/* Lo que Julieta le manda a Manu «por privado» va al canal de prueba con él (#test-julieta), para que Juan pueda
+   auditar todo (Juan, 10/12). Se resuelve acá, así vale para cualquier parte que abra un privado. */
+let manuId = null;
+export async function idDeManu() {
+  if (manuId !== null || !config.canalManu) return manuId;
+  const r = await fetch(`https://slack.com/api/users.lookupByEmail?${new URLSearchParams({ email: config.editorBorradores })}`, { headers: { Authorization: `Bearer ${config.slackBot}` } }).then((x) => x.json()).catch(() => null);
+  if (r?.ok) manuId = r.user.id;
+  return manuId;
+}
+
+export async function api(metodo, datos = {}, opciones = {}) {
+  if (metodo === "conversations.open" && config.canalManu && datos.users && datos.users === await idDeManu()) return { ok: true, channel: { id: config.canalManu } };
+  return apiSlack(metodo, datos, opciones);
+}
+
+async function apiSlack(metodo, datos = {}, { form = false } = {}) {
   const r = await fetch(`https://slack.com/api/${metodo}`, {
     method: "POST",
     headers: {
@@ -17,6 +32,18 @@ export async function api(metodo, datos = {}, { form = false } = {}) {
   const j = await r.json();
   if (!j.ok) throw new Error(`Slack ${metodo}: ${j.error}`);
   return j;
+}
+
+/** Sube un archivo (un PDF) a un canal o a un hilo, como si lo adjuntara una persona.
+    Slack pide tres pasos: pedir dónde subirlo, mandar los bytes y avisar que terminó (eso lo publica en el canal). */
+export async function subirArchivo({ canal, hilo, nombre, bytes, comentario }) {
+  const { upload_url, file_id } = await apiSlack("files.getUploadURLExternal", { filename: nombre, length: String(bytes.length) }, { form: true });
+  const r = await fetch(upload_url, { method: "POST", body: bytes });
+  if (!r.ok) throw new Error(`No pude subir ${nombre} (${r.status})`);
+  const datos = { files: JSON.stringify([{ id: file_id, title: nombre.replace(/\.pdf$/i, "") }]), channel_id: canal };
+  if (hilo) datos.thread_ts = hilo;
+  if (comentario) datos.initial_comment = comentario;
+  return apiSlack("files.completeUploadExternal", datos, { form: true });
 }
 
 /** Baja un archivo privado de Slack (un audio) con la clave del bot. */

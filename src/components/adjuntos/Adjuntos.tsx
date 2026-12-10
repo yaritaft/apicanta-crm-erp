@@ -224,7 +224,7 @@ function Archivo({ a }: { a: Adjunto }) {
   );
 }
 
-/* Lo que dice una nota de voz (la transcribe Martina): plegado, para que el audio siga siendo lo principal. */
+/* Lo que dice una nota de voz (la transcribe Julieta): plegado, para que el audio siga siendo lo principal. */
 function Transcripcion({ texto }: { texto: string }) {
   const [abierta, setAbierta] = useState(false);
   return (

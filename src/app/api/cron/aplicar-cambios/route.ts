@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { nubeServidor } from "@/lib/servidor";
 import { aplicarCambios } from "@/lib/aplicar-cambios";
 
-/* Cada minuto: escribe en el Drive los cambios que Martina propuso y alguien aprobó en Slack
+/* Cada minuto: escribe en el Drive los cambios que Julieta propuso y alguien aprobó en Slack
    (ver lib/aplicar-cambios.ts). Sin cambios aprobados, no hace nada. */
 
 export const runtime = "nodejs";

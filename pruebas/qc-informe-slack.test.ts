@@ -6,7 +6,7 @@ import { buscarQc, COLUMNAS_QC, filasQc } from "@/lib/qc/tabla";
 import { ordenarFilas, pasaFiltros } from "@/lib/tabla-filtros";
 import type { QcLlamada } from "@/lib/qc/prompt";
 
-/* QC de llamadas (07/12): el informe largo va al panel y a Slack (#qc-llamadas, lo publica Martina), y las llamadas se ven
+/* QC de llamadas (07/12): el informe largo va al panel y a Slack (#qc-llamadas, lo publica Julieta), y las llamadas se ven
    como un CRM con filtros tipo Excel y la búsqueda tolerante. */
 
 const q = (x: Partial<QcLlamada>): QcLlamada => ({

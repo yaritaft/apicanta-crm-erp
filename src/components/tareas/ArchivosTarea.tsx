@@ -3,11 +3,11 @@
 /* Proyectos y tareas — los archivos y las notas de voz (Juan, 08/12: «adjuntos y notas de voz dentro de las tareas»).
 
    Dos lugares, con las mismas piezas que el chat de la ficha (components/adjuntos/Adjuntos.tsx):
-     · «Archivos» de la tarea: el brief, una captura, el audio de donde salió (Martina lo deja acá). Se suben con el
+     · «Archivos» de la tarea: el brief, una captura, el audio de donde salió (Julieta lo deja acá). Se suben con el
        clip, soltándolos encima de la sección o grabando una nota de voz; cada uno se puede sacar (con confirmación).
      · Los comentarios son el MISMO chat de la ficha (ChatEquipo con un canal de tareas), no una caja propia.
    Los archivos van al bucket privado `tareas`, en la carpeta de la tarea: sólo los ve quien puede ver la tarea.
-   Las notas de voz las transcribe Martina y el texto queda debajo del audio («Ver lo que dice»). */
+   Las notas de voz las transcribe Julieta y el texto queda debajo del audio («Ver lo que dice»). */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, FileText, Loader2, Mic, Paperclip, Pause, Trash2, X } from "lucide-react";
 import { Adjuntos, useGrabadora } from "@/components/adjuntos/Adjuntos";

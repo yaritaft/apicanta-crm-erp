@@ -1,13 +1,13 @@
-/* Los cambios que Martina propone en los documentos del Drive (pedido de Juan, 08/12).
+/* Los cambios que Julieta propone en los documentos del Drive (pedido de Juan, 08/12).
 
-   1. Alguien le pide a Martina cambiar algo («la garantía pasa a 30 días»). Ella busca en el cerebro dónde dice
+   1. Alguien le pide a Julieta cambiar algo («la garantía pasa a 30 días»). Ella busca en el cerebro dónde dice
       eso y, por cada documento, propone «cambiar X por Y» (herramienta proponer_cambio_documento).
    2. La propuesta se guarda en martina_cambios y se publica en el canal privado de los cambios (#martina-cambios,
       sólo Yari, Manu y Juan) con dos botones: Aprobar y Descartar. Sólo aprueban los correos de martina_aprueban.
    3. El ERP (cron /api/cron/aplicar-cambios, con el permiso de edición de la cuenta de Google de la empresa)
-      escribe lo aprobado en el documento. Martina pone en el mismo mensaje cómo salió.
+      escribe lo aprobado en el documento. Julieta pone en el mismo mensaje cómo salió.
    Nada se escribe sin aprobación. El documento se busca con la sesión de quien lo pide: si esa persona no lo ve
-   en la app, Martina tampoco lo puede proponer. Las tablas de los cambios son del servidor (clave de servicio). */
+   en la app, Julieta tampoco lo puede proponer. Las tablas de los cambios son del servidor (clave de servicio). */
 import crypto from "node:crypto";
 import { config } from "./config.mjs";
 import { api } from "./slack.mjs";

@@ -1,7 +1,7 @@
 // GENERADO por scripts/armar-qc.mjs desde src/lib/qc/informe-largo.ts. No editar acá: cambiar el original y volver a armar.
 /* El informe largo de una llamada (07/12): el análisis por secciones estilo Marcos (prompt-informe.ts), en markdown, que se lee en el
    panel de la llamada y va al hilo de Slack. Sólo servidor. Corre DESPUÉS del QC corto (analizar.ts) y aparte, en su propio cron,
-   porque tarda varios minutos: escribe ~20 mil tokens. Al terminar deja armado el mensaje de Slack (slack.ts) para que Martina lo
+   porque tarda varios minutos: escribe ~20 mil tokens. Al terminar deja armado el mensaje de Slack (slack.ts) para que Julieta lo
    publique en #qc-llamadas. Reintenta hasta 3 veces si falla. */
 import Anthropic from "../motor-qc.mjs";
 import { MODELO_QC, QC_DESDE, transcripcionCompacta } from "./analizar.mjs";

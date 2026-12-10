@@ -1,4 +1,4 @@
-/* Configuración de Martina. Las claves NO viven acá: se leen del .env.local del ERP
+/* Configuración de Julieta. Las claves NO viven acá: se leen del .env.local del ERP
    (erp-martina/.env.local, que git ignora), donde las dejó scripts/cargar-clave.sh.
    Nunca imprimir una clave: sólo se dice si está o no. */
 import fs from "node:fs";
@@ -31,14 +31,22 @@ function leerEnv(archivo) {
 
 /* En la Mac, el .env.local del ERP; en el VPS, el archivo que diga MARTINA_ENV (chmod 600, fuera del código). */
 const archivoEnv = process.env.MARTINA_ENV || path.resolve(RAIZ, "../../.env.local");
-const env = { ...leerEnv(archivoEnv), ...process.env };
+/* Las pruebas (node --test) nunca tocan la base ni Slack de verdad: el 10/12 una prueba dejó en la memoria real una
+   «decisión» inventada («el webinar del 20 pasa al 27») y Julieta se la planteó a Manu como un hecho. */
+const EN_PRUEBA = Boolean(process.env.NODE_TEST_CONTEXT);
+const env = EN_PRUEBA
+  ? { ...process.env, SUPABASE_URL: "", NEXT_PUBLIC_SUPABASE_URL: "", SUPABASE_SERVICE_ROLE_KEY: "", SLACK_BOT_TOKEN: "", SLACK_APP_TOKEN: "" }
+  : { ...leerEnv(archivoEnv), ...process.env };
 
 export const config = {
   slackApp: env.SLACK_APP_TOKEN ?? "",
   slackBot: env.SLACK_BOT_TOKEN ?? "",
-  /* Mientras se prueba, Martina sólo le contesta a estas personas (mails de Slack, separados por coma).
+  /* Mientras se prueba, Julieta sólo le contesta a estas personas (mails de Slack, separados por coma).
      Vacío = le contesta a cualquiera del Slack. */
   soloPara: (env.MARTINA_SOLO ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean),
+  /* Quiénes reciben los informes de prueba (canales, reuniones): por defecto los mismos de MARTINA_SOLO. Así se puede
+     sumar a alguien para que hable con ella (Yari, 10/12) sin que le lleguen los informes. */
+  informesPara: (env.MARTINA_INFORMES ?? env.MARTINA_SOLO ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean),
   /* Juan (07/12 noche): Sonnet 5.5 para todo, la inteligencia vive en el VPS. */
   modelo: env.MARTINA_MODELO || "claude-sonnet-5-5",
   /* La base del ERP. La clave de servicio sólo abre sesiones de la persona que pregunta (ver base.mjs). */
@@ -61,19 +69,32 @@ export const config = {
   elevenKey: env.ELEVENLABS_API_KEY || "",
   vozId: env.MARTINA_VOZ || "klD8ai7tOs4cUL3kcChn",
   vozModelo: env.MARTINA_VOZ_MODELO || "eleven_v4",
+  /* Juan, 08/12: «habla muy pausado». eleven_v4 ignora el «speed» de ElevenLabs, así que el audio se acelera después con
+     ffmpeg (atempo: más rápido sin cambiar el tono). Juan eligió 1,18 de oído (opción A). */
+  vozVelocidad: Math.min(1.4, Math.max(0.8, Number(env.MARTINA_VOZ_VELOCIDAD || 1.18))),
   rutinaHora: Number(env.MARTINA_RUTINA_HORA || 9),
   rutinaComo: (env.MARTINA_RUTINA_COMO || "").toLowerCase(),
   cooMail: (env.MARTINA_COO || "").toLowerCase(),
+  /* Nivel de acceso (Juan, 10/12: «vamos abriéndolo de forma granular»). 1: sólo habla con quienes la prueban; a los demás
+     les habla Manu, ella le recuerda a quién y qué. 2: ya les escribe ella. */
+  nivel: Math.max(1, Math.min(2, Number(env.MARTINA_NIVEL || 1))),
+  /* El canal privado con Manu (#test-julieta, Juan 10/12): ahí le escribe lo de la rutina y los recordatorios, y Juan
+     audita y corrige. Le contesta todo lo que se escriba ahí, sin hace falta mencionarla, como en un privado. */
+  canalManu: (env.MARTINA_CANAL_MANU || "").trim(),
+  /* Quién edita y manda los borradores de Nivel 1 (Julieta aprende de sus versiones). */
+  editorBorradores: (env.MARTINA_EDITOR || "").trim().toLowerCase(),
+  /* La cuenta de Google de la empresa: su calendario es «el de la empresa» (los mails reales viven en martina.env, no en el repo). */
+  correoEmpresa: (env.MARTINA_CORREO_EMPRESA || "").trim().toLowerCase(),
   rutinaMaxEmpujones: Number(env.MARTINA_RUTINA_MAX || 8),
-  /* Con quiénes Martina crea las tareas directo, sin tarjetas para aprobar (Juan, 07/12: «cuando Yari mande un audio con todas las tareas,
+  /* Con quiénes Julieta crea las tareas directo, sin tarjetas para aprobar (Juan, 07/12: «cuando Yari mande un audio con todas las tareas,
      que no le pregunte para aprobar cada tarea»). Nombres o mails de Slack, separados por coma; se compara por el comienzo del nombre. */
   autonomos: (env.MARTINA_AUTONOMOS ?? "yari,juan cruz").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean),
-  /* Quiénes pueden usar lo que Martina leyó en los canales como contexto (sólo de los canales en los que están). */
+  /* Quiénes pueden usar lo que Julieta leyó en los canales como contexto (sólo de los canales en los que están). */
   directores: (env.MARTINA_DIRECTORES ?? "yari,juan cruz,manuel").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean),
   /* El modelo chico que lee los canales y las reuniones en segundo plano (barato: corre todo el día). */
   vigiaModelo: env.MARTINA_VIGIA_MODELO || "claude-haiku-5-5",
   leerCanales: env.MARTINA_LEER_CANALES !== "0",
-  /* El canal privado donde Martina publica los cambios de documentos para aprobar (si no, lo busca: #martina-cambios). */
+  /* El canal privado donde Julieta publica los cambios de documentos para aprobar (si no, lo busca: #martina-cambios). */
   canalCambios: env.MARTINA_CANAL_CAMBIOS || "",
   seguimientoHora: Number(env.MARTINA_SEGUIMIENTO_HORA || 16),
   fathomKey: env.FATHOM_API_KEY || "",
@@ -81,6 +102,8 @@ export const config = {
   /* El QC de llamadas con el plan Max de Juan (motor-qc.mjs). El token sale de `claude setup-token`; QC_MOTOR=api vuelve a la API. */
   claudeToken: env.CLAUDE_CODE_OAUTH_TOKEN || "",
   qcMotor: env.QC_MOTOR || (env.CLAUDE_CODE_OAUTH_TOKEN ? "suscripcion" : "api"),
+  /* Las charlas (agente.mjs) también con el plan Max de Juan (motor-charla.mjs, 10/12); CHARLA_MOTOR=api vuelve a la API. */
+  charlaMotor: env.CHARLA_MOTOR || (env.CLAUDE_CODE_OAUTH_TOKEN ? "suscripcion" : "api"),
 };
 
 /* Con la suscripción el QC corre en Sonnet 5.5 (Juan, 08/12). src/qc-erp lee QC_MODELO al cargarse: va antes de importarlo. */

@@ -9,7 +9,7 @@ import type { Contrato } from "@/lib/contratos";
 
 /* ==================================================================
    Julieta y el contrato de un cliente (Juan, 10/12: Mariano preguntó en
-   Slack dónde ver el contrato de Francisco Martínez y Lili le contestó con
+   Slack dónde ver el contrato de un cliente y alguien de Servicio le contestó con
    el PDF; que Julieta pueda contestar igual).
 
    Como /api/martina/metricas: la clave de servicio (sólo la tiene el

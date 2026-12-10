@@ -37,7 +37,7 @@ export async function pedirSuscripcion(p) {
   ];
   const fmt = p.output_config?.format;
   if (fmt?.type === "json_schema") args.push("--json-schema", JSON.stringify(fmt.schema));
-  /* Sólo lo necesario: sin ANTHROPIC_API_KEY (si no, cobraría por la API) ni las demás claves de Martina. */
+  /* Sólo lo necesario: sin ANTHROPIC_API_KEY (si no, cobraría por la API) ni las demás claves de Julieta. */
   const env = { PATH: process.env.PATH, HOME: HOME_CLAUDE, LANG: "C.UTF-8", TZ: process.env.TZ ?? "", CLAUDE_CODE_OAUTH_TOKEN: config.claudeToken };
   const entrada = (p.messages ?? []).map((m) => texto(m.content)).join("\n\n");
   try {

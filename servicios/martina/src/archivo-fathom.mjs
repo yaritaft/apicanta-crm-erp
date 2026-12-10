@@ -1,5 +1,5 @@
 /* Archivo de Fathom en Supabase (Juan, 07/12: «que toda la data de transcripciones se vaya guardando en un RAG en
-   Supabase, así Martina consulta ahí y no procesa llamadas de Fathom directamente»).
+   Supabase, así Julieta consulta ahí y no procesa llamadas de Fathom directamente»).
 
    Es el ÚNICO que habla con Fathom. Cada 5 minutos trae las reuniones nuevas (todas: internas, llamadas de venta,
    clases) con su transcripción y su resumen, y las guarda en fathom_reuniones con la función
@@ -17,7 +17,7 @@ const ARCH = path.join(DATOS, "archivo-fathom.json");
 const leer = () => { try { return JSON.parse(fs.readFileSync(ARCH, "utf8")); } catch { return {}; } };
 const guardar = (e) => { fs.mkdirSync(DATOS, { recursive: true }); fs.writeFileSync(ARCH, JSON.stringify(e)); };
 
-const YARI = (process.env.MARTINA_FATHOM_PERSONALES || "yari.taft@gmail.com,yari@apicanta.com").split(",").map((x) => x.trim().toLowerCase());
+const YARI = (process.env.MARTINA_FATHOM_PERSONALES || "").split(",").map((x) => x.trim().toLowerCase());
 let equipoCache = { en: 0, mails: new Set() };
 async function mailsEquipo() {
   if (Date.now() - equipoCache.en < 30 * 60_000) return equipoCache.mails;
@@ -34,6 +34,18 @@ const esInterna = (fila, mails) => {
   const inv = fila.invitados.map((x) => x.email).filter(Boolean);
   return inv.length >= 2 && inv.every((x) => mails.has(x));
 };
+
+/* Fathom ordena por fecha de creación: una reunión que alguien comparte con el equipo después (o que termina de procesarse
+   tarde) queda «antes» de lo último visto y nunca entraba (Juan, 10/12: la reunión de Manu). Cada 30 minutos la pasada
+   vuelve a mirar los últimos 3 días; guardar es idempotente, así que sólo suma lo que faltaba. */
+const REPASO_CADA = 30 * 60_000, REPASO_DIAS = 3;
+export function proximaPasada(e, ahora = Date.now()) {
+  const tope = e.techo || e.desde;
+  const repasar = !e.repasoEn || ahora - Date.parse(e.repasoEn) >= REPASO_CADA;
+  if (!repasar) return { desde: tope, techo: null };
+  const atras = new Date(ahora - REPASO_DIAS * 86_400_000).toISOString();
+  return { desde: tope && tope < atras ? tope : atras, techo: null, repasoEn: new Date(ahora).toISOString() };
+}
 
 export const hayFathom = () => Boolean(config.fathomKey || (config.erpUrl && config.supabaseServicio));
 
@@ -112,9 +124,8 @@ export function crearArchivoFathom({ log, alGuardar = async () => {} }) {
         }
         e.cursor = j.next_cursor || null;
         if (!e.cursor) {
-          // Terminó la pasada: la próxima arranca desde lo más nuevo que vio.
-          if (e.techo) e.desde = e.techo;
-          e.techo = null;
+          // Terminó la pasada: la próxima arranca desde lo más nuevo que vio (cada 30 min, desde 3 días atrás).
+          Object.assign(e, proximaPasada(e));
           guardar(e);
           break;
         }

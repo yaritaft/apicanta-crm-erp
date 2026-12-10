@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { bloquesDeCambio, contexto, HERR_CAMBIOS, idDeDrive, vecesEn } from "../src/cambios.mjs";
 
-/* Los cambios de documentos (08/12): Martina propone, la gente aprueba en Slack, el ERP escribe. */
+/* Los cambios de documentos (08/12): Julieta propone, la gente aprueba en Slack, el ERP escribe. */
 
 test("el id de Drive sale del link de un Doc, de una presentación, de ?id= o pelado", () => {
   assert.equal(idDeDrive("https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUv/edit"), "1AbCdEfGhIjKlMnOpQrStUv");
@@ -74,7 +74,7 @@ test("la herramienta pide frases y avisa que es para no dejarse documentos", () 
   assert.match(HERR_BUSCAR_EXACTO.description, /TODOS/);
 });
 
-/* Copias semanales (09/12): Martina avisa cada resultado y si se atrasan. */
+/* Copias semanales (09/12): Julieta avisa cada resultado y si se atrasan. */
 import { textoDeRespaldo, atrasoDeCopia } from "../src/cambios.mjs";
 
 test("textoDeRespaldo: tilde o cruz según cómo salió, y de qué es", () => {

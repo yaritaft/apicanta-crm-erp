@@ -1,4 +1,4 @@
-/* La memoria de Martina (Juan, 07/12: «que tenga memoria, que recuerde decisiones, que vaya aprendiendo sobre cada usuario»;
+/* La memoria de Julieta (Juan, 07/12: «que tenga memoria, que recuerde decisiones, que vaya aprendiendo sobre cada usuario»;
    08/12: «una memoria por persona más armada: cómo trabaja cada uno, su ritmo real» y «que todo quede guardado en la base»).
 
    Vive en Supabase (sql/personas.sql); acá hay una copia en memoria para no consultar la base en cada mensaje:
@@ -10,7 +10,7 @@
      y atrasos). Lo calcula la base cada 6 horas (martina_calcular_ritmo), que además lo deja en el cerebro (sólo dueños).
      A cada persona se le muestra sólo el suyo; a dirección, el de quien se nombre.
 
-   Topes (los aplica la base): 40 cosas por persona y 300 decisiones. */
+   Topes (los aplica la base): 150 cosas por persona y 300 decisiones. */
 import fs from "node:fs";
 import path from "node:path";
 import { DATOS } from "./config.mjs";
@@ -120,7 +120,7 @@ export function memoriaPara({ slackIds = [], quienEscribe = "", conDecisiones = 
   const partes = [];
   for (const id of [...new Set(slackIds)].filter(Boolean)) {
     const p = mem.personas[id];
-    const lineas = (p?.hechos ?? []).slice(-15).map((h) => `- ${h.t} (${dia(h.en)})`);
+    const lineas = (p?.hechos ?? []).slice(-25).map((h) => `- ${h.t} (${dia(h.en)})`);
     const r = (conDecisiones || id === quienEscribe) ? mem.ritmos[mailDe(id) || p?.email || ""] : null;
     if (r?.resumen) lineas.unshift(`- Ritmo real (datos de los últimos 30 días, ${dia(r.calculadoEn)}): ${r.resumen}`);
     if (lineas.length) partes.push(`${p?.nombre || r?.nombre || id}:\n${lineas.join("\n")}`);
@@ -128,7 +128,7 @@ export function memoriaPara({ slackIds = [], quienEscribe = "", conDecisiones = 
   if (conDecisiones) {
     const desde = new Date(Date.now() - dias * 86_400_000).toISOString();
     const ds = mem.decisiones.filter((d) => d.en >= desde).slice(-30);
-    if (ds.length) partes.push(`Decisiones recientes del equipo:\n${ds.map((d) => `- ${dia(d.en)}: ${d.t}${d.quien ? ` (${d.quien})` : ""}${d.fuente ? ` [${d.fuente}]` : ""}`).join("\n")}`);
+    if (ds.length) partes.push(`Decisiones que anotaste (son notas tuyas, no la fuente: antes de afirmarle algo a alguien o de marcar un choque con ellas, chequealo en el ERP o en el cerebro; si no lo podés confirmar, preguntalo como duda y decí de dónde lo sacaste):\n${ds.map((d) => `- ${dia(d.en)}: ${d.t}${d.quien ? ` (${d.quien})` : ""}${d.fuente ? ` [${d.fuente}]` : ""}`).join("\n")}`);
   }
   return partes.join("\n\n");
 }

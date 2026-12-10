@@ -871,7 +871,7 @@ function PanelDrive({ local, secciones, quien, onCerrar, onCambio }: {
                 <p className="t-sm t-muted">
                   {!estado.configurado ? "Falta el cliente de Google de la empresa en el proyecto (GOOGLE_EMPRESA_CLIENT_ID y GOOGLE_EMPRESA_CLIENT_SECRET)."
                     : estado.conectado && estado.clienteEmpresa && estado.conectadoCon !== "empresa" ? `Con ${estado.cuenta ?? "una cuenta de Google"}, por el cliente de YouTube (sólo el Drive). Ya está el de la empresa: volvé a conectar con la cuenta de la empresa para sumar Docs, Planillas, Calendario y Gmail.`
-                    : estado.conectado && estado.conectadoCon === "empresa" && estado.puedeEditar === false ? `Con ${estado.cuenta ?? "una cuenta de Google"}, sólo para leer. Para que Martina pueda aplicar los cambios que se aprueban, volvé a conectar y aceptá el permiso de edición.`
+                    : estado.conectado && estado.conectadoCon === "empresa" && estado.puedeEditar === false ? `Con ${estado.cuenta ?? "una cuenta de Google"}, sólo para leer. Para que Julieta pueda aplicar los cambios que se aprueban, volvé a conectar y aceptá el permiso de edición.`
                     : estado.conectado ? `Con ${estado.cuenta ?? "una cuenta de Google"}${estado.conectadoEn ? `, ${relativo(estado.conectadoEn)}` : ""}${estado.conectadoPor ? ` (lo conectó ${estado.conectadoPor})` : ""}.`
                       : "Entrá con la cuenta de Google que tiene las carpetas de la empresa."}
                 </p>

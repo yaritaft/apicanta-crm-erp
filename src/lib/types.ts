@@ -977,7 +977,7 @@ export interface Adjunto {
   notaDeVoz?: boolean;
   /* El bucket donde está, si no es el del chat (`chat-equipo`): los de las tareas van a `tareas`. */
   bucket?: string;
-  /* Lo que dice un audio, en texto: lo completa Martina (Whisper local) para que se lea y se busque. */
+  /* Lo que dice un audio, en texto: lo completa Julieta (Whisper local) para que se lea y se busque. */
   transcripcion?: string;
   /* Quién lo subió y cuándo (los «Archivos» de una tarea, que no van dentro de un mensaje). */
   subidoPor?: string;

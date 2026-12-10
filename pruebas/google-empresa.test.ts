@@ -24,7 +24,7 @@ test("con el cliente de la empresa cargado, se conecta con ése, pide todo y vue
     assert.equal(u.searchParams.get("access_type"), "offline");
     const pedidos = u.searchParams.get("scope")!.split(" ");
     const G = "https://www.googleapis.com/auth/";
-    /* Los documentos, para editar (Martina aplica lo que se aprueba). */
+    /* Los documentos, para editar (Julieta aplica lo que se aprueba). */
     for (const p of ["drive", "documents", "spreadsheets", "presentations"]) assert.ok(pedidos.includes(G + p), `falta ${p}`);
     /* Correo, formularios y contactos: sólo lectura; nunca para mandar mails. El calendario: leerlo y, desde el 10/12
        (Juan), crear y mover EVENTOS para que Julieta agende; nunca el permiso entero (calendarios, quién los ve). */

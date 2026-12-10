@@ -1,4 +1,4 @@
-/* Lo que Martina hace con las tareas del ERP desde cualquier lado (el agente, los canales, las reuniones, las rutinas).
+/* Lo que Julieta hace con las tareas del ERP desde cualquier lado (el agente, los canales, las reuniones, las rutinas).
    Siempre con una sesión real (`yo`, de base.mjs): la base decide qué se puede, con las mismas reglas que la app. */
 import { config } from "./config.mjs";
 
@@ -22,7 +22,7 @@ export async function miembroPorMail(yo, mail) {
 }
 
 /* ---------- archivos de las tareas (bucket privado `tareas`, carpeta = id de la tarea) ----------
-   Martina sube con la clave de servicio: el audio de donde sacó la tarea queda adjunto, y quien puede ver la tarea
+   Julieta sube con la clave de servicio: el audio de donde sacó la tarea queda adjunto, y quien puede ver la tarea
    lo escucha en «Archivos» (la regla del bucket mira la tarea, supabase/tareas-adjuntos.sql). */
 const urlBase = () => config.supabaseUrl.replace(/\/$/, "");
 const hServicio = () => ({ apikey: config.supabaseServicio, Authorization: `Bearer ${config.supabaseServicio}` });
@@ -91,7 +91,7 @@ export async function crearTarea(yo, t) {
   const responsables = [];
   for (const mail of t.responsableMails ?? []) {
     const id = await miembroPorMail(yo, mail);
-    if (id) responsables.push(id);
+    if (id && !responsables.includes(id)) responsables.push(id);
   }
   const id = nuevoIdTarea();
   const fila = {
@@ -100,7 +100,10 @@ export async function crearTarea(yo, t) {
     nombre: String(t.nombre ?? "").slice(0, 300),
     descripcion: String(t.descripcion ?? "").slice(0, 4000),
     responsables,
+    inicio: /^\d{4}-\d{2}-\d{2}$/.test(t.inicio ?? "") ? t.inicio : null,
     fecha: /^\d{4}-\d{2}-\d{2}$/.test(t.fecha ?? "") ? t.fecha : null,
+    horaInicio: /^([01]\d|2[0-3]):[0-5]\d$/.test(t.horaInicio ?? "") ? t.horaInicio : null,
+    horaFin: /^([01]\d|2[0-3]):[0-5]\d$/.test(t.horaFin ?? "") ? t.horaFin : null,
     prioridad: ["urgent", "high", "normal", "low"].includes(t.prioridad) ? t.prioridad : "normal",
     origen: ["audio", "reunion", "martina", "slack"].includes(t.origen) ? t.origen : "martina",
     creadoPor: t.creadoPor ?? null,
@@ -133,7 +136,7 @@ export async function completarTarea(yo, id) {
   return r.ok && r.datos?.length ? { ok: true, tarea: r.datos[0] } : { error: r.ok ? "ya estaba completada o no se ve" : `HTTP ${r.status}` };
 }
 
-/** Los proyectos activos (id y nombre), para que Martina elija dónde va cada tarea. */
+/** Los proyectos activos (id y nombre), para que Julieta elija dónde va cada tarea. */
 export async function proyectosActivos(yo) {
   const r = await yo.pedir("proyectos", { query: "select=id,nombre,tipo&estado=eq.activo&order=orden.asc&limit=200" });
   return r.ok && Array.isArray(r.datos) ? r.datos : [];

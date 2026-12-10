@@ -2,7 +2,7 @@
 
    Cada 5 minutos busca audios de tareas y comentarios sin transcribir (sql/notas-de-voz.sql), los baja del bucket
    privado `tareas`, los pasa por el Whisper local (audio.mjs: gratis, en el VPS) y guarda el texto en el mismo adjunto.
-   En la app queda debajo del audio («Ver lo que dice»). De a 3 por vuelta para no tapar a Martina cuando le hablan;
+   En la app queda debajo del audio («Ver lo que dice»). De a 3 por vuelta para no tapar a Julieta cuando le hablan;
    si uno falla 3 veces, se deja. MARTINA_NOTAS_DE_VOZ=0 lo apaga. */
 import { rpcServicio } from "./archivo-fathom.mjs";
 import { bajarDeTareas } from "./erp-tareas.mjs";

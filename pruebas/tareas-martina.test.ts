@@ -7,7 +7,7 @@ import {
   type Objetivo, type Plantilla, type Tarea,
 } from "@/lib/tareas/tipos";
 
-/* Proyectos y tareas (Martina, 07/12): lo copiado de Blue Tasks v2 más lo del Gantt de Expansión
+/* Proyectos y tareas (Julieta, 07/12): lo copiado de Blue Tasks v2 más lo del Gantt de Expansión
    (dependencias, inicio→fin, carga por persona). */
 
 const limpiar = (extra: Partial<ReturnType<typeof nucleo.snapshot>> = {}) =>
@@ -98,7 +98,7 @@ test("un proyecto desde la plantilla del Webinar: fechas contadas desde el event
   assert.equal(slugDe("Webinar 20/12", new Set(["webinar-20-12"])), "webinar-20-12-2", "dos con el mismo nombre no comparten link");
 });
 
-test("lo que propone Martina no cuenta en la carga hasta aprobarlo; aprobarlo lo suma y descartarlo lo borra", () => {
+test("lo que propone Julieta no cuenta en la carga hasta aprobarlo; aprobarlo lo suma y descartarlo lo borra", () => {
   limpiar({
     tareas: [
       tareaNueva("p1", "p", "Propuesta 1", { responsables: ["m"], porAprobar: true, origen: "audio", fecha: "2026-12-07" }),
@@ -150,7 +150,7 @@ test("comentar, fijar y seguir", () => {
 
 test("lo que llega en vivo entra sin duplicarse y saca lo borrado", () => {
   limpiar({ tareas: [tareaNueva("a", "p", "A"), tareaNueva("b", "p", "B")] });
-  const nueva: Tarea = tareaNueva("c", "p", "C de Martina", { origen: "martina", porAprobar: true });
+  const nueva: Tarea = tareaNueva("c", "p", "C de Julieta", { origen: "martina", porAprobar: true });
   A.recibir("tareas", [nueva, { ...tarea("a"), nombre: "A cambiada" }], ["b"]);
   A.recibir("tareas", [nueva]);
   const ids = (nucleo.snapshot().tareas ?? []).map((t) => t.id).sort();

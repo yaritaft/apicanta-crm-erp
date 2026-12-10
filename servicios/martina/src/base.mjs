@@ -1,6 +1,6 @@
 /* La base del ERP (Supabase), siempre CON LA SESIÓN DE QUIEN PREGUNTA.
 
-   Martina no lee la base «como sistema». Para cada persona le pide a Supabase una sesión real
+   Julieta no lee la base «como sistema». Para cada persona le pide a Supabase una sesión real
    de esa persona (el mismo mecanismo del link mágico, pero sin mandar ningún mail) y consulta con
    ese token. Así la base le aplica exactamente las mismas reglas que en la app: áreas del tipo
    de cuenta, permisos de más, «sólo lo suyo» de los closers, tareas privadas. Si un closer
@@ -103,7 +103,8 @@ export function comoPersona(email) {
     try { datos = texto ? JSON.parse(texto) : null; } catch { datos = texto; }
     return { ok: r.ok, status: r.status, datos, total: r.headers.get("content-range")?.split("/")[1] ?? null };
   }
-  return { email, pedir };
+  /* La sesión de la persona, para pedirle al ERP algo con sus permisos (/api/martina/metricas). */
+  return { email, pedir, token: () => tokenDe(email) };
 }
 
 /* ---------- el catálogo de tablas (nombres y columnas, no datos) ---------- */

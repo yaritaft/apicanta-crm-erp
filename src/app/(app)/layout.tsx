@@ -19,7 +19,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           <DevolucionGlobal />
           {/* La agenda de resells al día sin recargar: la escribe Calendly desde el servidor. */}
           <ResellsEnVivo />
-          {/* Proyectos y tareas: lo que asigna otro o propone Martina aparece sin recargar. */}
+          {/* Proyectos y tareas: lo que asigna otro o propone Julieta aparece sin recargar. */}
           <TareasEnVivo />
         </Shell>
       </Puerta>

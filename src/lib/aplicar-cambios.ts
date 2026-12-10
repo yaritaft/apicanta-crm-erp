@@ -3,7 +3,7 @@ import { permiteEditar } from "./google-empresa";
 import { conexionDrive, tokenDrive } from "./wiki-drive-servidor";
 
 /* ==================================================================
-   Los cambios que Martina propuso y alguien aprobó en Slack, escritos
+   Los cambios que Julieta propuso y alguien aprobó en Slack, escritos
    en el documento de Drive (pedido de Juan, 08/12). Lo corre el cron
    /api/cron/aplicar-cambios cada minuto. Ver supabase/martina-cambios.sql.
 

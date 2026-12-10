@@ -1,4 +1,4 @@
-/* Las tareas que propone Martina, guardadas en la Mac (datos/propuestas.json) mientras se prueba.
+/* Las tareas que propone Julieta, guardadas en la Mac (datos/propuestas.json) mientras se prueba.
    Todavía NO se escriben en la base: aprobar una tarea en la base le manda un aviso de verdad
    al responsable, y /tareas todavía no está publicada. Cuando Juan Cruz diga, este archivo se
    reemplaza por la tabla `tareas` (porAprobar = true, origen audio/slack). */

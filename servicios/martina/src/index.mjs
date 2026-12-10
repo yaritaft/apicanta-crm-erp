@@ -1,9 +1,12 @@
-/* Martina en Slack: escucha los mensajes directos y las menciones (@Martina), transcribe los
+/* Julieta en Slack: escucha los mensajes directos y las menciones (@Julieta), transcribe los
    audios y se los pasa al agente (agente.mjs), que contesta, lee el ERP con los permisos de
    quien escribe y propone tareas con botones. */
 import { config, enLista, faltantes, hoyAR } from "./config.mjs";
-import { api, bajarArchivo, conectar, equipoDeSlack } from "./slack.mjs";
+import { api, bajarArchivo, conectar, equipoDeSlack, idDeManu, subirArchivo } from "./slack.mjs";
 import { iniciarMemoria } from "./memoria.mjs";
+import { iniciarBorradores, guardarBorradores, versionDeManu, extraerBorradores } from "./borradores.mjs";
+import { iniciarRecordatorios } from "./recordatorios.mjs";
+import { iniciarManual } from "./manual.mjs";
 import { esAudio, transcribir, prepararAudio } from "./audio.mjs";
 import { atender, TABLAS_DE_CANAL } from "./agente.mjs";
 import { cuentaDe, comoPersona, hayBase } from "./base.mjs";
@@ -11,6 +14,8 @@ import * as P from "./propuestas.mjs";
 import { crearRutinas } from "./rutinas.mjs";
 import { contestarConVoz } from "./voz.mjs";
 import { crearCanales } from "./canales.mjs";
+import { crearArchivoSlack } from "./slack-archivo.mjs";
+import { contarNovedades } from "./novedades.mjs";
 import { crearReuniones } from "./reuniones.mjs";
 import { crearQcSlack } from "./qc-slack.mjs";
 import { crearArchivoFathom } from "./archivo-fathom.mjs";
@@ -44,21 +49,127 @@ const yo = await api("auth.test");
 log(`Soy ${yo.user} (${yo.user_id}) en ${yo.team}. Modelo: ${config.modelo}. Base: ${hayBase() ? "conectada" : "sin conectar"}. Escribe en el ERP: ${config.escribeERP ? "sí" : "no"}.${config.soloPara.length ? ` En prueba: sólo para ${config.soloPara.length} persona(s).` : ""}`);
 
 await iniciarMemoria({ elEquipo, log });
+await iniciarBorradores({ log });
+/* Recordatorios programados: cada minuto manda los que tocan, por privado y una línea por mensaje (como escribe ella). */
+async function mandarPrivado(slackId, texto, canal = null) {
+  const destino = canal ?? (await api("conversations.open", { users: slackId })).channel?.id;
+  if (!destino) throw new Error(`no pude abrir el privado con ${slackId}`);
+  for (const parte of String(texto).split("\n").map((l) => l.trim()).filter(Boolean)) await api("chat.postMessage", { channel: destino, text: parte });
+}
+iniciarRecordatorios({ log, enviar: (slackId, texto) => mandarPrivado(slackId, texto) });
 
 const vistos = new Set();
 const rutinas = crearRutinas({ api, elEquipo, log });
-const canales = crearCanales({ api, elEquipo, yoId: yo.user_id, log });
+const canales = crearCanales({ api, elEquipo, yoId: yo.user_id, log, responder: (x) => responderPregunta(x) });
+const archivoSlack = crearArchivoSlack({ api, elEquipo, yoId: yo.user_id, log });
+/* Buscar en los canales: el archivo entero de Supabase; si no anda, lo de los últimos 14 días del disco. */
+const buscarEn = (slackId) => async (q) => { const r = await archivoSlack.buscar(slackId, q).catch((e) => ({ error: e.message })); return r.error ? canales.buscar(slackId, q) : r; };
+const ventasDe = (slackId) => Object.assign((desde, hasta) => archivoSlack.ventasDelCanal(slackId, desde, hasta), { aviso: (b) => archivoSlack.avisoDe(slackId, b) });
 const reuniones = crearReuniones({ api, elEquipo, log });
 const qc = crearQcSlack({ api, log });
 const cerebro = crearCerebro({ log, canales });
 const cambiosDocs = crearCambios({ log });
 const qcAnalisis = crearQcAnalisis({ log, cerebro });
 const notasDeVoz = crearNotasDeVoz({ log });
+/* Las habilidades que le enseñan (manual.mjs): corren como quien se las enseñó y le llegan como borrador (o directo). */
+const manualVivo = iniciarManual({ log,
+  correr: async (h, disparo) => {
+    const gente = await elEquipo();
+    const duenio = gente.find((p) => (p.mail ?? "").toLowerCase() === String(h.duenio ?? "").toLowerCase());
+    if (!duenio) throw new Error(`no encuentro en Slack a ${h.duenio}`);
+    const cuenta = hayBase() ? await cuentaDe(h.duenio).catch(() => null) : null;
+    const correcciones = (h.correcciones ?? []).slice(-8).map((c) => `- ${c.texto}`).join("\n");
+    const texto = `[Habilidad programada: nadie te está escribiendo ahora] Toca tu habilidad «${h.nombre}», que te enseñó ${h.creadoPor ?? duenio.nombre}.
+Instrucciones: ${h.texto}${correcciones ? `\nCorrecciones que te hicieron (respetalas):\n${correcciones}` : ""}${disparo ? `\nLo que la disparó: ${disparo}` : ""}
+Hacela ahora con tus herramientas. Tu respuesta final es EXACTAMENTE el mensaje que le va a llegar a ${h.paraNombre ?? duenio.nombre}: sin contar lo que hiciste, sin preguntas, sin «avisale a». Si no hay nada que mandar, respondé sólo: NADA`;
+    const r = await atender({ clave: `habilidad:${h.id}:${Date.now()}`, texto, persona: { nombre: duenio.nombre, mail: duenio.mail, cuenta }, equipoSlack: gente,
+      hoy: hoyAR(), lugar: "privado", slackId: duenio.id, esDirector: true, autonomo: false, fuente: `habilidad ${h.id}`,
+      buscarCanales: buscarEn(duenio.id), ventasCanal: ventasDe(duenio.id), cerebro, cambiosDocs });
+    return r.texto;
+  },
+  entregar: async (h, texto) => {
+    if (h.modo === "directo" && h.para) return mandarPrivado(h.para, texto);
+    const gente = await elEquipo();
+    const duenio = gente.find((p) => (p.mail ?? "").toLowerCase() === String(h.duenio ?? "").toLowerCase());
+    const destino = h.duenioSlack ?? duenio?.id;
+    const canal = config.canalManu && (h.duenio ?? "").toLowerCase() === config.editorBorradores ? config.canalManu : null;
+    if (!h.para || h.para === destino) return mandarPrivado(destino, `${h.nombre}:\n${texto}`, canal);
+    /* Para otro: como borrador «avisale a X:», así si lo corrige y lo pega, aprende cómo lo manda él. */
+    const borrador = `tu habilidad «${h.nombre}» (si está bien, mandáselo; si lo cambiás, pegame cómo quedó)\navisale a ${String(h.paraNombre ?? "").split(" ")[0]}:\n${texto}`;
+    if (config.nivel < 2) await guardarBorradores(borrador, { origen: `habilidad ${h.id}` }).catch((e) => log(`Borradores: ${e.message}`));
+    return mandarPrivado(destino, borrador, canal);
+  },
+});
+const nombresDeCanal = new Map();
+async function nombreDeCanal(id) {
+  if (!nombresDeCanal.has(id)) nombresDeCanal.set(id, (await api("conversations.info", { channel: id }).catch(() => null))?.channel?.name ?? "");
+  return nombresDeCanal.get(id);
+}
+
 const archivo = crearArchivoFathom({ log, alGuardar: () => reuniones.correr().catch(() => {}) });
+
+async function subirLosArchivos(archivos, { canal, hilo, comentario }) {
+  for (const a of archivos ?? []) {
+    await subirArchivo({ canal, hilo, nombre: a.nombre, bytes: a.bytes, comentario })
+      .catch((e) => log(`No pude subir ${a.nombre}: ${e.message}`));
+  }
+}
+
+/* Soporte (Juan, 10/12: «que Juli pueda responder estas cosas tal cual lo hizo Lili y dar soporte al equipo con todo lo
+   que pueda resolver así»): el vigía de canales vio una pregunta al equipo que ella puede contestar (sin que la mencionen).
+   Contesta como quien preguntó la vería en el ERP (su sesión, sus permisos) y sólo con herramientas de leer.
+   En prueba no escribe en el canal: les manda a quienes la prueban lo que habría contestado, con el archivo. */
+async function responderPregunta({ canal, nombreCanal, msg, pregunta, prueba, testers = [] }) {
+  const gente = await elEquipo();
+  const autor = gente.find((p) => p.id === msg.user);
+  if (!autor) return;
+  const cuenta = hayBase() ? await cuentaDe(autor.mail).catch(() => null) : null;
+  const hilo = msg.hilo || msg.ts;
+  const r = await atender({
+    clave: `soporte:${canal}:${hilo}`, texto: `[${autor.nombre} preguntó en ${nombreCanal}, sin mencionarte; contestale en el hilo como alguien del equipo, corto]\n${pregunta || msg.texto}`,
+    lugar: "canal", hoy: hoyAR(), equipoSlack: gente, slackId: autor.id, esDirector: enLista(config.directores, autor), cerebro, cambiosDocs, soporte: true,
+    persona: { nombre: autor.nombre, mail: autor.mail, cuenta },
+  });
+  log(`Soporte en ${nombreCanal} a ${autor.nombre}: ${r.archivos.length} archivo(s), tablas [${r.tablas.join(", ")}]${prueba ? " (prueba)" : ""}.`);
+  const sensible = r.tablas.some((t) => !TABLAS_DE_CANAL.has(t));
+  const partes = r.texto.split("\n").map((l) => l.trim()).filter(Boolean);
+  if (prueba) {
+    for (const p of gente.filter((g) => config.informesPara.includes(g.mail) && testers.includes(g.id))) {
+      const dm = (await api("conversations.open", { users: p.id })).channel.id;
+      await api("chat.postMessage", { channel: dm, text: `_(prueba) en ${nombreCanal} ${autor.nombre} preguntó:_\n>${legibleCorto(msg.texto)}\n_le habría contestado en el hilo${sensible ? " (sólo a él/ella, es info que no ve todo el canal)" : ""}:_\n${partes.join("\n")}` });
+      await subirLosArchivos(r.archivos, { canal: dm });
+    }
+    return;
+  }
+  if (sensible) {
+    const dm = (await api("conversations.open", { users: autor.id })).channel.id;
+    for (const parte of partes) await api("chat.postMessage", { channel: dm, text: parte });
+    await subirLosArchivos(r.archivos, { canal: dm });
+    await api("chat.postMessage", { channel: canal, thread_ts: hilo, text: `<@${autor.id}> te lo mandé por privado 🫶` });
+    return;
+  }
+  for (const [i, parte] of partes.entries()) {
+    if (i) await new Promise((ok) => setTimeout(ok, Math.min(2200, 500 + parte.length * 25)));
+    await api("chat.postMessage", { channel: canal, thread_ts: hilo, text: parte });
+  }
+  await subirLosArchivos(r.archivos, { canal, hilo });
+}
+const legibleCorto = (t) => String(t ?? "").replace(/\n/g, " ").slice(0, 400);
 
 async function atenderMensaje(ev) {
   if (ev.bot_id || ev.user === yo.user_id) return;
   if (ev.subtype && ev.subtype !== "file_share") return;
+  /* Manu le escribe por privado: la charla sigue en #test-julieta (copia de lo que escribió + la respuesta ahí), para
+     que Juan pueda auditar todo (Juan, 10/12). */
+  if (ev.channel_type === "im" && config.canalManu && ev.user === await idDeManu()) {
+    const clavePriv = `${ev.channel}:${ev.ts}`;
+    if (vistos.has(clavePriv)) return;
+    vistos.add(clavePriv);
+    const archivos = (ev.files ?? []).length ? ` _(con ${ev.files.length} archivo(s))_` : "";
+    const copia = await api("chat.postMessage", { channel: config.canalManu, text: `_Manu me escribió por privado:_\n>${String(ev.text ?? "").replace(/\n/g, "\n>")}${archivos}` });
+    await api("chat.postMessage", { channel: ev.channel, text: "te contesto en #test-julieta 🙌" }).catch(() => {});
+    ev = { ...ev, channel: config.canalManu, channel_type: "group", ts: copia.ts, thread_ts: undefined };
+  }
   const clave = `${ev.channel}:${ev.ts}`;
   if (vistos.has(clave)) return;
   vistos.add(clave);
@@ -66,6 +177,8 @@ async function atenderMensaje(ev) {
   const gente = await elEquipo();
   const autor = gente.find((p) => p.id === ev.user);
   if (config.soloPara.length && !config.soloPara.includes(autor?.mail ?? "")) {
+    /* En el canal con Manu puede haber otros mirando (Yari): ahí no les contesta, ni siquiera el «estoy en prueba». */
+    if (config.canalManu && ev.channel === config.canalManu) return;
     await api("chat.postMessage", { channel: ev.channel, thread_ts: ev.thread_ts ?? ev.ts,
       text: `hola${autor?.nombre ? ` ${autor.nombre.split(" ")[0]}` : ""}!\ntodavía estoy en prueba con Juan Cruz\nen unos días ya me vas a poder mandar audios y mensajes 🫶` });
     return;
@@ -104,16 +217,28 @@ async function atenderMensaje(ev) {
     return;
   }
 
-  const lugar = ev.channel_type === "im" ? "privado" : "canal";
+  const lugar = ev.channel_type === "im" || (config.canalManu && ev.channel === config.canalManu) ? "privado" : "canal";
+
+  /* Nivel 1: si Manu pega cómo le mandó finalmente un borrador a alguien, se guarda al lado del borrador para que
+     Julieta aprenda cómo escribe él (borradores.mjs). No hace falta contestar: una reacción alcanza. */
+  if (config.nivel < 2 && lugar === "privado" && !transcripto && (autor?.mail ?? "") === config.editorBorradores) {
+    const v = await versionDeManu(texto).catch((e) => { log(`Versión de Manu: ${e.message}`); return null; });
+    if (v) {
+      log(`Manu devolvió su versión del borrador para ${v.para}: ${v.igual ? "igual" : "cambiada"}${v.juntando ? " (otra parte)" : ""}.`);
+      await api("reactions.remove", { channel: ev.channel, timestamp: ev.ts, name: "eyes" }).catch(() => {});
+      await api("reactions.add", { channel: ev.channel, timestamp: ev.ts, name: v.igual ? "white_check_mark" : "brain" }).catch(() => {});
+      return;
+    }
+  }
   let cuenta = null;
   if (hayBase()) cuenta = await cuentaDe(autor?.mail).catch((e) => { log(`Cuenta de ${autor?.nombre}: ${e.message}`); return null; });
   const r = await atender({
     clave: `${ev.channel}:${hilo}`, texto, esAudio: Boolean(transcripto), audios: crudos, lugar, hoy: hoyAR(), equipoSlack: gente,
     slackId: ev.user, autonomo: enLista(config.autonomos, autor), esDirector: enLista(config.directores, autor),
-    buscarCanales: (q) => canales.buscar(ev.user, q), cerebro, cambiosDocs,
+    buscarCanales: buscarEn(ev.user), ventasCanal: ventasDe(ev.user), cerebro, cambiosDocs, correrHabilidad: (id) => manualVivo.correrAhora(id),
     persona: { nombre: autor?.nombre ?? "alguien del equipo", mail: autor?.mail ?? "", cuenta },
   });
-  log(`Mensaje de ${autor?.nombre ?? ev.user} (${lugar}): ${r.propuestas.length} propuesta(s), tablas [${r.tablas.join(", ")}]${r.cambios.length ? `, ${r.cambios.join(", ")}` : ""}. Tokens: ${r.uso.input_tokens} entrada (${r.uso.cache_read_input_tokens} de caché), ${r.uso.output_tokens} salida.`);
+  log(`Mensaje de ${autor?.nombre ?? ev.user} (${lugar}): ${r.propuestas.length} propuesta(s), tablas [${r.tablas.join(", ")}]${r.cambios.length ? `, ${r.cambios.join(", ")}` : ""}, herramientas [${r.usadas.join(", ")}]. Tokens: ${r.uso.input_tokens} entrada (${r.uso.cache_read_input_tokens} de caché), ${r.uso.output_tokens} salida.`);
 
   /* En un canal, si la respuesta usó datos que no son de tareas (alumnos, cobros…), le llega sólo a quien preguntó. */
   const sensible = lugar === "canal" && r.tablas.some((t) => !TABLAS_DE_CANAL.has(t));
@@ -124,7 +249,10 @@ async function atenderMensaje(ev) {
     ? api("chat.postEphemeral", { channel: ev.channel, user: ev.user, thread_ts: hilo, text })
     : api("chat.postMessage", { channel: ev.channel, thread_ts: hilo, text });
   /* Si le hablaron con un audio (o le piden audio), contesta con notas de voz; si no se puede, va el texto. */
-  const quiereAudio = Boolean(transcripto) || /\b(mand[aá]me|pas[aá]me|decime|respond[eé]me|contest[aá]me)\b[^.?!]*\baudio\b/i.test(texto);
+  /* Los borradores para Manu son para copiar y pegar: siempre en texto. */
+  const hayBorrador = extraerBorradores(r.texto).length > 0;
+  if (hayBorrador && config.nivel < 2) await guardarBorradores(r.texto, { origen: lugar }).catch((e) => log(`Borradores: ${e.message}`));
+  const quiereAudio = !hayBorrador && Boolean(transcripto) || !hayBorrador && /\b(mand[aá]me|pas[aá]me|decime|respond[eé]me|contest[aá]me)\b[^.?!]*\baudio\b/i.test(texto);
   let pendientes = partes;
   if (quiereAudio && !sensible) {
     if (transcripto) { await enviar(partes[0]); pendientes = partes.slice(1); }
@@ -135,6 +263,8 @@ async function atenderMensaje(ev) {
     if (i) await new Promise((ok) => setTimeout(ok, Math.min(2200, 500 + parte.length * 25)));
     await enviar(parte);
   }
+  /* Los archivos que adjuntó (un contrato): en el hilo, o por privado si la respuesta era sólo para quien preguntó. */
+  await subirLosArchivos(r.archivos, sensible ? { canal: (await api("conversations.open", { users: ev.user })).channel.id } : { canal: ev.channel, hilo });
   if (sensible) await api("chat.postMessage", { channel: ev.channel, thread_ts: hilo, text: "te lo mandé sólo a vos, es info que no ve todo el canal 🫶" });
 
   for (const t of r.propuestas) {
@@ -185,9 +315,9 @@ async function pasarAlERP(t, quien) {
   const yo = await erpDe(quien);
   if (!yo) return "sin cuenta";
   const resp = t.responsable ? await miembroDelERP(yo, t.responsable) : null;
-  const fila = { id: t.id, proyectoId: config.proyectoPorDefecto, nombre: t.titulo, descripcion: t.detalle ?? "",
+  const fila = { id: t.id, proyectoId: t.proyectoId || config.proyectoPorDefecto, nombre: t.titulo, descripcion: t.detalle ?? "",
     responsables: resp ? [resp] : [], fecha: t.fecha || null, prioridad: t.prioridad ?? "normal",
-    origen: t.origen === "audio" ? "audio" : "martina", propuestaDe: t.propuestaDe ?? null, adjuntos: t.adjuntos ?? [] };
+    origen: t.origen === "audio" || t.origen === "reunion" ? t.origen : "martina", propuestaDe: t.propuestaDe ?? null, adjuntos: t.adjuntos ?? [] };
   const r = await yo.pedir("tareas", { method: "POST", body: fila, prefer: "return=minimal" });
   return r.ok ? "ok" : `error ${r.status}`;
 }
@@ -265,8 +395,16 @@ conectar(async (sobre) => {
   if (sobre.type === "events_api") {
     const ev = sobre.payload?.event;
     if (!ev) return;
-    if (ev.type === "message" && ["channel", "group"].includes(ev.channel_type)) await canales.anotar(ev).catch((e) => log(`Canales: ${e.message}`));
-    if (ev.type === "app_mention" || (ev.type === "message" && ev.channel_type === "im")) await atenderMensaje(ev);
+    if (ev.type === "message" && ["channel", "group"].includes(ev.channel_type)) {
+      await canales.anotar(ev).catch((e) => log(`Canales: ${e.message}`));
+      archivoSlack.guardar(ev).catch((e) => log(`Archivo de Slack: ${e.message}`));
+      if (!ev.bot_id && !ev.subtype && ev.user !== yo.user_id) {
+        const autor = (await elEquipo()).find((p) => p.id === ev.user)?.nombre;
+        manualVivo.alMensajeDeCanal(await nombreDeCanal(ev.channel), ev, autor).catch((e) => log(`Manual: ${e.message}`));
+      }
+    }
+    const enCanalManu = Boolean(config.canalManu) && ev.channel === config.canalManu;
+    if (ev.type === "app_mention" || (ev.type === "message" && (ev.channel_type === "im" || enCanalManu))) await atenderMensaje(ev);
   } else if (sobre.type === "interactive" && sobre.payload?.type === "block_actions") {
     await atenderBoton(sobre.payload);
   } else if (sobre.type === "interactive" && sobre.payload?.type === "view_submission" && sobre.payload.view?.callback_id === "editar_tarea") {
@@ -275,6 +413,24 @@ conectar(async (sobre) => {
 }, log);
 rutinas.arrancar();
 canales.arrancar();
+archivoSlack.arrancar();
+/* Lo nuevo que aprendió, se lo cuenta a Manu (una vez), un rato después de arrancar. */
+setTimeout(() => contarNovedades({ log,
+  contar: async (texto) => {
+    const gente = await elEquipo();
+    const manu = gente.find((p) => (p.mail ?? "").toLowerCase() === config.editorBorradores);
+    if (!manu) throw new Error("no encuentro a Manu en Slack");
+    const cuenta = hayBase() ? await cuentaDe(manu.mail).catch(() => null) : null;
+    const r = await atender({ clave: `novedades:${Date.now()}`, texto, persona: { nombre: manu.nombre, mail: manu.mail, cuenta }, equipoSlack: gente,
+      hoy: hoyAR(), lugar: "privado", slackId: manu.id, esDirector: true, autonomo: false, fuente: "novedades",
+      buscarCanales: buscarEn(manu.id), ventasCanal: ventasDe(manu.id), cerebro, cambiosDocs });
+    return r.texto;
+  },
+  mandar: async (msg) => {
+    const manu = (await elEquipo()).find((p) => (p.mail ?? "").toLowerCase() === config.editorBorradores);
+    return mandarPrivado(manu.id, msg, config.canalManu || null);
+  },
+}).catch((e) => log(`Novedades: ${e.message}`)), 90_000);
 reuniones.arrancar();
 qc.arrancar();
 archivo.arrancar();

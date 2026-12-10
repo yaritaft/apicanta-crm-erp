@@ -3,10 +3,10 @@
    Las reglas que no dependen de quién escribe (historial, avisos,
    cerrar subtareas, «ya podés arrancar») las hace la base con sus
    disparadores (supabase/proyectos.sql): así valen igual desde la app,
-   desde Martina o desde Slack. Acá se repite en memoria sólo lo que la
+   desde Julieta o desde Slack. Acá se repite en memoria sólo lo que la
    pantalla tiene que ver al instante.
    A la base va sólo lo que cambió (update), nunca la fila entera: otra
-   pestaña o Martina pueden estar tocando la misma tarea.
+   pestaña o Julieta pueden estar tocando la misma tarea.
    ================================================================== */
 import { nucleo, nuevoId } from "@/lib/store";
 import type { Adjunto, EstadoApp, ID } from "@/lib/types";
@@ -149,7 +149,7 @@ export const accionesTareas = {
     accionesTareas.editarTarea(id, { seguidores });
   },
 
-  /* ---------- lo que propone Martina ---------- */
+  /* ---------- lo que propone Julieta ---------- */
   aprobar(ids: ID[]) {
     accionesTareas.editarTareas(ids, { porAprobar: false });
   },
@@ -287,7 +287,7 @@ export const accionesTareas = {
   },
 
   /* ---------- en vivo ----------
-     Lo que llegó por Realtime (lo que cargó otro, lo que creó Martina, lo que cerró
+     Lo que llegó por Realtime (lo que cargó otro, lo que creó Julieta, lo que cerró
      un disparador): entra a la memoria sin volver a escribirse. */
   recibir(tabla: TablaDeTareas, filas: { id: ID }[], borrados: ID[] = []) {
     const e = snapshot();

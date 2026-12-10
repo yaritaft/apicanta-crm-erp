@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { nubeServidor } from "@/lib/servidor";
 import { pasadaGoogle } from "@/lib/google-correo-servidor";
 
-/* Cada 15 minutos: el correo y el calendario de la cuenta de Google de la empresa a Supabase y al cerebro de Martina
+/* Cada 15 minutos: el correo y el calendario de la cuenta de Google de la empresa a Supabase y al cerebro de Julieta
    (sólo lectura; ver lib/google-correo-servidor.ts). Sin el Google de la empresa conectado, no hace nada. */
 
 export const runtime = "nodejs";

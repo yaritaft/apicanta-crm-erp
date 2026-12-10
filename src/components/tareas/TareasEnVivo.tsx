@@ -9,7 +9,7 @@ import type { ID } from "@/lib/types";
 
 /* ==================================================================
    Proyectos y tareas al día sin recargar, como Blue Tasks: lo que cambia otro (una tarea
-   que te asignan, un comentario, lo que propone Martina desde un audio o Slack, lo que
+   que te asignan, un comentario, lo que propone Julieta desde un audio o Slack, lo que
    arma un disparador) entra a la memoria apenas pasa. Como ResellsEnVivo: se escucha cada
    tabla por Realtime (la publicación la suma supabase/proyectos.sql) y al conectarse o
    volver a la pestaña se trae todo, por lo que llegó con la pantalla dormida. Lo que
