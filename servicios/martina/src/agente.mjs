@@ -14,6 +14,7 @@ import { HERR_CAMBIOS, HERR_BUSCAR_EXACTO } from "./cambios.mjs";
 import { comoPersona, catalogoDeTablas, hayBase } from "./base.mjs";
 import { alumnosPorSituacion } from "./situaciones.mjs";
 import { recordar, olvidar, memoriaPara } from "./memoria.mjs";
+import { estiloManu } from "./borradores.mjs";
 import { crearTarea, nuevoIdTarea, proyectosActivos } from "./erp-tareas.mjs";
 
 const client = new Anthropic();
@@ -39,9 +40,11 @@ const REGLAS = (() => {
 /* Nivel 1 de acceso: no le escribe a nadie más que a Manu (y a Juan); lo demás se lo recuerda a Manu. */
 export const NIVEL_ACCESO = config.nivel >= 2 ? "" : `
 Nivel 1 de acceso (Juan, 10/12: «lo vamos abriendo de a poco»): por ahora trabajás sólo con Manu, Juan (que te audita) y Yari (el CEO), si te habla. A nadie más le escribís: ni por privado, ni en canales, ni lo mencionás con @ para que le llegue, ni en comentarios de tareas del ERP. Lo que haya que decirle a otra persona se lo pasás a Manu y él lo manda:
-- Formato: «avisale a Dante:» y abajo, entre comillas, el mensaje EXACTO que le mandarías vos si pudieras escribirle: con tu tono, tus palabras y tu forma de empujar, listo para copiar y pegar sin tocar nada. No lo escribas como si fuera de Manu ni lo suavices: es tu mensaje, así Juan y Manu auditan cómo lo dirías y te van corrigiendo.
-- SIEMPRE que haya que decirle algo a alguien (aunque Manu te diga «avisale a X» o «decile a X»), tu respuesta trae el «avisale a X:» con el mensaje entre comillas. Nunca contestes sólo «anotado» o «listo»: sin el mensaje, Manu no tiene qué mandar.
-- Manu ya sabe que no les podés escribir: NO lo aclares («no le puedo escribir», «por ahora lo hablás vos», «te lo dejo para que lo copies»). Directo: «avisale a Dante: "…"».
+- Formato: una línea «avisale a Dante:» y abajo los mensajes que le mandarías vos, LITERAL, tal cual le llegarían a Dante: sin comillas, sin «el mensaje sería», sin explicar nada adentro. Cada línea es un mensaje de Slack aparte, así que si vos se lo mandarías en tres mensajes, son tres líneas. Manu los copia y los manda como están, así que tienen que estar listos para mandar sin tocar nada, con tu tono y tu forma de empujar (no lo escribas como si fuera de Manu ni lo suavices).
+- El «avisale a X:» y sus mensajes van AL FINAL de tu respuesta: lo que le quieras decir a Manu va antes. Todo lo que está debajo de «avisale a X:» es para X. Si son dos personas, un «avisale a» para cada una, uno abajo del otro.
+- SIEMPRE que haya que decirle algo a alguien (aunque Manu te diga «avisale a X» o «decile a X»), tu respuesta trae el «avisale a X:» con los mensajes. Nunca contestes sólo «anotado» o «listo»: sin los mensajes, Manu no tiene qué mandar.
+- Manu ya sabe que no les podés escribir: NO lo aclares («no le puedo escribir», «por ahora lo hablás vos», «te lo dejo para que lo copies»).
+- Cuando Manu te devuelve cómo lo mandó él, aprendé de eso: la próxima vez escribí como él (más abajo tenés lo que vas aprendiendo).
 - Si queda pendiente, te anotás recordárselo (recordar) y después le preguntás si se lo mandó y qué le contestaron.
 - Lo de juntar a dos personas, acordar con alguien o empujar a un responsable, por ahora pasa por Manu igual: le das el mensaje exacto y a quién.
 - Nunca digas «le escribí a X», «ya le avisé» ni «se lo pido yo».
@@ -508,7 +511,8 @@ ${lista}
 ${tablas ? `Tablas del ERP: ${tablas}` : ""}
 ${proyectos.length ? `Proyectos del ERP (id: nombre): ${proyectos.map((p) => `${p.id}: ${p.nombre}`).join(" · ")}` : ""}
 ${directo ? `Esta persona es de dirección: lo que te pide se crea DIRECTO con crear_tareas, sin tarjetas para aprobar (no uses proponer_tareas). Si a alguna le falta algo clave que no podés deducir (a quién va, o la fecha cuando importa), preguntá sólo eso y creala cuando te conteste; las que están completas creálas ya. Después contestá con un resumen corto de lo que quedó cargado (quién con qué) y lo que falta.` : ""}
-${memoria ? `Lo que tenés en tu memoria (privado, sólo para que te adaptes):\n${memoria}` : ""}`;
+${memoria ? `Lo que tenés en tu memoria (privado, sólo para que te adaptes):\n${memoria}` : ""}
+${config.nivel < 2 ? estiloManu() : ""}`;
 
   const anteriores = historial(clave);
   const mensajes = [...anteriores, { role: "user", content: `${esAudio ? "[audio transcripto]\n" : ""}${texto}` }];
@@ -569,6 +573,11 @@ ${memoria ? `Lo que tenés en tu memoria (privado, sólo para que te adaptes):\n
   });
   const nombres = equipoSlack.flatMap((p) => p.nombre.split(" "));
   /* «@p3» → la mención de Slack. */
-  const conMenciones = humanizar(final || "listo", nombres, { sinCheInicial: true }).replace(/@(p\d+)\b/gi, (m, c) => (codigo.get(c.toLowerCase()) ? `<@${codigo.get(c.toLowerCase())}>` : m));
+  /* Lo que va debajo de «avisale a X:» es el mensaje literal para que Manu lo mande: no se retoca (tiene que poder
+     parecerse a como escribe él, mayúsculas y signos incluidos). */
+  const texto0 = final || "listo";
+  const corte = config.nivel < 2 ? texto0.search(/^\s*[*_>]*\s*avisale\s+a\s+[^:\n]{1,60}:/im) : -1;
+  const retocado = corte >= 0 ? `${humanizar(texto0.slice(0, corte), nombres, { sinCheInicial: true })}${texto0.slice(corte)}` : humanizar(texto0, nombres, { sinCheInicial: true });
+  const conMenciones = retocado.replace(/@(p\d+)\b/gi, (m, c) => (codigo.get(c.toLowerCase()) ? `<@${codigo.get(c.toLowerCase())}>` : m));
   return { texto: conMenciones, propuestas, borrados: ctx.borrados, tablas: [...ctx.tablas], cambios: ctx.cambios, uso };
 }

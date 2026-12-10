@@ -4,6 +4,7 @@
 import { config, enLista, faltantes, hoyAR } from "./config.mjs";
 import { api, bajarArchivo, conectar, equipoDeSlack } from "./slack.mjs";
 import { iniciarMemoria } from "./memoria.mjs";
+import { iniciarBorradores, guardarBorradores, versionDeManu, extraerBorradores } from "./borradores.mjs";
 import { esAudio, transcribir, prepararAudio } from "./audio.mjs";
 import { atender, TABLAS_DE_CANAL } from "./agente.mjs";
 import { cuentaDe, comoPersona, hayBase } from "./base.mjs";
@@ -44,6 +45,7 @@ const yo = await api("auth.test");
 log(`Soy ${yo.user} (${yo.user_id}) en ${yo.team}. Modelo: ${config.modelo}. Base: ${hayBase() ? "conectada" : "sin conectar"}. Escribe en el ERP: ${config.escribeERP ? "sí" : "no"}.${config.soloPara.length ? ` En prueba: sólo para ${config.soloPara.length} persona(s).` : ""}`);
 
 await iniciarMemoria({ elEquipo, log });
+await iniciarBorradores({ log });
 
 const vistos = new Set();
 const rutinas = crearRutinas({ api, elEquipo, log });
@@ -107,6 +109,18 @@ async function atenderMensaje(ev) {
   }
 
   const lugar = ev.channel_type === "im" || (config.canalManu && ev.channel === config.canalManu) ? "privado" : "canal";
+
+  /* Nivel 1: si Manu pega cómo le mandó finalmente un borrador a alguien, se guarda al lado del borrador para que
+     Julieta aprenda cómo escribe él (borradores.mjs). No hace falta contestar: una reacción alcanza. */
+  if (config.nivel < 2 && lugar === "privado" && !transcripto && (autor?.mail ?? "") === config.editorBorradores) {
+    const v = await versionDeManu(texto).catch((e) => { log(`Versión de Manu: ${e.message}`); return null; });
+    if (v) {
+      log(`Manu devolvió su versión del borrador para ${v.para}: ${v.igual ? "igual" : "cambiada"}${v.juntando ? " (otra parte)" : ""}.`);
+      await api("reactions.remove", { channel: ev.channel, timestamp: ev.ts, name: "eyes" }).catch(() => {});
+      await api("reactions.add", { channel: ev.channel, timestamp: ev.ts, name: v.igual ? "white_check_mark" : "brain" }).catch(() => {});
+      return;
+    }
+  }
   let cuenta = null;
   if (hayBase()) cuenta = await cuentaDe(autor?.mail).catch((e) => { log(`Cuenta de ${autor?.nombre}: ${e.message}`); return null; });
   const r = await atender({
@@ -126,7 +140,10 @@ async function atenderMensaje(ev) {
     ? api("chat.postEphemeral", { channel: ev.channel, user: ev.user, thread_ts: hilo, text })
     : api("chat.postMessage", { channel: ev.channel, thread_ts: hilo, text });
   /* Si le hablaron con un audio (o le piden audio), contesta con notas de voz; si no se puede, va el texto. */
-  const quiereAudio = Boolean(transcripto) || /\b(mand[aá]me|pas[aá]me|decime|respond[eé]me|contest[aá]me)\b[^.?!]*\baudio\b/i.test(texto);
+  /* Los borradores para Manu son para copiar y pegar: siempre en texto. */
+  const hayBorrador = extraerBorradores(r.texto).length > 0;
+  if (hayBorrador && config.nivel < 2) await guardarBorradores(r.texto, { origen: lugar }).catch((e) => log(`Borradores: ${e.message}`));
+  const quiereAudio = !hayBorrador && Boolean(transcripto) || !hayBorrador && /\b(mand[aá]me|pas[aá]me|decime|respond[eé]me|contest[aá]me)\b[^.?!]*\baudio\b/i.test(texto);
   let pendientes = partes;
   if (quiereAudio && !sensible) {
     if (transcripto) { await enviar(partes[0]); pendientes = partes.slice(1); }

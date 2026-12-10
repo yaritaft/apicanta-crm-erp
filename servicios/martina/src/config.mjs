@@ -76,6 +76,8 @@ export const config = {
   /* El canal privado con Manu (#test-julieta, Juan 10/12): ahí le escribe lo de la rutina y los recordatorios, y Juan
      audita y corrige. Le contesta todo lo que se escriba ahí, sin hace falta mencionarla, como en un privado. */
   canalManu: (env.MARTINA_CANAL_MANU || "").trim(),
+  /* Quién edita y manda los borradores de Nivel 1 (Julieta aprende de sus versiones). */
+  editorBorradores: (env.MARTINA_EDITOR || "manuel@apicanta.com").trim().toLowerCase(),
   rutinaMaxEmpujones: Number(env.MARTINA_RUTINA_MAX || 8),
   /* Con quiénes Julieta crea las tareas directo, sin tarjetas para aprobar (Juan, 07/12: «cuando Yari mande un audio con todas las tareas,
      que no le pregunte para aprobar cada tarea»). Nombres o mails de Slack, separados por coma; se compara por el comienzo del nombre. */

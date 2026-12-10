@@ -11,6 +11,7 @@
    Mientras Julieta está en prueba (MARTINA_SOLO con alguien), nada de esto le llega al equipo: todo va a quienes la prueban,
    con una línea arriba que dice a quién le habría llegado. Los datos se leen con la sesión de MARTINA_RUTINA_COMO (un dueño),
    así que respeta los permisos de la base como cualquier pregunta. */
+import { guardarBorradores } from "./borradores.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { config, DATOS, hoyAR } from "./config.mjs";
@@ -124,6 +125,7 @@ export function crearRutinas({ api, elEquipo, log }) {
          Lo de los demás es «avisale a X» con el mensaje exacto que ella le mandaría. */
       const nivel1 = config.nivel < 2 && Boolean(coo || config.canalManu);
       const entregar = async (destino, nombre, texto) => {
+        if (nivel1) await guardarBorradores(texto, { origen: "rutina" });
         if (nivel1 && config.canalManu) await enviarACanal(api, config.canalManu, texto);
         else if (nivel1) {
           await enviar(api, coo.id, texto);
@@ -133,7 +135,7 @@ export function crearRutinas({ api, elEquipo, log }) {
       };
       /* Lo que en nivel 2 es un mensaje a la persona, en nivel 1 es un recordatorio para Manu. */
       const pedirA = (m, pedido) => nivel1
-        ? `Escribile a Manu «avisale a ${primerNombre(m.nombre)}:» y abajo, entre comillas, el mensaje EXACTO que le mandarías vos a ${m.nombre} (sin aclarar que no le podés escribir, Manu ya lo sabe; no lo escribas como si fuera de Manu). El mensaje: escribile ${pedido}`
+        ? `Escribile a Manu «avisale a ${primerNombre(m.nombre)}:» y abajo, sin comillas, los mensajes LITERALES que le mandarías vos a ${m.nombre}, una línea por mensaje de Slack (sin aclarar que no le podés escribir, Manu ya lo sabe; no lo escribas como si fuera de Manu). Los mensajes: escribile ${pedido}`
         : `Escribile por privado a ${m.nombre} ${pedido}`;
       const hoy = ahora.fecha;
       const r = await relevar(yo, hoy);
