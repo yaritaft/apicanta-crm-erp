@@ -18,6 +18,8 @@ import { INTERFACES, RAIZ } from "./_aleatorio";
 import { archivosSql, leerEsquema } from "./_sql";
 
 const store = readFileSync(resolve(RAIZ, "src/lib/store.ts"), "utf8");
+/* El estado con las filas de la base se arma en estado-desde-tablas.ts (lo usan el navegador y el servidor, 10/12). */
+const armado = readFileSync(resolve(RAIZ, "src/lib/estado-desde-tablas.ts"), "utf8");
 const esquema = leerEsquema();
 
 /* Las tablas que nacieron en los lotes del 07/10 y viven en el almacén del store. */
@@ -53,11 +55,12 @@ function vaciado(): string[] {
   assert.ok(lista, "vaciarNube ya no tiene `const orden = [...]`");
   return [...lista[1].matchAll(/"([a-z_]+)"/g)].map((m) => m[1]);
 }
-/** [clave del estado, tabla] de lo que cargarDeLaNube arma. */
+/** [clave del estado, tabla] de lo que arma estadoDesdeTablas (lo que cargarDeLaNube guarda). */
 function carga(): { clave: string; tabla: string }[] {
-  const c = cuerpoDe(store, /export async function cargarDeLaNube\(/);
-  const g = c.slice(c.indexOf("guardar({"));
-  return [...g.matchAll(/^\s{6}(\w+):\s*\(*porTabla\.(\w+)/gm)].map((m) => ({ clave: m[1], tabla: m[2] }));
+  assert.ok(/guardar\(estadoDesdeTablas\(/.test(cuerpoDe(store, /export async function cargarDeLaNube\(/)), "cargarDeLaNube ya no usa estadoDesdeTablas");
+  const c = cuerpoDe(armado, /export function estadoDesdeTablas\(/);
+  const g = c.slice(c.indexOf("return {"));
+  return [...g.matchAll(/^\s{4}(\w+):\s*\(*porTabla\.(\w+)/gm)].map((m) => ({ clave: m[1], tabla: m[2] }));
 }
 /** Las claves que `soloEnLaNube` deja fuera de la copia del navegador. */
 function soloEnLaNube(): string[] {
