@@ -294,6 +294,8 @@ async function api<T>(ruta: string, init: RequestInit = {}): Promise<T> {
 export const estadoDrive = () => api<EstadoDrive>("/api/wiki/drive");
 export const conectarDrive = (quien: string) => api<{ url: string }>("/api/wiki/drive", { method: "POST", body: JSON.stringify({ volver: "/documentacion", quien }) });
 export const conectarRespaldo = (quien: string) => api<{ url: string }>("/api/wiki/drive", { method: "POST", body: JSON.stringify({ volver: "/documentacion", quien, para: "respaldo" }) });
+/** Un enlace firmado (2 h) para ver adentro de la app un PDF u otro archivo subido a Drive, traído con el Drive de la empresa. */
+export const urlDelArchivo = (id: string) => api<{ url: string }>("/api/wiki/archivo", { method: "POST", body: JSON.stringify({ id }) }).then((x) => x.url);
 export const desconectarDrive = () => api<{ ok: true }>("/api/wiki/drive", { method: "DELETE" });
 export const agregarCarpeta = (link: string, seccionId: string) =>
   api<{ ok: true; carpeta: CarpetaWiki; resultado: ResultadoPasada }>("/api/wiki/carpetas", { method: "POST", body: JSON.stringify({ link, seccionId }) });

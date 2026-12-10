@@ -37,7 +37,7 @@ export const urlRedireccion = (origen: string) => `${origen}/api/youtube/callbac
    salió de /api/youtube/conectar (que sólo le contesta al equipo) en los
    últimos 10 minutos. Lleva adónde volver después. */
 
-function firma(texto: string): string {
+export function firma(texto: string): string {
   /* Con el de YouTube; si no está, con el de la empresa (el Drive puede andar sin YouTube). */
   const clave = process.env.GOOGLE_CLIENT_SECRET?.trim() || process.env.GOOGLE_EMPRESA_CLIENT_SECRET?.trim() || "";
   return createHmac("sha256", clave).update(texto).digest("base64url");

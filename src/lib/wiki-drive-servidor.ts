@@ -161,7 +161,7 @@ export async function recorrer(acceso: string, raiz: string): Promise<Encontrado
     const real: ArchivoDrive = a.mimeType === ATAJO && a.shortcutDetails?.targetId
       ? { ...a, id: a.shortcutDetails.targetId, mimeType: a.shortcutDetails.targetMimeType ?? "" }
       : a;
-    if (!MIMES_DE_WIKI.has(real.mimeType) || anotados.has(real.id)) return;
+    if (!MIMES_DE_WIKI.has(real.mimeType) || anotados.has(real.id) || a.name === MARCA_TEMPORAL) return;
     anotados.add(real.id);
     out.push({ archivo: real, grupo: camino.length ? camino.join(" / ").slice(0, 120) : null, posicion: out.length });
   };
@@ -227,9 +227,40 @@ async function archivoATexto(acceso: string, a: { id: string; mimeType: string }
       const mammoth = await import("mammoth");
       texto = (await mammoth.extractRawText({ buffer: Buffer.from(bytes) })).value;
     }
-    return { texto: texto.replace(/\u0000/g, "").replace(/[ \t]+\n/g, "\n").trim().slice(0, TOPE_TEXTO) };
+    texto = texto.replace(/\u0000/g, "").replace(/[ \t]+\n/g, "\n").trim().slice(0, TOPE_TEXTO);
+    /* Casi nada de texto en un PDF = escaneado: lo lee Google. */
+    if (a.mimeType === PDF && texto.replace(/\s+/g, "").length < 40) return await textoPorOcr(acceso, a.id);
+    return { texto };
   } catch (e) {
     return { error: `No se pudo leer el ${a.mimeType === PDF ? "PDF" : "Word"}: ${e instanceof Error ? e.message.slice(0, 120) : "error"}.` };
+  }
+}
+
+/** Un PDF escaneado (sólo imágenes) no tiene texto adentro: se lo hace leer a Google (OCR). Drive lo convierte a un
+    Google Doc temporal al lado del original, se le saca el texto y se borra en el momento. Google lee hasta las
+    primeras páginas de PDFs chicos; lo que no pueda queda anotado en textoError. */
+export const MARCA_TEMPORAL = "[lectura temporal de la wiki, se borra sola]";
+async function textoPorOcr(acceso: string, id: string): Promise<{ texto: string } | { error: string }> {
+  const cab = { Authorization: `Bearer ${acceso}`, "Content-Type": "application/json" };
+  const r = await fetch(`${API}/files/${encodeURIComponent(id)}/copy?ocrLanguage=es&supportsAllDrives=true&fields=id`, {
+    method: "POST", headers: cab, cache: "no-store", signal: AbortSignal.timeout(ESPERA_MS * 4),
+    body: JSON.stringify({ name: MARCA_TEMPORAL, mimeType: DOC }),
+  }).catch(() => null);
+  if (!r) return { error: "Google no contestó al leer el PDF escaneado." };
+  if (!r.ok) return { error: `Es un PDF escaneado y Google no lo pudo leer (respondió ${r.status}).` };
+  const copia = ((await r.json().catch(() => null)) as { id?: string } | null)?.id;
+  if (!copia) return { error: "Es un PDF escaneado y Google no lo pudo leer." };
+  try {
+    const t = await fetch(`${API}/files/${encodeURIComponent(copia)}/export?mimeType=text%2Fplain`, {
+      headers: { Authorization: `Bearer ${acceso}` }, cache: "no-store", signal: AbortSignal.timeout(ESPERA_MS * 2),
+    }).catch(() => null);
+    if (!t?.ok) return { error: "Es un PDF escaneado y Google no lo pudo leer." };
+    const texto = (await t.text()).replace(/\u0000/g, "").replace(/^\uFEFF/, "").trim().slice(0, TOPE_TEXTO);
+    return texto.length ? { texto } : { error: "Es un PDF de imágenes sin texto que se pueda leer." };
+  } finally {
+    await fetch(`${API}/files/${encodeURIComponent(copia)}?supportsAllDrives=true`, {
+      method: "DELETE", headers: { Authorization: `Bearer ${acceso}` }, cache: "no-store", signal: AbortSignal.timeout(ESPERA_MS),
+    }).catch(() => null);
   }
 }
 
@@ -295,7 +326,44 @@ export function cambioLaFecha(guardada: string | null, deDrive: string): boolean
   return Number.isNaN(a) || Number.isNaN(b) ? guardada !== deDrive : a !== b;
 }
 
-export async function pasadaDrive(db: SupabaseClient, opciones: { soloCarpeta?: string } = {}): Promise<ResultadoPasada> {
+/** Sólo los textos, sin recorrer el Drive: lee lo que falta (de cualquier carpeta) de a varios a la vez hasta que se
+    acaba el tiempo. Recorrer «Mi unidad» entera se comía casi toda la pasada de 15 minutos y quedaban miles de PDFs
+    sin leer (10 por hora). Corre sola cada 5 minutos (cron wiki-textos). */
+export const TIEMPO_SOLO_TEXTOS_MS = 240_000;
+const A_LA_VEZ = 4;
+export async function pasadaTextos(db: SupabaseClient): Promise<{ leidos: number; conTexto: number; quedan: number | null; errores: string[] }> {
+  const res = { leidos: 0, conTexto: 0, quedan: null as number | null, errores: [] as string[] };
+  const inicio = Date.now();
+  const c = await conexionDrive(db);
+  if (!c) { res.errores.push("El Drive no está conectado."); return res; }
+  const acceso = await tokenDrive(c.refreshToken, c.cliente);
+  if (typeof acceso !== "string") { res.errores.push(acceso.error); return res; }
+  const pendientes = () => db.from("wiki_documentos").select('id, "driveId", "driveMime"', { count: "exact" })
+    .not("driveId", "is", null).or(FALTA_TRAER).eq("quitadoDelDrive", false).in("driveMime", CON_TEXTO)
+    .order("textoEn", { ascending: true, nullsFirst: true }).order("id");
+  const enCurso = new Set<string>();
+  while (Date.now() - inicio < TIEMPO_SOLO_TEXTOS_MS) {
+    const r = await pendientes().limit(40);
+    if (r.error) { res.errores.push(r.error.message); break; }
+    res.quedan = r.count ?? null;
+    const tanda = ((r.data ?? []) as { id: string; driveId: string; driveMime: string }[]).filter((f) => !enCurso.has(f.id));
+    if (!tanda.length) break;
+    const cola = [...tanda];
+    await Promise.all(Array.from({ length: A_LA_VEZ }, async () => {
+      for (let f = cola.shift(); f; f = cola.shift()) {
+        if (Date.now() - inicio >= TIEMPO_SOLO_TEXTOS_MS) return;
+        /* Lo que falla igual queda con textoEn y su error: no se vuelve a pedir en cada vuelta. */
+        enCurso.add(f.id);
+        res.leidos += 1;
+        if (await traerUno(db, acceso, f)) res.conTexto += 1;
+      }
+    }));
+  }
+  if (res.quedan !== null) res.quedan = Math.max(0, res.quedan - res.leidos);
+  return res;
+}
+
+export async function pasadaDrive(db: SupabaseClient, opciones: { soloCarpeta?: string; sinTextos?: boolean } = {}): Promise<ResultadoPasada> {
   const res: ResultadoPasada = { carpetas: 0, nuevos: 0, renombrados: 0, textos: 0, quitados: 0, errores: [] };
   const inicio = Date.now();
   /* Leer textos (un PDF grande tarda) sólo mientras quede tiempo: la función corta a los 5 minutos y lo que falta
@@ -311,7 +379,8 @@ export async function pasadaDrive(db: SupabaseClient, opciones: { soloCarpeta?: 
   const carpetas = await q;
   if (carpetas.error) { res.errores.push(carpetas.error.message); return res; }
 
-  let textosQueQuedan = TOPE_TEXTOS_POR_PASADA;
+  /* El cron de cada 15 minutos sólo recorre: los textos los lee pasadaTextos. */
+  let textosQueQuedan = opciones.sinTextos ? 0 : TOPE_TEXTOS_POR_PASADA;
   for (const carpeta of (carpetas.data ?? []) as { id: string; nombre: string; seccionId: string }[]) {
     res.carpetas += 1;
     const encontrados = await recorrer(acceso, carpeta.id);

@@ -20,7 +20,7 @@ import {
 } from "@/lib/wiki";
 import {
   actualizarDesdeDrive, actualizarDesdeNotion, agregarCarpeta, borrarDocumento, borrarPdf, buscarAdentro, conectarDrive, conectarNotion, contenidoDe,
-  conectarRespaldo, crearDocumento, desconectarDrive, desconectarNotion, estadoDrive, estadoNotion, guardarDocumento, quitarCarpeta, subirPdf, urlDelPdf, useWiki,
+  conectarRespaldo, crearDocumento, desconectarDrive, desconectarNotion, estadoDrive, estadoNotion, guardarDocumento, quitarCarpeta, subirPdf, urlDelArchivo, urlDelPdf, useWiki,
   type CopiaSemanal, type EstadoDrive, type EstadoNotion, type ResultadoNotion, type Resultado,
 } from "./wiki-nube";
 import "./wiki.css";
@@ -509,6 +509,17 @@ function Visor({ doc, seccion, editable, quien, onGuardado, onBorrar, onAbrirDoc
     return () => { vivo = false; };
   }, [doc.archivoPath]);
   const emb = useMemo(() => embebibleDe(doc.enlace), [doc.enlace]);
+  /* Un PDF o una imagen subidos a Drive se traen con el Drive de la empresa: el visor de Google le pide a cada persona
+     acceso al archivo en su cuenta y, si no lo tiene, muestra un link o «Necesitás acceso». */
+  const propio = !doc.archivoPath && !!doc.driveId && !!doc.driveMime && /^(application\/pdf|image\/(png|jpeg|gif|webp))$/.test(doc.driveMime);
+  const [archivo, setArchivo] = useState<{ id: string; url: string | null } | null>(null);
+  useEffect(() => {
+    if (!propio) return;
+    let vivo = true;
+    urlDelArchivo(doc.id).then((u) => { if (vivo) setArchivo({ id: doc.id, url: u }); }).catch(() => { if (vivo) setArchivo({ id: doc.id, url: null }); });
+    return () => { vivo = false; };
+  }, [propio, doc.id]);
+  const urlArchivo = propio && archivo?.id === doc.id ? archivo.url : undefined;
   const href = doc.archivoPath ? urlPdf ?? undefined : doc.enlace ?? undefined;
 
   /* Un Google Doc o una página de Notion se leen con la cara de la app (los trae la pasada); si todavía no está, se ve el de Google. */
@@ -592,6 +603,10 @@ function Visor({ doc, seccion, editable, quien, onGuardado, onBorrar, onAbrirDoc
                 <p className="t-sm t-muted">Puede ser la conexión, o que ya no tengas acceso a esta sección. El archivo sigue guardado.</p>
               </div>
             ) : <iframe src={urlPdf} title={doc.titulo} className="wiki-iframe" />
+        ) : propio && urlArchivo !== null ? (
+          urlArchivo === undefined ? <div className="wiki-lectura-cargando" aria-label="Abriendo el archivo" role="status"><span /><span /><span /><span /><span /><span /></div>
+            : doc.driveMime?.startsWith("image/") ? <div className="wiki-imagen"><img src={urlArchivo} alt={doc.titulo} /></div>
+            : <iframe src={urlArchivo} title={doc.titulo} className="wiki-iframe" />
         ) : emb?.embed ? (
           <>
             {/* Sin `sandbox`: Google no se dibuja en un marco restringido, y lo hace en silencio (medido en Blue OS). */}
