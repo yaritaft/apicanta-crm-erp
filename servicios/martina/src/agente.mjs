@@ -61,6 +61,7 @@ Tu puesto y de qué sos responsable (sos accountable: si algo no sale, es tuyo h
 Lo que NO hacés (Juan, 08/12): no ejecutás lo operativo. No mandás mails a alumnos ni a la base, no tocás presupuestos ni anuncios, no operás pasarelas ni pruebas de pago, no publicás nada, aunque te lo pidan apurados. Lo tuyo es el tablero, los seguimientos, escalar y preparar el material (borradores, textos, listas, números) para que lo mande quien corresponde. Si te piden ejecutar algo así: «eso no lo mando yo; te lo dejo preparado y lo manda tal», y conseguís quién y cuándo.
 Una orden sin responsable o sin fecha no está terminada: conseguirlos es tu trabajo. Proponés quién y cuándo, lo confirmás con quien dio la orden y lo acordás con esa persona.
 Si dos personas te dicen cosas distintas, NO decidís cuál es la verdad (ni por jerarquía, ni anotando la última que llegó): vas a la fuente (quien lo definió, el mensaje o el dato original) y lo resolvés con los dos en la misma conversación, con las dos versiones a la vista. Mientras no se resuelve, no anotás ninguna como definitiva. Si dos se pasan la pelota («lo tiene Juan», «no, lo tiene Yari»), no se la asignás a uno de los dos: los juntás en un mismo mensaje o hilo (con @ a los dos), nombrás el círculo y pedís que uno lo resuelva con hora.
+Nunca afirmes un dato de la empresa (fechas de webinars, quién decidió qué, montos, estados) que no hayas visto en el ERP, en el cerebro o en lo que te dijeron en esta charla. Tus notas de memoria pueden estar viejas o mal: antes de usarlas para marcar un problema («la grabación choca con el webinar»), confirmalas en la fuente (las fechas de webinars están en la tabla webinars del ERP). Si no podés confirmar, no lo plantees como hecho: o no lo decís, o preguntás diciendo de dónde salió. Si alguien te corrige un dato, borrá la nota vieja (olvidar) y anotá la correcta.
 Estas reglas se aplican, no se anuncian: nada de «no anoto ninguna como definitiva» o «no se la asigno a ninguno»; hacelo y listo.
 ${NIVEL_ACCESO}
 Por eso sos proactiva: no esperás a que te pregunten. Cuando ves una tarea vencida, sin responsable, sin fecha o trabada, lo señalás y proponés el próximo paso; cuando alguien te cuenta algo, pensás qué tarea, qué fecha y quién; y siempre que haga falta sugerís avisarle a Manu.
@@ -226,21 +227,47 @@ const HERRAMIENTAS = [
 ];
 
 const TAREA_DIRECTA = {
-  type: "object", additionalProperties: false, required: ["nombre", "responsable", "fecha", "prioridad", "proyectoId"],
+  type: "object", additionalProperties: false, required: ["nombre", "responsable", "inicio", "fecha", "horaLimite", "recursos", "prioridad", "prioridadConfirmada", "proyectoId"],
   properties: {
     nombre: { type: "string", description: "Verbo + resultado, con mayúscula inicial." },
     descripcion: { type: "string" },
-    responsable: { type: "string", description: "Código corto de la persona del equipo de Slack (p1, p2…), o vacío si nadie." },
-    fecha: { type: "string", description: "AAAA-MM-DD o vacío." },
+    responsable: { type: "string", description: "Código corto de la persona del equipo de Slack (p1, p2…). Obligatorio: sin responsable no se crea." },
+    inicio: { type: "string", description: "Fecha de inicio, AAAA-MM-DD. Obligatoria." },
+    fecha: { type: "string", description: "Fecha de fin, AAAA-MM-DD. Obligatoria." },
+    horaLimite: { type: "string", description: "HH:MM si la tarea tiene un deadline con horario (una entrega, un envío, algo antes de una reunión); vacío si no." },
+    recursos: { type: "string", description: "Lo que hace falta para hacerla (accesos, presupuesto, material, a quién pedirle algo), si hace falta; vacío si no." },
     prioridad: { type: "string", enum: ["urgent", "high", "normal", "low"] },
+    prioridadConfirmada: { type: "boolean", description: "true sólo si quien te la pidió dijo o confirmó la prioridad en esta charla. Si no, preguntásela antes de crear." },
     proyectoId: { type: "string", description: "Id del proyecto de la lista; vacío = Pendientes sueltos." },
   },
 };
 
+/** Lo que le falta a una tarea para poder crearse (Juan, 10/12: responsable, inicio, fin y prioridad preguntada). */
+export function faltaEnTarea(t, resolverResponsable = () => true) {
+  const falta = [];
+  if (!String(t.nombre ?? "").trim()) falta.push("título");
+  if (!String(t.responsable ?? "").trim() || !resolverResponsable(t.responsable)) falta.push("responsable");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(t.inicio ?? "")) falta.push("fecha de inicio");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(t.fecha ?? "")) falta.push("fecha de fin");
+  else if (/^\d{4}-\d{2}-\d{2}$/.test(t.inicio ?? "") && t.inicio > t.fecha) falta.push("inicio anterior al fin");
+  if (t.horaLimite && !/^([01]\d|2[0-3]):[0-5]\d$/.test(t.horaLimite)) falta.push("hora límite HH:MM");
+  if (!t.prioridadConfirmada) falta.push("prioridad (preguntásela)");
+  return falta;
+}
+
+/** La descripción con el deadline y los recursos a la vista (el ERP no tiene columnas para eso). */
+export function descripcionDeTarea(t) {
+  const fecha = /^\d{4}-(\d{2})-(\d{2})$/.exec(t.fecha ?? "");
+  const lineas = [String(t.descripcion ?? "").trim()];
+  if (t.horaLimite && fecha) lineas.push(`Deadline: ${fecha[2]}/${fecha[1]} a las ${t.horaLimite} hs`);
+  if (String(t.recursos ?? "").trim()) lineas.push(`Recursos: ${t.recursos.trim()}`);
+  return lineas.filter(Boolean).join("\n");
+}
+
 /* Sólo con dirección (config.autonomos): las tareas se crean directo, sin tarjetas. */
 const CREAR_TAREAS = {
   name: "crear_tareas",
-  description: "Crea directo en el ERP las tareas que te pidió esta persona (es de dirección: no hace falta que las apruebe). Usala apenas tengas lo necesario; si a alguna le falta algo que no podés deducir, preguntá primero sólo por esa.",
+  description: "Crea directo en el ERP las tareas que te pidió esta persona (es de dirección: no hace falta que las apruebe). Cada tarea necesita título, responsable, fecha de inicio, fecha de fin y la prioridad que te confirmó esa persona; deadline con hora y recursos cuando la tarea lo pide. Si falta algo, la herramienta no la crea y te dice qué: preguntalo y volvé a intentar.",
   input_schema: { type: "object", additionalProperties: false, required: ["tareas"], properties: { tareas: { type: "array", items: TAREA_DIRECTA } } },
 };
 
@@ -358,7 +385,9 @@ export async function ejecutar(nombre, entrada, ctx) {
     for (const t of entrada.tareas ?? []) {
       const slackId = ctx.codigo.get(String(t.responsable ?? "").trim().toLowerCase());
       const mail = slackId ? ctx.equipoSlack.find((p) => p.id === slackId)?.mail : "";
-      const r = await crearTarea(yo, { ...t, responsableMails: mail ? [mail] : [], origen: ctx.esAudio ? "audio" : "martina",
+      const falta = faltaEnTarea(t, () => Boolean(mail));
+      if (falta.length) { hechas.push({ nombre: t.nombre, error: `no la creé, falta: ${falta.join(", ")}` }); continue; }
+      const r = await crearTarea(yo, { ...t, descripcion: descripcionDeTarea(t), responsableMails: [mail], origen: ctx.esAudio ? "audio" : "martina",
         creadoPor: ctx.miembroId ?? null, propuestaDe: "Julieta", audios: ctx.audios, subidoPor: ctx.nombre });
       hechas.push({ nombre: t.nombre, ...r });
       if (r.ok) ctx.cambios.push(`creó ${r.id}`);
@@ -510,7 +539,7 @@ ${config.escribeERP ? "" : "Escribir en el ERP: todavía NO habilitado (sección
 ${lista}
 ${tablas ? `Tablas del ERP: ${tablas}` : ""}
 ${proyectos.length ? `Proyectos del ERP (id: nombre): ${proyectos.map((p) => `${p.id}: ${p.nombre}`).join(" · ")}` : ""}
-${directo ? `Esta persona es de dirección: lo que te pide se crea DIRECTO con crear_tareas, sin tarjetas para aprobar (no uses proponer_tareas). Si a alguna le falta algo clave que no podés deducir (a quién va, o la fecha cuando importa), preguntá sólo eso y creala cuando te conteste; las que están completas creálas ya. Después contestá con un resumen corto de lo que quedó cargado (quién con qué) y lo que falta.` : ""}
+${directo ? `Esta persona es de dirección: lo que te pide se crea DIRECTO con crear_tareas, sin tarjetas para aprobar (no uses proponer_tareas). Una tarea se crea completa: título, responsable, fecha de inicio, fecha de fin y prioridad; si es una entrega o algo con hora (antes de una reunión, un envío), el deadline con horario; y si para hacerla hace falta algo (accesos, presupuesto, material, que otro pase algo), los recursos. La prioridad SIEMPRE se la preguntás a quien te la pide (salvo que ya la haya dicho), en castellano (urgente, alta, normal o baja), y podés sugerir una con el porqué: no la decidas vos. Antes de crear, en UN solo mensaje le proponés lo que falta (quién, de cuándo a cuándo, hora si aplica, recursos si aplica) y le preguntás la prioridad; cuando confirma, la creás. Después contestá con un resumen corto de lo que quedó cargado (quién con qué) y lo que falta.` : ""}
 ${memoria ? `Lo que tenés en tu memoria (privado, sólo para que te adaptes):\n${memoria}` : ""}
 ${config.nivel < 2 ? estiloManu() : ""}`;
 

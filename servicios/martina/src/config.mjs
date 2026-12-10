@@ -31,7 +31,12 @@ function leerEnv(archivo) {
 
 /* En la Mac, el .env.local del ERP; en el VPS, el archivo que diga MARTINA_ENV (chmod 600, fuera del código). */
 const archivoEnv = process.env.MARTINA_ENV || path.resolve(RAIZ, "../../.env.local");
-const env = { ...leerEnv(archivoEnv), ...process.env };
+/* Las pruebas (node --test) nunca tocan la base ni Slack de verdad: el 10/12 una prueba dejó en la memoria real una
+   «decisión» inventada («el webinar del 20 pasa al 27») y Julieta se la planteó a Manu como un hecho. */
+const EN_PRUEBA = Boolean(process.env.NODE_TEST_CONTEXT);
+const env = EN_PRUEBA
+  ? { ...process.env, SUPABASE_URL: "", NEXT_PUBLIC_SUPABASE_URL: "", SUPABASE_SERVICE_ROLE_KEY: "", SLACK_BOT_TOKEN: "", SLACK_APP_TOKEN: "" }
+  : { ...leerEnv(archivoEnv), ...process.env };
 
 export const config = {
   slackApp: env.SLACK_APP_TOKEN ?? "",

@@ -34,8 +34,8 @@ test("dirección: crear_tareas carga directo con el responsable del ERP y cae en
   const b = falsa();
   const c = ctx(b);
   const r = await ejecutar("crear_tareas", { tareas: [
-    { nombre: "Pasarle el documento a Yari", responsable: "p2", fecha: "2026-12-09", prioridad: "high", proyectoId: "" },
-    { nombre: "Cerrar la llamada de venta", responsable: "p3", fecha: "", prioridad: "normal", proyectoId: "pry_ventas" },
+    { nombre: "Pasarle el documento a Yari", responsable: "p2", inicio: "2026-12-08", fecha: "2026-12-09", horaLimite: "18:00", recursos: "", prioridad: "high", prioridadConfirmada: true, proyectoId: "" },
+    { nombre: "Cerrar la llamada de venta", responsable: "p3", inicio: "2026-12-10", fecha: "2026-12-11", horaLimite: "", recursos: "Acceso al CRM", prioridad: "normal", prioridadConfirmada: true, proyectoId: "pry_ventas" },
   ] }, c);
   const altas = b.pedidos.filter((p) => p.ruta === "tareas" && p.method === "POST").map((p) => p.body);
   assert.equal(altas.length, 2);
@@ -43,9 +43,22 @@ test("dirección: crear_tareas carga directo con el responsable del ERP y cae en
   assert.equal(altas[0].proyectoId, "pry_sueltas");
   assert.equal(altas[0].origen, "audio");
   assert.equal(altas[0].creadoPor, "eq_yari");
+  assert.equal(altas[0].inicio, "2026-12-08");
+  assert.match(altas[0].descripcion, /Deadline: 09\/12 a las 18:00 hs/);
   assert.equal(altas[1].proyectoId, "pry_ventas");
-  assert.equal(altas[1].fecha, null);
+  assert.match(altas[1].descripcion, /Recursos: Acceso al CRM/);
   assert.equal(r.creadas.every((x) => x.ok), true);
+});
+
+test("crear_tareas no crea una tarea sin responsable, sin fechas o con la prioridad sin preguntar", async () => {
+  const b = falsa();
+  const r = await ejecutar("crear_tareas", { tareas: [
+    { nombre: "Averiguar disponibilidad en Embajada", responsable: "", inicio: "2026-12-10", fecha: "2026-12-14", horaLimite: "", recursos: "", prioridad: "high", prioridadConfirmada: true, proyectoId: "" },
+    { nombre: "Armar la landing", responsable: "p2", inicio: "", fecha: "", horaLimite: "", recursos: "", prioridad: "high", prioridadConfirmada: false, proyectoId: "" },
+  ] }, ctx(b));
+  assert.equal(b.pedidos.filter((p) => p.ruta === "tareas" && p.method === "POST").length, 0);
+  assert.match(r.creadas[0].error, /responsable/);
+  assert.match(r.creadas[1].error, /fecha de inicio.*fecha de fin.*prioridad/);
 });
 
 test("sin ser de dirección, crear_tareas no carga nada", async () => {

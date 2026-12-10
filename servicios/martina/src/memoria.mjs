@@ -128,7 +128,7 @@ export function memoriaPara({ slackIds = [], quienEscribe = "", conDecisiones = 
   if (conDecisiones) {
     const desde = new Date(Date.now() - dias * 86_400_000).toISOString();
     const ds = mem.decisiones.filter((d) => d.en >= desde).slice(-30);
-    if (ds.length) partes.push(`Decisiones recientes del equipo:\n${ds.map((d) => `- ${dia(d.en)}: ${d.t}${d.quien ? ` (${d.quien})` : ""}${d.fuente ? ` [${d.fuente}]` : ""}`).join("\n")}`);
+    if (ds.length) partes.push(`Decisiones que anotaste (son notas tuyas, no la fuente: antes de afirmarle algo a alguien o de marcar un choque con ellas, chequealo en el ERP o en el cerebro; si no lo podés confirmar, preguntalo como duda y decí de dónde lo sacaste):\n${ds.map((d) => `- ${dia(d.en)}: ${d.t}${d.quien ? ` (${d.quien})` : ""}${d.fuente ? ` [${d.fuente}]` : ""}`).join("\n")}`);
   }
   return partes.join("\n\n");
 }

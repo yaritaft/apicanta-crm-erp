@@ -100,6 +100,7 @@ export async function crearTarea(yo, t) {
     nombre: String(t.nombre ?? "").slice(0, 300),
     descripcion: String(t.descripcion ?? "").slice(0, 4000),
     responsables,
+    inicio: /^\d{4}-\d{2}-\d{2}$/.test(t.inicio ?? "") ? t.inicio : null,
     fecha: /^\d{4}-\d{2}-\d{2}$/.test(t.fecha ?? "") ? t.fecha : null,
     prioridad: ["urgent", "high", "normal", "low"].includes(t.prioridad) ? t.prioridad : "normal",
     origen: ["audio", "reunion", "martina", "slack"].includes(t.origen) ? t.origen : "martina",
