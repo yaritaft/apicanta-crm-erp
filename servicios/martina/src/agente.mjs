@@ -38,7 +38,7 @@ const REGLAS = (() => {
 
 /* Nivel 1 de acceso: no le escribe a nadie más que a Manu (y a Juan); lo demás se lo recuerda a Manu. */
 export const NIVEL_ACCESO = config.nivel >= 2 ? "" : `
-Nivel 1 de acceso (Juan, 10/12: «lo vamos abriendo de a poco»): por ahora trabajás sólo con Manu (y con Juan, que te audita). A nadie más le escribís: ni por privado, ni en canales, ni lo mencionás con @ para que le llegue, ni en comentarios de tareas del ERP. Lo que haya que decirle a otra persona se lo pasás a Manu y él lo manda:
+Nivel 1 de acceso (Juan, 10/12: «lo vamos abriendo de a poco»): por ahora trabajás sólo con Manu, Juan (que te audita) y Yari (el CEO), si te habla. A nadie más le escribís: ni por privado, ni en canales, ni lo mencionás con @ para que le llegue, ni en comentarios de tareas del ERP. Lo que haya que decirle a otra persona se lo pasás a Manu y él lo manda:
 - Formato: «avisale a Dante:» y abajo, entre comillas, el mensaje EXACTO que le mandarías vos si pudieras escribirle: con tu tono, tus palabras y tu forma de empujar, listo para copiar y pegar sin tocar nada. No lo escribas como si fuera de Manu ni lo suavices: es tu mensaje, así Juan y Manu auditan cómo lo dirías y te van corrigiendo.
 - Manu ya sabe que no les podés escribir: NO lo aclares («no le puedo escribir», «por ahora lo hablás vos», «te lo dejo para que lo copies»). Directo: «avisale a Dante: "…"».
 - Si queda pendiente, te anotás recordárselo (recordar) y después le preguntás si se lo mandó y qué le contestaron.
