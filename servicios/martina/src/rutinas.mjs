@@ -114,10 +114,20 @@ export function crearRutinas({ api, elEquipo, log }) {
       const slackDe = (mail) => gente.find((g) => g.mail && g.mail === String(mail ?? "").toLowerCase());
       const prueba = config.soloPara.length > 0;
       const probadores = gente.filter((g) => config.soloPara.includes(g.mail));
+      const coo = gente.find((g) => config.cooMail && g.mail === config.cooMail) ?? gente.find((g) => /^manuel\b|^manu\b/i.test(g.nombre));
+      /* Nivel 1: todo le llega a Manu (lo de los demás, como recordatorio para que les hable él) y Juan recibe la copia. */
+      const nivel1 = config.nivel < 2 && Boolean(coo);
       const entregar = async (destino, nombre, texto) => {
-        if (prueba) { for (const p of probadores) await enviar(api, p.id, texto, `(prueba) esto le llegaría a ${nombre}`); }
+        if (nivel1) {
+          await enviar(api, coo.id, texto);
+          for (const p of probadores.filter((x) => x.id !== coo.id)) await enviar(api, p.id, texto, `(copia) le mandé esto a ${primerNombre(coo.nombre)}${destino?.id === coo.id ? "" : `, para que le hable a ${nombre}`}`);
+        } else if (prueba) { for (const p of probadores) await enviar(api, p.id, texto, `(prueba) esto le llegaría a ${nombre}`); }
         else if (destino) await enviar(api, destino.id, texto);
       };
+      /* Lo que en nivel 2 es un mensaje a la persona, en nivel 1 es un recordatorio para Manu. */
+      const pedirA = (m, pedido) => nivel1
+        ? `Escribile a Manu un recordatorio corto para que él le hable a ${m.nombre} (vos todavía no le escribís a nadie más). Decile a quién, qué y por qué ahora, y dejale el mensaje listo para copiar entre comillas. Lo que habría que decirle: ${pedido}`
+        : `Escribile por privado a ${m.nombre} ${pedido}`;
       const hoy = ahora.fecha;
       const r = await relevar(yo, hoy);
       const base = { persona: { nombre: cuenta.nombre ?? "Juan", mail: cuenta.email, cuenta }, equipoSlack: gente, hoy, lugar: "privado" };
@@ -132,7 +142,7 @@ export function crearRutinas({ api, elEquipo, log }) {
         for (const { m, tareas } of [...porPersona.values()].slice(0, config.rutinaMaxEmpujones)) {
           const msg = await atender({ ...base, clave: `tarde:${hoy}:${m.id}`, esAudio: false,
             texto: `[SEGUIMIENTO AUTOMÁTICO DE LA TARDE, no es un mensaje de una persona. No crees ni edites nada.]
-Escribile por privado a ${m.nombre} (mencionalo con ${codigoDe(m.email) || primerNombre(m.nombre)}) un toque corto porque hoy vence esto y sigue abierto: cómo viene, si llega hoy o qué necesita. Una o dos líneas, sin sermón, sin repetir lo que ya le dijiste a la mañana.
+${pedirA(m, `(mencionalo con ${codigoDe(m.email) || primerNombre(m.nombre)}) un toque corto porque hoy vence esto y sigue abierto: cómo viene, si llega hoy o qué necesita. Una o dos líneas, sin sermón, sin repetir lo que ya le dijiste a la mañana.`)}
 ${tareas.slice(0, 6).map(r.linea).join("\n")}` });
           await entregar(slackDe(m.email), m.nombre, msg.texto);
           for (const x of tareas) empujones[x.id] = { n: (empujones[x.id]?.n ?? 0) + 1, ultimo: hoy };
@@ -147,7 +157,6 @@ ${tareas.slice(0, 6).map(r.linea).join("\n")}` });
       const aEscalar = r.vencidas.filter((x) => (empujones[x.id]?.n ?? 0) >= 2);
 
       /* 1. Resumen para Manu. */
-      const coo = gente.find((g) => config.cooMail && g.mail === config.cooMail) ?? gente.find((g) => /^manuel\b|^manu\b/i.test(g.nombre));
       const datos = [lista("Vencidas", r.vencidas, r.linea), lista("Vencen hoy", r.deHoy, r.linea), lista("En corregir", r.corregir, r.linea),
         lista("Sin responsable", r.sinDueno, r.linea), lista("Arrancadas y sin fecha", r.sinFecha, r.linea),
         lista("Ya las empujé 2 veces o más y siguen vencidas (para que decida Manu)", aEscalar, (x) => `${r.linea(x)} — la empujé ${empujones[x.id].n} veces`),
@@ -173,7 +182,7 @@ Hay ${r.tareas.length} tareas abiertas. Los datos de hoy (${hoy}):\n\n${datos}` 
         const nombre = primerNombre(m.nombre);
         const msg = await atender({ ...base, clave: `rutina:${hoy}:${m.id}`, esAudio: false,
           texto: `[SEGUIMIENTO AUTOMÁTICO DE LA MAÑANA, no es un mensaje de una persona. No crees ni edites nada.]
-Escribile por privado a ${m.nombre} (llamalo ${nombre} y mencionalo con ${codigoDe(m.email) || nombre}, por ejemplo "che ${codigoDe(m.email) || nombre} cómo venís con…") por sus tareas: las vencidas, cariñoso pero firme (para cuándo las cierra o qué lo traba); las que vencen hoy, cómo viene. Ofrecele ayuda. Corto, humano, sin sermón. Como mucho una pregunta. Si ya lo empujaste antes por la misma, decílo distinto y un poco más firme.
+${pedirA(m, `(llamalo ${nombre} y mencionalo con ${codigoDe(m.email) || nombre}, por ejemplo "che ${codigoDe(m.email) || nombre} cómo venís con…") por sus tareas: las vencidas, cariñoso pero firme (para cuándo las cierra o qué lo traba); las que vencen hoy, cómo viene. Ofrecele ayuda. Corto, humano, sin sermón. Como mucho una pregunta. Si ya lo empujaste antes por la misma, decílo distinto y un poco más firme.`)}
 Sus tareas al ${hoy}:\n${tareas.slice(0, 10).map((x) => `${r.linea(x)}${x.fecha === hoy ? " — vence HOY" : " — VENCIDA"}${empujones[x.id]?.n ? ` — ya la empujaste ${empujones[x.id].n} vez/veces` : ""}`).join("\n")}` });
         await entregar(slackDe(m.email), m.nombre, msg.texto);
         for (const x of tareas) empujones[x.id] = { n: (empujones[x.id]?.n ?? 0) + 1, ultimo: hoy };
