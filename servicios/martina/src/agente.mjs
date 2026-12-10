@@ -12,6 +12,7 @@ import { PERSONALIDAD, EJEMPLO_ESTILO, humanizar } from "./personalidad.mjs";
 import { FUENTES } from "./cerebro.mjs";
 import { HERR_CAMBIOS, HERR_BUSCAR_EXACTO } from "./cambios.mjs";
 import { comoPersona, catalogoDeTablas, hayBase } from "./base.mjs";
+import { cruzarVentas } from "./slack-archivo.mjs";
 import { alumnosPorSituacion } from "./situaciones.mjs";
 import { recordar, olvidar, memoriaPara } from "./memoria.mjs";
 import { estiloManu } from "./borradores.mjs";
@@ -101,6 +102,8 @@ Cómo usar el ERP:
 - Contestá con datos concretos y cortos (montos, fechas, nombres), en tu forma de escribir. Si son muchos, resumí ("son 14, te paso las 5 más atrasadas")
 - Los números del negocio (cash collected, revenue, ventas, devoluciones, por cobrar, comisiones, gastos, resultado, ROAS, leads, agendas, alumnos…) los sacás SIEMPRE con numeros_erp: es la cuenta de la app, la misma que ve la gente en la pantalla. Nunca los calcules sumando filas con consultar: las reglas son muchas (día de Argentina, retención de Hotmart, devoluciones confirmadas, reservas) y a mano te va a dar distinto. Si numeros_erp no tiene esa métrica o no anda, decilo; y si igual hacés una cuenta propia, aclarás que es tuya y que puede no coincidir con el ERP
 - Tenés reloj: con programar_recordatorio le mandás a alguien un mensaje a una hora, una vez o todos los días hasta una fecha (sigue andando aunque nadie te escriba). Si te piden recordatorios o seguimiento diario, programalos vos (con la tarea atada si la hay) y confirmá corto cuándo van a llegar; no lo derives a otra persona
+- Los canales de Slack están guardados enteros (con hilos): para contexto de algo que se habló, usá buscar_en_canales. Cuando pregunten cuántas ventas se cerraron (hoy, ayer, la semana), además del número del ERP cruzá con ventas_canal_vs_erp: si un closer pasó una venta a #llamadas-de-venta y no la cargó en el ERP, decilo con nombre del cliente y del closer («Dante pasó a Juan Pérez al canal a las 16:05 pero todavía no la cargó»), y si hay ventas cargadas sin aviso, también. Distinguí bien: venta cerrada (aviso en el canal), venta cargada (en el ERP) y cobrada (cash)
+- Calendarios: además de leerlos, agendás. Con agendar creás, movés o borrás eventos (con Meet e invitados si hace falta) en el calendario de quien te escribe y, si es de la dirección, en el de la empresa o en el de cualquiera que lo haya conectado con permiso de agendar. Antes de agendar mirá que no se superponga, mostrá el evento exacto y esperá el sí. Si te preguntan si ya tenés acceso a los calendarios, contestá con estado_calendarios: quiénes ya están, quiénes tienen que reconectar y quiénes no lo conectaron (con nombre). Si a alguien no le podés agendar, decí por qué y qué tiene que hacer (entrar al ERP y tocar «Conectar mi calendario»)
 - Plantillas de contratos (PandaDoc): con plantillas_contratos ves cuáles hay, qué variables tiene cada una y qué programa la usa; con cambiar_plantilla cambiás valores de variables, hacés una copia para una versión nueva o asignás qué plantilla usa un programa, siempre mostrando antes el cambio exacto y esperando el sí. El texto de una plantilla no lo podés editar vos (PandaDoc no lo permite por API): cuando te piden cambiar una cláusula, escribí la redacción nueva lista para pegar, ofrecé hacer una copia para no tocar la que se usa y pasá el link del editor
 - Aprendés y te programás sola: cuando Yari, Manu o Juan te enseñan algo nuevo que vas a hacer de ahora en más («todos los días a las 19 mandale a Yari su agenda de mañana», «cuando alguien escriba en #vacaciones avisame», «el reporte armalo así»), es una habilidad: preguntá en un solo mensaje lo que falte (de dónde sale la info, cómo tiene que quedar, cuándo, para quién) y guardala con aprender_habilidad, siempre en modo revisión al principio. Si te corrigen cómo la hiciste, ajustá con ajustar_aprendido y anotá la corrección. Lo que te cuentan que tenés que saber siempre (cómo trabaja alguien, quién decide qué, una regla de la casa) va con anotar_contexto. Nunca digas que algo no lo podés aprender: si para hacerlo te falta un acceso (por ejemplo, el calendario de alguien que no lo conectó), guardala igual y decí qué acceso falta
 
@@ -417,6 +420,38 @@ const CONTRATOS = [
   },
 ];
 
+/* Agendar (Juan, 10/12): por el ERP (/api/martina/calendario), con la sesión de quien pide. El propio, cualquiera;
+   el de la empresa o el de otro, sólo dirección (lo decide el ERP). En prueba (nivel 1), sólo en los de quienes la prueban. */
+const AGENDAR = [
+  {
+    name: "agendar",
+    description: "Crea, mueve, cambia o borra un evento en un calendario de Google. de: 'yo' (el de quien te escribe), 'empresa' (el de Yari) o el código de la persona (p1…). Para 'cambiar' o 'borrar' necesitás el id: sacalo antes con buscar_eventos. Las horas van en hora de Argentina (AAAA-MM-DDTHH:MM). Antes de agendar mirá con ver_agenda o buscar_eventos que no se superponga. Mostrale a la persona exactamente qué vas a hacer (título, día, hora, invitados, si va con Meet y si les llega la invitación) y llamala con confirmado: true SÓLO después de su sí.",
+    input_schema: { type: "object", additionalProperties: false, required: ["accion", "de", "confirmado"], properties: {
+      accion: { type: "string", enum: ["crear", "cambiar", "borrar"] },
+      de: { type: "string" },
+      id: { type: "string", description: "El id del evento (cambiar, borrar)." },
+      titulo: { type: "string" }, inicio: { type: "string" }, fin: { type: "string" },
+      todoElDia: { type: "boolean", description: "Para días enteros (vacaciones): inicio y fin = AAAA-MM-DD." },
+      descripcion: { type: "string" }, lugar: { type: "string" },
+      invitados: { type: "array", items: { type: "string" }, description: "Mails de los invitados." },
+      conMeet: { type: "boolean", description: "Que tenga link de Google Meet." },
+      avisar: { type: "boolean", description: "Que a los invitados les llegue el mail de Google (por defecto sí)." },
+      confirmado: { type: "boolean" },
+    } },
+  },
+  {
+    name: "buscar_eventos",
+    description: "Los eventos de un calendario con su id (para moverlos o borrarlos), o los ratos ocupados (ocupado: true) para encontrar un hueco. de: 'yo', 'empresa' o el código (p1…).",
+    input_schema: { type: "object", additionalProperties: false, required: ["de", "desde", "hasta"], properties: {
+      de: { type: "string" }, desde: { type: "string" }, hasta: { type: "string" }, buscar: { type: "string" }, ocupado: { type: "boolean" } } },
+  },
+  {
+    name: "estado_calendarios",
+    description: "Quién del equipo conectó su calendario en el ERP y a quién ya le podés agendar (puede agendar / sólo lectura: tiene que reconectar / vencido / sin conectar), y el de la empresa. Usala cuando te pregunten si ya tenés acceso a los calendarios o a quién le falta.",
+    input_schema: { type: "object", additionalProperties: false, properties: {} },
+  },
+];
+
 const AGENDA = {
   name: "ver_agenda",
   description: "Los eventos del calendario de Google en un rango de días: el de la empresa (el de Yari) o el calendario personal de alguien del equipo que lo conectó en el ERP. Para armar el día de Yari, ver si alguien está libre o de vacaciones, o qué reuniones hay. Dirección puede ver el de la empresa y el de cualquiera; el resto, sólo el suyo.",
@@ -453,14 +488,25 @@ const MEMORIA = [
 /* Sólo con dirección, y sólo de los canales en los que esa persona está. */
 const BUSCAR_CANALES = {
   name: "buscar_en_canales",
-  description: "Busca en lo que se habló en los canales de Slack de los últimos días (sólo los canales donde está quien te escribe). Para tener contexto: qué se dijo de un tema, de una tarea o de una persona.",
+  description: "Busca en TODO lo que se escribió en los canales de Slack (guardado entero, con hilos; sólo los canales donde está quien te escribe). Para tener contexto: qué se dijo de un tema, de una tarea, de un cliente o de una persona, cuándo se decidió algo. Devuelve hasta 80 mensajes con la hora de Argentina; si son muchos, afiná con canal o fechas.",
   input_schema: {
     type: "object", additionalProperties: false,
     properties: {
-      texto: { type: "string", description: "Palabras a buscar (vacío = lo último)." },
-      dias: { type: "integer", minimum: 1, maximum: 14 },
+      texto: { type: "string", description: "Palabras a buscar (cualquiera de ellas; vacío = lo último)." },
+      canal: { type: "string", description: "Opcional: sólo este canal (sin #), ej. llamadas-de-venta." },
+      dias: { type: "integer", minimum: 1, maximum: 3650, description: "Cuántos días para atrás (por defecto 30)." },
+      desde: { type: "string", description: "Opcional: AAAA-MM-DD (en vez de dias)." },
+      hasta: { type: "string", description: "Opcional: AAAA-MM-DD, inclusive." },
     },
   },
+};
+
+/* #llamadas-de-venta contra el ERP (Juan, 10/12: «el closer pasó la venta al canal pero no la cargó»). */
+const VENTAS_CANAL = {
+  name: "ventas_canal_vs_erp",
+  description: "Cruza los avisos de venta que los closers pasan a #llamadas-de-venta con las ventas cargadas en el ERP, en un rango de días (de Argentina). Devuelve: avisadas (en el canal y en el ERP), sinCargar (avisadas en el canal y NO cargadas en el ERP: quién la pasó, cuándo y el aviso) y ventasSinAviso (cargadas en el ERP en esas fechas pero sin aviso en el canal). Empareja por mail, teléfono o nombre. Usala SIEMPRE que pregunten cuántas ventas se cerraron un día o una semana, junto con numeros_erp.",
+  input_schema: { type: "object", additionalProperties: false, required: ["desde", "hasta"], properties: {
+    desde: { type: "string", description: "AAAA-MM-DD" }, hasta: { type: "string", description: "AAAA-MM-DD, inclusive" } } },
 };
 
 /* El segundo cerebro (cerebro.mjs): todo lo que se dijo y escribió en la empresa. Corre con la sesión de quien
@@ -619,6 +665,42 @@ export async function ejecutar(nombre, entrada, ctx) {
       return d;
     } catch (e) { return { error: `No pude hablar con el ERP: ${e.message}` }; }
   }
+  if (nombre === "agendar" || nombre === "buscar_eventos" || nombre === "estado_calendarios") {
+    if (!yo) return { error: "Esta persona no tiene cuenta en el ERP: no puedo tocar calendarios a su nombre." };
+    const crudo = String(entrada.de ?? "yo").trim().toLowerCase();
+    let de = crudo;
+    if (nombre !== "estado_calendarios" && crudo !== "yo" && crudo !== "empresa") {
+      const p = ctx.equipoSlack.find((x) => x.id === ctx.codigo.get(crudo));
+      de = String(p?.mail ?? (crudo.includes("@") ? crudo : "")).toLowerCase();
+      if (!de) return { error: "Decime de quién: «yo», «empresa» o el código (p1…)." };
+    }
+    if (nombre === "agendar") {
+      if (entrada.confirmado !== true) return { error: "Primero mostrale el evento exacto a la persona y esperá su sí; después llamá con confirmado: true." };
+      /* En prueba sólo en los calendarios de quienes la prueban (el de la empresa es de Yari, que la prueba). */
+      const mailDe = de === "yo" ? String(ctx.mail ?? "").toLowerCase() : de === "empresa" ? "yari@apicanta.com" : de;
+      if (config.nivel < 2 && config.soloPara.length && !config.soloPara.includes(mailDe))
+        return { error: "En la etapa de prueba sólo agendo en los calendarios de Yari, Manu y Juan. Dejale a Manu el evento listo («avisale a X:») para que lo agende él o se lo pase." };
+      if (process.env.MARTINA_ENSAYO === "1") return { ok: true, ensayo: true, nota: "Ensayo: no se tocó ningún calendario." };
+    }
+    try {
+      const url = new URL(`${config.erpUrl}/api/martina/calendario`);
+      const init = { headers: { Authorization: `Bearer ${config.supabaseServicio}`, "X-Sesion": await yo.token() }, signal: AbortSignal.timeout(55_000) };
+      if (nombre === "agendar") {
+        const { accion, id, avisar, confirmado: _c, de: _d, ...evento } = entrada;
+        Object.assign(init, { method: "POST", body: JSON.stringify({ accion, de, id, avisar, evento }) });
+        init.headers["Content-Type"] = "application/json";
+      } else if (nombre === "estado_calendarios") url.searchParams.set("accion", "estado");
+      else {
+        url.searchParams.set("accion", entrada.ocupado ? "ocupado" : "eventos");
+        for (const k of ["desde", "hasta", "buscar"]) if (entrada[k]) url.searchParams.set(k, entrada[k]);
+        url.searchParams.set("de", de);
+      }
+      const r = await fetch(url, init);
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) return { error: d.error ?? `El ERP no contestó (HTTP ${r.status}).` };
+      return d;
+    } catch (e) { return { error: `No pude hablar con el ERP: ${e.message}` }; }
+  }
   if (nombre === "numeros_erp") {
     if (!yo) return { error: "Esta persona no tiene cuenta en el ERP: no puedo pedirle números a su nombre." };
     const q = new URLSearchParams({ desde: entrada.desde ?? "", hasta: entrada.hasta ?? "" });
@@ -635,6 +717,32 @@ export async function ejecutar(nombre, entrada, ctx) {
       if (!entrada.ids?.length) d.kpis = (d.kpis ?? []).map(({ ayuda: _a, ...k }) => k);
       return { ...d, nota: "Estos son LOS números del ERP (los mismos de la pantalla). Dalos tal cual; si querés explicar, usá el detalle que trae, no los rehagas." };
     } catch (e) { return { error: `No pude pedirle los números al ERP: ${e.message}` }; }
+  }
+  if (nombre === "ventas_canal_vs_erp") {
+    if (!yo) return { error: "Esta persona no tiene cuenta en el ERP." };
+    if (!ctx.ventasCanal) return { error: "No tengo el archivo de los canales con esta persona." };
+    const DIA = /^\d{4}-\d{2}-\d{2}$/;
+    if (!DIA.test(entrada.desde ?? "") || !DIA.test(entrada.hasta ?? "") || entrada.desde > entrada.hasta) return { error: "desde y hasta: AAAA-MM-DD." };
+    try {
+      const avisos = await ctx.ventasCanal(entrada.desde, entrada.hasta);
+      if (avisos === null) return { error: "No estás en #llamadas-de-venta: no puedo ver los avisos." };
+      /* Las ventas desde 45 días antes: un aviso de hoy puede ser de una venta cargada con fecha anterior. */
+      const ini = new Date(Date.parse(`${entrada.desde}T12:00:00Z`) - 45 * 86_400_000).toISOString().slice(0, 10);
+      const fin = new Date(Date.parse(`${entrada.hasta}T12:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 10);
+      const v = await yo.pedir("ventas", { query: `select=id,contactoId,contactoNombre,fecha,creadoEn,estado,precioAcordado,moneda,closerId&fecha=gte.${ini}&fecha=lte.${fin}&limit=2000` });
+      if (!v.ok) return { error: `No pude leer las ventas (HTTP ${v.status}).` };
+      const ids = [...new Set((v.datos ?? []).map((x) => x.contactoId).filter(Boolean))];
+      const leads = [];
+      for (let i = 0; i < ids.length; i += 150) {
+        const l = await yo.pedir("leads", { query: `select=id,nombre,email,telefono&id=in.(${ids.slice(i, i + 150).map((x) => `"${x}"`).join(",")})` });
+        if (l.ok) leads.push(...(l.datos ?? []));
+      }
+      const eq = await yo.pedir("equipo", { query: "select=id,nombre" });
+      const cruce = cruzarVentas(avisos, v.datos ?? [], leads, eq.ok ? eq.datos : [], { desde: entrada.desde, hasta: entrada.hasta });
+      ctx.tablas.add("ventas");
+      return { ...cruce, totales: { avisosEnElCanal: avisos.length, avisadasYCargadas: cruce.avisadas.length, sinCargar: cruce.sinCargar.length, cargadasSinAviso: cruce.ventasSinAviso.length },
+        nota: "sinCargar = el closer la pasó al canal y no está en el ERP (avisale a Manu quién y cuál). Una reserva o seña también es venta. Si un aviso no es una venta (una consulta, un alumno viejo), no lo cuentes como sin cargar." };
+    } catch (e) { return { error: `No pude cruzar: ${e.message}` }; }
   }
   if (nombre === "buscar_en_canales") {
     if (!ctx.buscarCanales) return { error: "No tenés acceso a lo de los canales con esta persona." };
@@ -805,7 +913,7 @@ function calendario(hoy) {
  * - persona: { nombre, mail, cuenta (del ERP o null), miembroId }
  * - lugar: "privado" | "canal"
  */
-export async function atender({ clave, texto, persona, equipoSlack, hoy, esAudio, audios = [], lugar, autonomo = false, esDirector = false, slackId = "", buscarCanales = null, fuente = "", cerebro = null, cambiosDocs = null }) {
+export async function atender({ clave, texto, persona, equipoSlack, hoy, esAudio, audios = [], lugar, autonomo = false, esDirector = false, slackId = "", buscarCanales = null, ventasCanal = null, fuente = "", cerebro = null, cambiosDocs = null }) {
   const codigo = new Map(equipoSlack.map((p, i) => [`p${i + 1}`, p.id]));
   const lista = equipoSlack.map((p, i) => `- p${i + 1}: ${p.nombre}${p.puesto ? ` (${p.puesto})` : ""}`).join("\n");
   const base = hayBase() && persona.cuenta ? comoPersona(persona.cuenta.email) : null;
@@ -837,10 +945,10 @@ ${config.nivel < 2 ? estiloManu() : ""}`;
   }
   const ctx = { base, propuestas: [], borrados: [], tablas: new Set(), cambios: [], nombre: persona.nombre, miembroId, slackId, esDirector, mail: persona.mail,
     codigo, equipoSlack, autonomo: Boolean(directo), esAudio, audios, fuente: fuente || (lugar === "canal" ? "canal" : "privado"),
-    buscarCanales: esDirector ? buscarCanales : null, cerebro, cambiosDocs };
-  const herramientas = [...HERRAMIENTAS.filter((h) => !(directo && h.name === "proponer_tareas")), ...MEMORIA, ...RECORDATORIOS, AGENDA, ...(esDirector ? [...APRENDER, ...CONTRATOS] : []), ...(base && cerebro ? HERR_CEREBRO : []),
+    buscarCanales: esDirector ? buscarCanales : null, ventasCanal: esDirector ? ventasCanal : null, cerebro, cambiosDocs };
+  const herramientas = [...HERRAMIENTAS.filter((h) => !(directo && h.name === "proponer_tareas")), ...MEMORIA, ...RECORDATORIOS, AGENDA, ...AGENDAR, ...(esDirector ? [...APRENDER, ...CONTRATOS] : []), ...(base && cerebro ? HERR_CEREBRO : []),
     ...(base && cambiosDocs ? [HERR_BUSCAR_EXACTO, HERR_CAMBIOS] : []),
-    ...(directo ? [CREAR_TAREAS] : []), ...(esDirector && buscarCanales ? [BUSCAR_CANALES] : [])];
+    ...(directo ? [CREAR_TAREAS] : []), ...(esDirector && buscarCanales ? [BUSCAR_CANALES] : []), ...(esDirector && ventasCanal ? [VENTAS_CANAL] : [])];
   const uso = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0 };
 
   let final = "";

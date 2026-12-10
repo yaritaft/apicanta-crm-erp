@@ -14,6 +14,8 @@ import * as P from "./propuestas.mjs";
 import { crearRutinas } from "./rutinas.mjs";
 import { contestarConVoz } from "./voz.mjs";
 import { crearCanales } from "./canales.mjs";
+import { crearArchivoSlack } from "./slack-archivo.mjs";
+import { contarNovedades } from "./novedades.mjs";
 import { crearReuniones } from "./reuniones.mjs";
 import { crearQcSlack } from "./qc-slack.mjs";
 import { crearArchivoFathom } from "./archivo-fathom.mjs";
@@ -59,6 +61,10 @@ iniciarRecordatorios({ log, enviar: (slackId, texto) => mandarPrivado(slackId, t
 const vistos = new Set();
 const rutinas = crearRutinas({ api, elEquipo, log });
 const canales = crearCanales({ api, elEquipo, yoId: yo.user_id, log });
+const archivoSlack = crearArchivoSlack({ api, elEquipo, yoId: yo.user_id, log });
+/* Buscar en los canales: el archivo entero de Supabase; si no anda, lo de los últimos 14 días del disco. */
+const buscarEn = (slackId) => async (q) => { const r = await archivoSlack.buscar(slackId, q).catch((e) => ({ error: e.message })); return r.error ? canales.buscar(slackId, q) : r; };
+const ventasDe = (slackId) => (desde, hasta) => archivoSlack.ventasDelCanal(slackId, desde, hasta);
 const reuniones = crearReuniones({ api, elEquipo, log });
 const qc = crearQcSlack({ api, log });
 const cerebro = crearCerebro({ log, canales });
@@ -78,7 +84,7 @@ Instrucciones: ${h.texto}${correcciones ? `\nCorrecciones que te hicieron (respe
 Hacela ahora con tus herramientas. Tu respuesta final es EXACTAMENTE el mensaje que le va a llegar a ${h.paraNombre ?? duenio.nombre}: sin contar lo que hiciste, sin preguntas, sin «avisale a». Si no hay nada que mandar, respondé sólo: NADA`;
     const r = await atender({ clave: `habilidad:${h.id}:${Date.now()}`, texto, persona: { nombre: duenio.nombre, mail: duenio.mail, cuenta }, equipoSlack: gente,
       hoy: hoyAR(), lugar: "privado", slackId: duenio.id, esDirector: true, autonomo: false, fuente: `habilidad ${h.id}`,
-      buscarCanales: (q) => canales.buscar(duenio.id, q), cerebro, cambiosDocs });
+      buscarCanales: buscarEn(duenio.id), ventasCanal: ventasDe(duenio.id), cerebro, cambiosDocs });
     return r.texto;
   },
   entregar: async (h, texto) => {
@@ -170,7 +176,7 @@ async function atenderMensaje(ev) {
   const r = await atender({
     clave: `${ev.channel}:${hilo}`, texto, esAudio: Boolean(transcripto), audios: crudos, lugar, hoy: hoyAR(), equipoSlack: gente,
     slackId: ev.user, autonomo: enLista(config.autonomos, autor), esDirector: enLista(config.directores, autor),
-    buscarCanales: (q) => canales.buscar(ev.user, q), cerebro, cambiosDocs,
+    buscarCanales: buscarEn(ev.user), ventasCanal: ventasDe(ev.user), cerebro, cambiosDocs,
     persona: { nombre: autor?.nombre ?? "alguien del equipo", mail: autor?.mail ?? "", cuenta },
   });
   log(`Mensaje de ${autor?.nombre ?? ev.user} (${lugar}): ${r.propuestas.length} propuesta(s), tablas [${r.tablas.join(", ")}]${r.cambios.length ? `, ${r.cambios.join(", ")}` : ""}. Tokens: ${r.uso.input_tokens} entrada (${r.uso.cache_read_input_tokens} de caché), ${r.uso.output_tokens} salida.`);
@@ -330,6 +336,7 @@ conectar(async (sobre) => {
     if (!ev) return;
     if (ev.type === "message" && ["channel", "group"].includes(ev.channel_type)) {
       await canales.anotar(ev).catch((e) => log(`Canales: ${e.message}`));
+      archivoSlack.guardar(ev).catch((e) => log(`Archivo de Slack: ${e.message}`));
       if (!ev.bot_id && !ev.subtype && ev.user !== yo.user_id) {
         const autor = (await elEquipo()).find((p) => p.id === ev.user)?.nombre;
         manualVivo.alMensajeDeCanal(await nombreDeCanal(ev.channel), ev, autor).catch((e) => log(`Manual: ${e.message}`));
@@ -345,6 +352,24 @@ conectar(async (sobre) => {
 }, log);
 rutinas.arrancar();
 canales.arrancar();
+archivoSlack.arrancar();
+/* Lo nuevo que aprendió, se lo cuenta a Manu (una vez), un rato después de arrancar. */
+setTimeout(() => contarNovedades({ log,
+  contar: async (texto) => {
+    const gente = await elEquipo();
+    const manu = gente.find((p) => (p.mail ?? "").toLowerCase() === config.editorBorradores);
+    if (!manu) throw new Error("no encuentro a Manu en Slack");
+    const cuenta = hayBase() ? await cuentaDe(manu.mail).catch(() => null) : null;
+    const r = await atender({ clave: `novedades:${Date.now()}`, texto, persona: { nombre: manu.nombre, mail: manu.mail, cuenta }, equipoSlack: gente,
+      hoy: hoyAR(), lugar: "privado", slackId: manu.id, esDirector: true, autonomo: false, fuente: "novedades",
+      buscarCanales: buscarEn(manu.id), ventasCanal: ventasDe(manu.id), cerebro, cambiosDocs });
+    return r.texto;
+  },
+  mandar: async (msg) => {
+    const manu = (await elEquipo()).find((p) => (p.mail ?? "").toLowerCase() === config.editorBorradores);
+    return mandarPrivado(manu.id, msg, config.canalManu || null);
+  },
+}).catch((e) => log(`Novedades: ${e.message}`)), 90_000);
 reuniones.arrancar();
 qc.arrancar();
 archivo.arrancar();
