@@ -2,7 +2,7 @@
    audios y se los pasa al agente (agente.mjs), que contesta, lee el ERP con los permisos de
    quien escribe y propone tareas con botones. */
 import { config, enLista, faltantes, hoyAR } from "./config.mjs";
-import { api, bajarArchivo, conectar, equipoDeSlack, idDeManu } from "./slack.mjs";
+import { api, bajarArchivo, conectar, equipoDeSlack, idDeManu, subirArchivo } from "./slack.mjs";
 import { iniciarMemoria } from "./memoria.mjs";
 import { iniciarBorradores, guardarBorradores, versionDeManu, extraerBorradores } from "./borradores.mjs";
 import { iniciarRecordatorios } from "./recordatorios.mjs";
@@ -60,7 +60,7 @@ iniciarRecordatorios({ log, enviar: (slackId, texto) => mandarPrivado(slackId, t
 
 const vistos = new Set();
 const rutinas = crearRutinas({ api, elEquipo, log });
-const canales = crearCanales({ api, elEquipo, yoId: yo.user_id, log });
+const canales = crearCanales({ api, elEquipo, yoId: yo.user_id, log, responder: (x) => responderPregunta(x) });
 const archivoSlack = crearArchivoSlack({ api, elEquipo, yoId: yo.user_id, log });
 /* Buscar en los canales: el archivo entero de Supabase; si no anda, lo de los últimos 14 días del disco. */
 const buscarEn = (slackId) => async (q) => { const r = await archivoSlack.buscar(slackId, q).catch((e) => ({ error: e.message })); return r.error ? canales.buscar(slackId, q) : r; };
@@ -107,6 +107,54 @@ async function nombreDeCanal(id) {
 }
 
 const archivo = crearArchivoFathom({ log, alGuardar: () => reuniones.correr().catch(() => {}) });
+
+async function subirLosArchivos(archivos, { canal, hilo, comentario }) {
+  for (const a of archivos ?? []) {
+    await subirArchivo({ canal, hilo, nombre: a.nombre, bytes: a.bytes, comentario })
+      .catch((e) => log(`No pude subir ${a.nombre}: ${e.message}`));
+  }
+}
+
+/* Soporte (Juan, 10/12: «que Juli pueda responder estas cosas tal cual lo hizo Lili y dar soporte al equipo con todo lo
+   que pueda resolver así»): el vigía de canales vio una pregunta al equipo que ella puede contestar (sin que la mencionen).
+   Contesta como quien preguntó la vería en el ERP (su sesión, sus permisos) y sólo con herramientas de leer.
+   En prueba no escribe en el canal: les manda a quienes la prueban lo que habría contestado, con el archivo. */
+async function responderPregunta({ canal, nombreCanal, msg, pregunta, prueba, testers = [] }) {
+  const gente = await elEquipo();
+  const autor = gente.find((p) => p.id === msg.user);
+  if (!autor) return;
+  const cuenta = hayBase() ? await cuentaDe(autor.mail).catch(() => null) : null;
+  const hilo = msg.hilo || msg.ts;
+  const r = await atender({
+    clave: `soporte:${canal}:${hilo}`, texto: `[${autor.nombre} preguntó en ${nombreCanal}, sin mencionarte; contestale en el hilo como alguien del equipo, corto]\n${pregunta || msg.texto}`,
+    lugar: "canal", hoy: hoyAR(), equipoSlack: gente, slackId: autor.id, esDirector: enLista(config.directores, autor), cerebro, cambiosDocs, soporte: true,
+    persona: { nombre: autor.nombre, mail: autor.mail, cuenta },
+  });
+  log(`Soporte en ${nombreCanal} a ${autor.nombre}: ${r.archivos.length} archivo(s), tablas [${r.tablas.join(", ")}]${prueba ? " (prueba)" : ""}.`);
+  const sensible = r.tablas.some((t) => !TABLAS_DE_CANAL.has(t));
+  const partes = r.texto.split("\n").map((l) => l.trim()).filter(Boolean);
+  if (prueba) {
+    for (const p of gente.filter((g) => config.informesPara.includes(g.mail) && testers.includes(g.id))) {
+      const dm = (await api("conversations.open", { users: p.id })).channel.id;
+      await api("chat.postMessage", { channel: dm, text: `_(prueba) en ${nombreCanal} ${autor.nombre} preguntó:_\n>${legibleCorto(msg.texto)}\n_le habría contestado en el hilo${sensible ? " (sólo a él/ella, es info que no ve todo el canal)" : ""}:_\n${partes.join("\n")}` });
+      await subirLosArchivos(r.archivos, { canal: dm });
+    }
+    return;
+  }
+  if (sensible) {
+    const dm = (await api("conversations.open", { users: autor.id })).channel.id;
+    for (const parte of partes) await api("chat.postMessage", { channel: dm, text: parte });
+    await subirLosArchivos(r.archivos, { canal: dm });
+    await api("chat.postMessage", { channel: canal, thread_ts: hilo, text: `<@${autor.id}> te lo mandé por privado 🫶` });
+    return;
+  }
+  for (const [i, parte] of partes.entries()) {
+    if (i) await new Promise((ok) => setTimeout(ok, Math.min(2200, 500 + parte.length * 25)));
+    await api("chat.postMessage", { channel: canal, thread_ts: hilo, text: parte });
+  }
+  await subirLosArchivos(r.archivos, { canal, hilo });
+}
+const legibleCorto = (t) => String(t ?? "").replace(/\n/g, " ").slice(0, 400);
 
 async function atenderMensaje(ev) {
   if (ev.bot_id || ev.user === yo.user_id) return;
@@ -215,6 +263,8 @@ async function atenderMensaje(ev) {
     if (i) await new Promise((ok) => setTimeout(ok, Math.min(2200, 500 + parte.length * 25)));
     await enviar(parte);
   }
+  /* Los archivos que adjuntó (un contrato): en el hilo, o por privado si la respuesta era sólo para quien preguntó. */
+  await subirLosArchivos(r.archivos, sensible ? { canal: (await api("conversations.open", { users: ev.user })).channel.id } : { canal: ev.channel, hilo });
   if (sensible) await api("chat.postMessage", { channel: ev.channel, thread_ts: hilo, text: "te lo mandé sólo a vos, es info que no ve todo el canal 🫶" });
 
   for (const t of r.propuestas) {

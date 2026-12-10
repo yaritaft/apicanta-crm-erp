@@ -520,6 +520,19 @@ const VENTAS_CANAL = {
 
 /* El segundo cerebro (cerebro.mjs): todo lo que se dijo y escribió en la empresa. Corre con la sesión de quien
    pregunta: la base sólo devuelve lo que esa persona puede ver. */
+/* El contrato de un cliente (Juan, 10/12: Mariano preguntó en un canal dónde ver el contrato de Francisco Martínez
+   y Lili le contestó con el PDF en el hilo). Lo busca el ERP (/api/martina/contrato) con la sesión de quien
+   pregunta: si esa persona no ve al alumno en el ERP, no hay contrato. El PDF lo sube Julieta al hilo. */
+const CONTRATO_CLIENTE = {
+  name: "contrato_de_cliente",
+  description: "Busca el contrato firmado de un cliente/alumno (en la app, en el Drive de la empresa y en PandaDoc) y adjunta el PDF en tu respuesta, como haría alguien del equipo. Usala cuando pregunten dónde está o dónde ver el contrato de alguien, o te pidan pasarlo. cliente: el nombre completo (o el mail) tal como lo dicen; si hay varios con ese nombre te devuelve los candidatos: preguntá cuál (o llamala de nuevo con alumnoId). Si no está, te dice qué sabe (por ejemplo «Firmado y subido a Drive» en su ficha): decilo así, sin inventar dónde está.",
+  input_schema: { type: "object", additionalProperties: false, required: ["cliente"], properties: {
+    cliente: { type: "string" }, alumnoId: { type: "string", description: "Opcional: el id del alumno, si ya lo sabés (de los candidatos)." } } },
+};
+
+/* Lo que puede usar Julieta cuando contesta sola una pregunta del equipo en un canal (soporte): sólo leer. */
+const PARA_SOPORTE = new Set(["contrato_de_cliente", "consultar", "columnas", "mis_permisos", "numeros_erp", "alumnos_por_situacion", "buscar_en_cerebro", "leer_del_cerebro", "buscar_texto_exacto", "ver_agenda"]);
+
 const HERR_CEREBRO = [
   {
     name: "buscar_en_cerebro",
@@ -559,6 +572,23 @@ function limpiarResultado(r) {
 /** Hace lo que pidió la IA, siempre como la persona. Devuelve el resultado para la IA. */
 export async function ejecutar(nombre, entrada, ctx) {
   const yo = ctx.base;
+  if (nombre === "contrato_de_cliente") {
+    if (!yo) return { error: "Esta persona no tiene cuenta en el ERP: no puedo buscar contratos a su nombre." };
+    const q = new URLSearchParams({ buscar: String(entrada.cliente ?? "").slice(0, 120) });
+    if (entrada.alumnoId) q.set("alumno", entrada.alumnoId);
+    try {
+      const r = await fetch(`${config.erpUrl}/api/martina/contrato?${q}`, {
+        headers: { Authorization: `Bearer ${config.supabaseServicio}`, "X-Sesion": await yo.token() },
+        signal: AbortSignal.timeout(58_000),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) return { error: d.error ?? `El ERP no contestó (HTTP ${r.status}).` };
+      if (!d.encontrado) return d;
+      ctx.archivos.push({ nombre: d.archivo, bytes: Buffer.from(d.pdf, "base64") });
+      const { pdf: _pdf, ...resto } = d;
+      return { ...resto, adjunto: true, nota: "El PDF ya va adjunto debajo de tu respuesta: no hace falta que digas dónde está, alcanza con algo corto (como lo diría alguien del equipo)." };
+    } catch (e) { return { error: `No pude pedirle el contrato al ERP: ${e.message}` }; }
+  }
   if (nombre === "recordar") {
     const slackId = entrada.tipo === "persona" ? ctx.codigo.get(String(entrada.persona ?? "").trim().toLowerCase()) : null;
     if (entrada.tipo === "persona" && !slackId) return { error: "Decime a quién (código p1, p2…)." };
@@ -959,7 +989,7 @@ function calendario(hoy) {
  * - persona: { nombre, mail, cuenta (del ERP o null), miembroId }
  * - lugar: "privado" | "canal"
  */
-export async function atender({ clave, texto, persona, equipoSlack, hoy, esAudio, audios = [], lugar, autonomo = false, esDirector = false, slackId = "", buscarCanales = null, ventasCanal = null, fuente = "", cerebro = null, cambiosDocs = null }) {
+export async function atender({ clave, texto, persona, equipoSlack, hoy, esAudio, audios = [], lugar, autonomo = false, esDirector = false, slackId = "", buscarCanales = null, ventasCanal = null, fuente = "", cerebro = null, cambiosDocs = null, soporte = false }) {
   const codigo = new Map(equipoSlack.map((p, i) => [`p${i + 1}`, p.id]));
   const lista = equipoSlack.map((p, i) => `- p${i + 1}: ${p.nombre}${p.puesto ? ` (${p.puesto})` : ""}`).join("\n");
   const base = hayBase() && persona.cuenta ? comoPersona(persona.cuenta.email) : null;
@@ -989,12 +1019,14 @@ ${config.nivel < 2 ? estiloManu() : ""}`;
     const a = await base.pedir("rpc/mi_acceso", { method: "POST", body: {} }).catch(() => null);
     miembroId = a?.ok ? a.datos?.miembroId ?? null : null;
   }
-  const ctx = { base, propuestas: [], borrados: [], tablas: new Set(), cambios: [], nombre: persona.nombre, miembroId, slackId, esDirector, mail: persona.mail,
+  const ctx = { base, propuestas: [], borrados: [], tablas: new Set(), cambios: [], archivos: [], nombre: persona.nombre, miembroId, slackId, esDirector, mail: persona.mail,
     codigo, equipoSlack, autonomo: Boolean(directo), esAudio, audios, fuente: fuente || (lugar === "canal" ? "canal" : "privado"),
     buscarCanales: esDirector ? buscarCanales : null, ventasCanal: esDirector ? ventasCanal : null, cerebro, cambiosDocs };
-  const herramientas = [...HERRAMIENTAS.filter((h) => !(directo && h.name === "proponer_tareas")), ...MEMORIA, ...RECORDATORIOS, AGENDA, ...AGENDAR, ...(esDirector ? [...APRENDER, ...CONTRATOS] : []), ...(base && cerebro ? HERR_CEREBRO : []),
+  const todas = [...HERRAMIENTAS.filter((h) => !(directo && h.name === "proponer_tareas")), ...MEMORIA, ...RECORDATORIOS, AGENDA, ...AGENDAR, ...(esDirector ? [...APRENDER, ...CONTRATOS] : []), ...(base && cerebro ? HERR_CEREBRO : []),
     ...(base && cambiosDocs ? [HERR_BUSCAR_EXACTO, HERR_CAMBIOS] : []),
-    ...(directo ? [CREAR_TAREAS] : []), ...(esDirector && buscarCanales ? [BUSCAR_CANALES] : []), ...(esDirector && ventasCanal ? [VENTAS_CANAL, PREPARAR_VENTA] : [])];
+    ...(directo ? [CREAR_TAREAS] : []), ...(esDirector && buscarCanales ? [BUSCAR_CANALES] : []), ...(esDirector && ventasCanal ? [VENTAS_CANAL, PREPARAR_VENTA] : []), ...(base ? [CONTRATO_CLIENTE] : [])];
+  /* Soporte: contesta sola una pregunta que vio en un canal (nadie le habló): sólo herramientas de leer. */
+  const herramientas = soporte ? todas.filter((h) => PARA_SOPORTE.has(h.name)) : todas;
   const uso = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0 };
 
   let final = "";
@@ -1049,5 +1081,5 @@ ${config.nivel < 2 ? estiloManu() : ""}`;
   const sinArroba = (t) => t.replace(/<?@(p\d+)>?/gi, (m, c) => equipoSlack.find((p) => p.id === codigo.get(c.toLowerCase()))?.nombre.split(" ")[0] ?? m);
   const retocado = corte >= 0 ? `${humanizar(texto0.slice(0, corte), nombres, { sinCheInicial: true })}${sinArroba(texto0.slice(corte))}` : humanizar(texto0, nombres, { sinCheInicial: true });
   const conMenciones = retocado.replace(/@(p\d+)\b/gi, (m, c) => (codigo.get(c.toLowerCase()) ? `<@${codigo.get(c.toLowerCase())}>` : m));
-  return { texto: conMenciones, propuestas, borrados: ctx.borrados, tablas: [...ctx.tablas], cambios: ctx.cambios, uso };
+  return { texto: conMenciones, propuestas: soporte ? [] : propuestas, borrados: soporte ? [] : ctx.borrados, tablas: [...ctx.tablas], cambios: ctx.cambios, archivos: ctx.archivos, uso };
 }

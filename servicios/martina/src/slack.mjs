@@ -34,6 +34,18 @@ async function apiSlack(metodo, datos = {}, { form = false } = {}) {
   return j;
 }
 
+/** Sube un archivo (un PDF) a un canal o a un hilo, como si lo adjuntara una persona.
+    Slack pide tres pasos: pedir dónde subirlo, mandar los bytes y avisar que terminó (eso lo publica en el canal). */
+export async function subirArchivo({ canal, hilo, nombre, bytes, comentario }) {
+  const { upload_url, file_id } = await apiSlack("files.getUploadURLExternal", { filename: nombre, length: String(bytes.length) }, { form: true });
+  const r = await fetch(upload_url, { method: "POST", body: bytes });
+  if (!r.ok) throw new Error(`No pude subir ${nombre} (${r.status})`);
+  const datos = { files: JSON.stringify([{ id: file_id, title: nombre.replace(/\.pdf$/i, "") }]), channel_id: canal };
+  if (hilo) datos.thread_ts = hilo;
+  if (comentario) datos.initial_comment = comentario;
+  return apiSlack("files.completeUploadExternal", datos, { form: true });
+}
+
 /** Baja un archivo privado de Slack (un audio) con la clave del bot. */
 export async function bajarArchivo(url) {
   const r = await fetch(url, { headers: { Authorization: `Bearer ${config.slackBot}` } });
