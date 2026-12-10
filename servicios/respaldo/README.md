@@ -67,6 +67,8 @@ Cada resultado queda en `public.respaldos`. Martina lo avisa en #martina-cambios
 
 `wiki-grandes.mjs` (timer `apicanta-wiki-grandes`, cada 10 minutos) lee el texto de los PDF y Word de más de 30 MB, que la app no baja, para que se encuentren al buscar en la wiki. Toma las filas que la app dejó con «El archivo es muy grande para traer su texto.», baja cada archivo acá (hasta 300 MB) y guarda el texto. Usa el mismo acceso al Drive de solo lectura que la copia. En la base entra como `wiki_lector_grandes` (`supabase/wiki-grandes.sql`), que solo puede llamar a `wiki_grandes_pendientes()` y `wiki_grandes_guardar()`. Su clave está en `/etc/apicanta-respaldo/wiki.env`. Las librerías (`unpdf` y `mammoth`) van en `/opt/apicanta-respaldo/bin/wiki-grandes-modulos/node_modules`. Los tomos de manga «DBS Volume … Colored» quedan afuera a propósito.
 
+Si un PDF grande no trae texto, porque es escaneado, lo lee Claude (`claude-opus-5-5`, esfuerzo bajo). Le manda el PDF de a pedazos de hasta 20 páginas y 18 MB, y lee como mucho 150 páginas por archivo. Usa una clave propia, guardada en `/etc/apicanta-respaldo/claude.env` (`ANTHROPIC_API_KEY=…`, root:respaldo, permisos 640). Sin ese archivo, los escaneados quedan anotados como tales y no se leen. Las librerías de esta parte son `@anthropic-ai/sdk` y `pdf-lib`.
+
 ## Lo que todavía no cubre
 
 - **Los archivos subidos a Supabase Storage**, como los comprobantes y las fotos. Viven fuera de la base y no se copian.
