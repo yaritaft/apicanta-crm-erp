@@ -35,6 +35,18 @@ const esInterna = (fila, mails) => {
   return inv.length >= 2 && inv.every((x) => mails.has(x));
 };
 
+/* Fathom ordena por fecha de creación: una reunión que alguien comparte con el equipo después (o que termina de procesarse
+   tarde) queda «antes» de lo último visto y nunca entraba (Juan, 10/12: la reunión de Manu). Cada 30 minutos la pasada
+   vuelve a mirar los últimos 3 días; guardar es idempotente, así que sólo suma lo que faltaba. */
+const REPASO_CADA = 30 * 60_000, REPASO_DIAS = 3;
+export function proximaPasada(e, ahora = Date.now()) {
+  const tope = e.techo || e.desde;
+  const repasar = !e.repasoEn || ahora - Date.parse(e.repasoEn) >= REPASO_CADA;
+  if (!repasar) return { desde: tope, techo: null };
+  const atras = new Date(ahora - REPASO_DIAS * 86_400_000).toISOString();
+  return { desde: tope && tope < atras ? tope : atras, techo: null, repasoEn: new Date(ahora).toISOString() };
+}
+
 export const hayFathom = () => Boolean(config.fathomKey || (config.erpUrl && config.supabaseServicio));
 
 async function pedirFathom(q) {
@@ -112,9 +124,8 @@ export function crearArchivoFathom({ log, alGuardar = async () => {} }) {
         }
         e.cursor = j.next_cursor || null;
         if (!e.cursor) {
-          // Terminó la pasada: la próxima arranca desde lo más nuevo que vio.
-          if (e.techo) e.desde = e.techo;
-          e.techo = null;
+          // Terminó la pasada: la próxima arranca desde lo más nuevo que vio (cada 30 min, desde 3 días atrás).
+          Object.assign(e, proximaPasada(e));
           guardar(e);
           break;
         }
