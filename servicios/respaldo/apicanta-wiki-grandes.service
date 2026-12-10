@@ -1,0 +1,18 @@
+[Unit]
+Description=Wiki: lee el texto de los PDF y Word de más de 30 MB para que se puedan buscar
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=respaldo
+Group=respaldo
+ExecStart=/opt/apicanta-respaldo/node /opt/apicanta-respaldo/bin/wiki-grandes.mjs
+TimeoutStartSec=15min
+MemoryMax=2G
+Nice=10
+IOSchedulingClass=idle
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/opt/apicanta-respaldo
+PrivateTmp=yes

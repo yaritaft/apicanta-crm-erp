@@ -63,6 +63,10 @@ Cada resultado queda en `public.respaldos`. Martina lo avisa en #martina-cambios
 7. Copiar los scripts a `/opt/apicanta-respaldo/bin/` y el binario de node a `/opt/apicanta-respaldo/node`.
 8. Instalar los `.service` y `.timer` en `/etc/systemd/system/` y activar los timers.
 
+## Lector de archivos grandes de la wiki
+
+`wiki-grandes.mjs` (timer `apicanta-wiki-grandes`, cada 10 minutos) lee el texto de los PDF y Word de más de 30 MB, que la app no baja, para que se encuentren al buscar en la wiki. Toma las filas que la app dejó con «El archivo es muy grande para traer su texto.», baja cada archivo acá (hasta 300 MB) y guarda el texto. Usa el mismo acceso al Drive de solo lectura que la copia. En la base entra como `wiki_lector_grandes` (`supabase/wiki-grandes.sql`), que solo puede llamar a `wiki_grandes_pendientes()` y `wiki_grandes_guardar()`. Su clave está en `/etc/apicanta-respaldo/wiki.env`. Las librerías (`unpdf` y `mammoth`) van en `/opt/apicanta-respaldo/bin/wiki-grandes-modulos/node_modules`. Los tomos de manga «DBS Volume … Colored» quedan afuera a propósito.
+
 ## Lo que todavía no cubre
 
 - **Los archivos subidos a Supabase Storage**, como los comprobantes y las fotos. Viven fuera de la base y no se copian.
