@@ -64,7 +64,7 @@ const canales = crearCanales({ api, elEquipo, yoId: yo.user_id, log });
 const archivoSlack = crearArchivoSlack({ api, elEquipo, yoId: yo.user_id, log });
 /* Buscar en los canales: el archivo entero de Supabase; si no anda, lo de los últimos 14 días del disco. */
 const buscarEn = (slackId) => async (q) => { const r = await archivoSlack.buscar(slackId, q).catch((e) => ({ error: e.message })); return r.error ? canales.buscar(slackId, q) : r; };
-const ventasDe = (slackId) => (desde, hasta) => archivoSlack.ventasDelCanal(slackId, desde, hasta);
+const ventasDe = (slackId) => Object.assign((desde, hasta) => archivoSlack.ventasDelCanal(slackId, desde, hasta), { aviso: (b) => archivoSlack.avisoDe(slackId, b) });
 const reuniones = crearReuniones({ api, elEquipo, log });
 const qc = crearQcSlack({ api, log });
 const cerebro = crearCerebro({ log, canales });

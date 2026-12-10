@@ -39,3 +39,11 @@ test("novedades: cuenta sólo las que faltan, y lo que necesita de Manu", async 
   assert.deepEqual(pendientes(lista, new Set(["a"])).map((n) => n.id), ["b"]);
   assert.match(textoParaContar(lista), /pedile X/);
 });
+
+test("tolerancia: en tiempo hasta 5 h, pendiente hasta el fin del día, atrasada después", async () => {
+  const { plazoDeCarga } = await import("../src/slack-archivo.mjs");
+  const ahora = new Date("2026-12-10T22:00:00-03:00");
+  assert.equal(plazoDeCarga("2026-12-10 19:30", ahora).estado, "en tiempo");
+  assert.equal(plazoDeCarga("2026-12-10 10:00", ahora).estado, "pendiente");
+  assert.equal(plazoDeCarga("2026-12-09 23:00", ahora).estado, "atrasada");
+});

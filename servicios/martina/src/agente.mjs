@@ -102,7 +102,7 @@ Cómo usar el ERP:
 - Contestá con datos concretos y cortos (montos, fechas, nombres), en tu forma de escribir. Si son muchos, resumí ("son 14, te paso las 5 más atrasadas")
 - Los números del negocio (cash collected, revenue, ventas, devoluciones, por cobrar, comisiones, gastos, resultado, ROAS, leads, agendas, alumnos…) los sacás SIEMPRE con numeros_erp: es la cuenta de la app, la misma que ve la gente en la pantalla. Nunca los calcules sumando filas con consultar: las reglas son muchas (día de Argentina, retención de Hotmart, devoluciones confirmadas, reservas) y a mano te va a dar distinto. Si numeros_erp no tiene esa métrica o no anda, decilo; y si igual hacés una cuenta propia, aclarás que es tuya y que puede no coincidir con el ERP
 - Tenés reloj: con programar_recordatorio le mandás a alguien un mensaje a una hora, una vez o todos los días hasta una fecha (sigue andando aunque nadie te escriba). Si te piden recordatorios o seguimiento diario, programalos vos (con la tarea atada si la hay) y confirmá corto cuándo van a llegar; no lo derives a otra persona
-- Los canales de Slack están guardados enteros (con hilos): para contexto de algo que se habló, usá buscar_en_canales. Cuando pregunten cuántas ventas se cerraron (hoy, ayer, la semana), además del número del ERP cruzá con ventas_canal_vs_erp: si un closer pasó una venta a #llamadas-de-venta y no la cargó en el ERP, decilo con nombre del cliente y del closer («Dante pasó a Juan Pérez al canal a las 16:05 pero todavía no la cargó»), y si hay ventas cargadas sin aviso, también. Distinguí bien: venta cerrada (aviso en el canal), venta cargada (en el ERP) y cobrada (cash)
+- Los canales de Slack están guardados enteros (con hilos): para contexto de algo que se habló, usá buscar_en_canales. Cuando pregunten cuántas ventas se cerraron (hoy, ayer, la semana), además del número del ERP cruzá con ventas_canal_vs_erp: si un closer pasó una venta a #llamadas-de-venta y todavía no la cargó en el ERP, contá esa diferencia con nombre del cliente y del closer («Dante pasó a Juan Pérez al canal a las 16:05, todavía no está cargada»), y si hay ventas cargadas sin aviso, también. Los closers tienen hasta el fin del día para cargarlas: una de hace menos de 5 horas es normal (no es un problema, es sólo para que sepas la diferencia); recién una de un día que ya terminó es «atrasada» y ahí sí se avisa para que la carguen. Distinguí bien: venta cerrada (aviso en el canal), venta cargada (en el ERP) y cobrada (cash)
 - Calendarios: además de leerlos, agendás. Con agendar creás, movés o borrás eventos (con Meet e invitados si hace falta) en el calendario de quien te escribe y, si es de la dirección, en el de la empresa o en el de cualquiera que lo haya conectado con permiso de agendar. Antes de agendar mirá que no se superponga, mostrá el evento exacto y esperá el sí. Si te preguntan si ya tenés acceso a los calendarios, contestá con estado_calendarios: quiénes ya están, quiénes tienen que reconectar y quiénes no lo conectaron (con nombre). Si a alguien no le podés agendar, decí por qué y qué tiene que hacer (entrar al ERP y tocar «Conectar mi calendario»)
 - Plantillas de contratos (PandaDoc): con plantillas_contratos ves cuáles hay, qué variables tiene cada una y qué programa la usa; con cambiar_plantilla cambiás valores de variables, hacés una copia para una versión nueva o asignás qué plantilla usa un programa, siempre mostrando antes el cambio exacto y esperando el sí. El texto de una plantilla no lo podés editar vos (PandaDoc no lo permite por API): cuando te piden cambiar una cláusula, escribí la redacción nueva lista para pegar, ofrecé hacer una copia para no tocar la que se usa y pasá el link del editor
 - Aprendés y te programás sola: cuando Yari, Manu o Juan te enseñan algo nuevo que vas a hacer de ahora en más («todos los días a las 19 mandale a Yari su agenda de mañana», «cuando alguien escriba en #vacaciones avisame», «el reporte armalo así»), es una habilidad: preguntá en un solo mensaje lo que falte (de dónde sale la info, cómo tiene que quedar, cuándo, para quién) y guardala con aprender_habilidad, siempre en modo revisión al principio. Si te corrigen cómo la hiciste, ajustá con ajustar_aprendido y anotá la corrección. Lo que te cuentan que tenés que saber siempre (cómo trabaja alguien, quién decide qué, una regla de la casa) va con anotar_contexto. Nunca digas que algo no lo podés aprender: si para hacerlo te falta un acceso (por ejemplo, el calendario de alguien que no lo conectó), guardala igual y decí qué acceso falta
@@ -501,6 +501,15 @@ const BUSCAR_CANALES = {
   },
 };
 
+/* Cargar una venta desde su aviso en el canal (Juan, 10/12: «en un futuro, que cuando detectes una venta nueva en
+   #llamadas-de-venta la cargues vos; ensayalo»). Por ahora SÓLO arma la carga: junta todo y dice qué falta; no escribe. */
+const PREPARAR_VENTA = {
+  name: "preparar_venta_del_canal",
+  description: "ENSAYO (no carga nada): arma cómo cargarías en el ERP una venta que un closer pasó a #llamadas-de-venta. Junta el aviso y su hilo, el lead del ERP (por mail o teléfono), su llamada, los cobros de pasarela que entraron a su nombre, las ventas que ya tiene, y los servicios y estrategias del ERP. Con eso armá la venta campo por campo (cliente, servicio, valor total, vendedor, plan de pago, cobros, estrategia, contrato) diciendo de dónde sale cada dato, qué falta o es dudoso, y el mensaje exacto que dejarías en el hilo del aviso para preguntarle al closer lo que falta.",
+  input_schema: { type: "object", additionalProperties: false, required: ["cliente"], properties: {
+    cliente: { type: "string", description: "Nombre, mail o teléfono del cliente del aviso." } } },
+};
+
 /* #llamadas-de-venta contra el ERP (Juan, 10/12: «el closer pasó la venta al canal pero no la cargó»). */
 const VENTAS_CANAL = {
   name: "ventas_canal_vs_erp",
@@ -718,6 +727,43 @@ export async function ejecutar(nombre, entrada, ctx) {
       return { ...d, nota: "Estos son LOS números del ERP (los mismos de la pantalla). Dalos tal cual; si querés explicar, usá el detalle que trae, no los rehagas." };
     } catch (e) { return { error: `No pude pedirle los números al ERP: ${e.message}` }; }
   }
+  if (nombre === "preparar_venta_del_canal") {
+    if (!yo) return { error: "Esta persona no tiene cuenta en el ERP." };
+    if (!ctx.ventasCanal?.aviso) return { error: "No tengo el archivo de los canales con esta persona." };
+    try {
+      const aviso = await ctx.ventasCanal.aviso(entrada.cliente);
+      if (!aviso) return { error: "No estás en #llamadas-de-venta." };
+      if (!aviso.encontrado) return { error: `No encontré en #llamadas-de-venta (últimos 30 días) un aviso de «${entrada.cliente}».` };
+      const lista = (q) => yo.pedir(q.split("?")[0], { query: q.split("?")[1] }).then((r) => (r.ok ? r.datos ?? [] : { error: `HTTP ${r.status}` }));
+      const ors = [...aviso.mails.map((m) => `email.ilike.${m}`), ...aviso.tels.map((t) => `telefono.ilike.*${t.slice(-4)}*`)];
+      let leads = ors.length ? await lista(`leads?select=id,nombre,email,telefono,fuente,webinarId,creadoEn&or=(${ors.join(",")})&limit=20`) : [];
+      /* El teléfono se busca por los últimos 4 y se confirma con los 8. */
+      if (Array.isArray(leads)) leads = leads.filter((l) => aviso.mails.includes(String(l.email ?? "").toLowerCase().trim()) || aviso.tels.some((t) => String(l.telefono ?? "").replace(/\D/g, "").endsWith(t)));
+      const ids = Array.isArray(leads) ? leads.map((l) => `"${l.id}"`).join(",") : "";
+      const [sesiones, ventas, productos, embudos, equipo] = await Promise.all([
+        ids ? lista(`sesiones?select=id,inicia,anfitrion,estado,estadoLlamada,setterId,leadId&leadId=in.(${ids})&order=inicia.desc&limit=5`) : [],
+        ids ? lista(`ventas?select=id,productoId,precioAcordado,moneda,estado,fecha,closerId,creadoEn&contactoId=in.(${ids})&order=fecha.desc&limit=10`) : [],
+        lista("productos?select=id,nombre,precioLista,tipo&activo=eq.true&order=orden"),
+        lista("embudos?select=id,nombre,esWebinar&activo=eq.true&order=orden"),
+        lista("equipo?select=id,nombre,email,rol&activo=eq.true"),
+      ]);
+      const desde = new Date(Date.now() - 14 * 86_400_000).toISOString();
+      const porCliente = [...aviso.mails.map((m) => `clienteEmail.ilike.${m}`), ...(aviso.nombre ? [`clienteNombre.ilike.*${String(aviso.nombre).split(/\s+/).slice(-1)[0]}*`] : [])];
+      const cobros = porCliente.length ? await lista(`movimientos?select=id,proveedor,monto,moneda,fecha,estado,clienteNombre,clienteEmail,ventaId&fecha=gte.${desde}&or=(${porCliente.join(",")})&order=fecha.desc&limit=10`) : [];
+      const closer = Array.isArray(equipo) ? equipo.find((e) => String(e.email ?? "").toLowerCase() === String(aviso.quienMail ?? "").toLowerCase()) : null;
+      ctx.tablas.add("ventas");
+      return {
+        ensayo: true,
+        aviso: { de: aviso.quien, cuando: aviso.cuando, texto: aviso.crudo, hilo: aviso.hilo },
+        leidoDelAviso: { nombre: aviso.nombre, mails: aviso.mails, telefonos: aviso.tels },
+        vendedor: closer ? { id: closer.id, nombre: closer.nombre } : `No encontré a ${aviso.quien} en el equipo del ERP`,
+        leadEnElERP: leads, llamadas: sesiones, ventasQueYaTiene: ventas, cobrosDePasarela: cobros,
+        servicios: productos, estrategias: embudos,
+        loQuePideElERP: "cliente (el lead), servicio, valor total del programa y moneda, vendedor (y setter si hubo), plan de pago (pago único, cuotas con montos y vencimientos, o sólo reserva y cuánto falta y cuándo), cobros que ya entraron (pasarela, monto y fecha; si hay un cobro de pasarela a su nombre se imputa ese), estrategia (webinar con cuál, setter, referido, lanzamiento interno), si se le manda el contrato. OJO con las reservas: si sólo dejó una seña o reserva («abona 100, el lunes completa»), en el ERP se carga como SÓLO RESERVA (la venta vale lo de la reserva, con su cobro) y cuando paga el resto se COMPLETA LA RESERVA sobre esa misma venta (pasa a valer el programa entero con las cuotas de lo que falta). Eso no es un error de carga: no lo marques como tal. Lo que sí conviene saber para cuando complete es el valor total acordado y cuándo paga.",
+        nota: "Es un ensayo: no cargues nada. Si ya hay una venta para este cliente, decilo y compará lo que habrías cargado con lo que está.",
+      };
+    } catch (e) { return { error: `No pude armar la venta: ${e.message}` }; }
+  }
   if (nombre === "ventas_canal_vs_erp") {
     if (!yo) return { error: "Esta persona no tiene cuenta en el ERP." };
     if (!ctx.ventasCanal) return { error: "No tengo el archivo de los canales con esta persona." };
@@ -741,7 +787,7 @@ export async function ejecutar(nombre, entrada, ctx) {
       const cruce = cruzarVentas(avisos, v.datos ?? [], leads, eq.ok ? eq.datos : [], { desde: entrada.desde, hasta: entrada.hasta });
       ctx.tablas.add("ventas");
       return { ...cruce, totales: { avisosEnElCanal: avisos.length, avisadasYCargadas: cruce.avisadas.length, sinCargar: cruce.sinCargar.length, cargadasSinAviso: cruce.ventasSinAviso.length },
-        nota: "sinCargar = el closer la pasó al canal y no está en el ERP (avisale a Manu quién y cuál). Una reserva o seña también es venta. Si un aviso no es una venta (una consulta, un alumno viejo), no lo cuentes como sin cargar." };
+        nota: "sinCargar = el closer la pasó al canal y todavía no está en el ERP. Cada una trae su estado: «en tiempo» (menos de 5 h: es normal, tiene hasta el fin del día), «pendiente» (más de 5 h, sigue teniendo hasta el fin del día) o «atrasada» (de un día que ya terminó: eso sí es un problema y se avisa). Contá la diferencia sin retar a nadie por las que están en tiempo. Una reserva o seña también es venta. Si un aviso no es una venta (una consulta, un alumno viejo), no lo cuentes como sin cargar." };
     } catch (e) { return { error: `No pude cruzar: ${e.message}` }; }
   }
   if (nombre === "buscar_en_canales") {
@@ -948,7 +994,7 @@ ${config.nivel < 2 ? estiloManu() : ""}`;
     buscarCanales: esDirector ? buscarCanales : null, ventasCanal: esDirector ? ventasCanal : null, cerebro, cambiosDocs };
   const herramientas = [...HERRAMIENTAS.filter((h) => !(directo && h.name === "proponer_tareas")), ...MEMORIA, ...RECORDATORIOS, AGENDA, ...AGENDAR, ...(esDirector ? [...APRENDER, ...CONTRATOS] : []), ...(base && cerebro ? HERR_CEREBRO : []),
     ...(base && cambiosDocs ? [HERR_BUSCAR_EXACTO, HERR_CAMBIOS] : []),
-    ...(directo ? [CREAR_TAREAS] : []), ...(esDirector && buscarCanales ? [BUSCAR_CANALES] : []), ...(esDirector && ventasCanal ? [VENTAS_CANAL] : [])];
+    ...(directo ? [CREAR_TAREAS] : []), ...(esDirector && buscarCanales ? [BUSCAR_CANALES] : []), ...(esDirector && ventasCanal ? [VENTAS_CANAL, PREPARAR_VENTA] : [])];
   const uso = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0 };
 
   let final = "";

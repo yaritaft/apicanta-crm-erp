@@ -196,8 +196,26 @@ export function crearArchivoSlack({ api, elEquipo, yoId, log = () => {} }) {
       .filter((a) => a.mails.length || a.tels.length); // los que no traen ni mail ni teléfono son charla, no avisos de venta
   }
 
+  /** Un aviso de #llamadas-de-venta por cliente (nombre, mail o teléfono), con lo que le contestaron en el hilo. */
+  async function avisoDe(slackId, buscar, dias = 30) {
+    const c = (await canalesDe(slackId)).find((x) => x.nombre === CANAL_VENTAS);
+    if (!c) return null;
+    if (!gente.length) gente = await elEquipo().catch(() => []);
+    const q = new URLSearchParams({ select: "ts,usuario,autor,texto,fecha", canal: `eq.${c.id}`, hilo: "is.null", borrado: "eq.false", order: "fecha.desc", limit: "300" });
+    q.append("fecha", `gte.${new Date(Date.now() - dias * 86_400_000).toISOString()}`);
+    const filas = (await rest(`slack_mensajes?${q}`)) ?? [];
+    const b = String(buscar).toLowerCase().trim(), tel = finTel(buscar), palabras = normNombre(buscar);
+    const m = filas.find((x) => { const a = leerAvisoDeVenta(x.texto); return (b.includes("@") && a.mails.includes(b)) || (tel && a.tels.includes(tel)) || (palabras.length && palabras.every((w) => normNombre(a.nombre).includes(w))); });
+    if (!m) return { encontrado: false };
+    const hilo = (await rest(`slack_mensajes?select=autor,texto,fecha&canal=eq.${c.id}&hilo=eq.${m.ts}&borrado=eq.false&order=fecha.asc&limit=50`)) ?? [];
+    const quien = gente.find((p) => p.id === m.usuario);
+    return { encontrado: true, ts: m.ts, canal: c.id, ...leerAvisoDeVenta(m.texto), crudo: m.texto.replace(/<@([A-Z0-9]+)>/g, (x, id) => `@${nombreDe(id)}`),
+      quien: m.autor, quienMail: quien?.mail ?? null, cuando: new Date(Date.parse(m.fecha) - 3 * 3600_000).toISOString().slice(0, 16).replace("T", " "),
+      hilo: hilo.map((h) => `${h.autor}: ${h.texto}`) };
+  }
+
   return {
-    guardar, sincronizar, buscar, ventasDelCanal,
+    guardar, sincronizar, buscar, ventasDelCanal, avisoDe,
     arrancar() {
       if (!hayBase()) return;
       sincronizar().catch((e) => log(`Archivo de Slack: ${e.message}`));
@@ -207,7 +225,21 @@ export function crearArchivoSlack({ api, elEquipo, yoId, log = () => {} }) {
 }
 
 /** Cruza los avisos del canal con las ventas del ERP: mail, teléfono (últimos 8 dígitos) o nombre (2 palabras en común). */
-export function cruzarVentas(avisos, ventas, leads, equipo = [], rango = null) {
+/* La tolerancia (Juan, 10/12): el closer pasa la venta a Slack en el momento y la carga en el ERP hasta el fin del día.
+   Con menos de 5 horas está «en tiempo»; después, «pendiente» (tiene hasta el fin del día); de un día que ya terminó,
+   «atrasada». Sólo la atrasada es un problema; lo otro se informa como diferencia, sin retar a nadie. */
+export const TOLERANCIA_HORAS = 5;
+/** El día de Argentina de una fecha del ERP (puede venir con hora en UTC: «2026-12-10 19:11:43+00»). */
+export const diaAR = (f) => { const s = String(f ?? ""); if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s; const t = Date.parse(s.replace(" ", "T")); return Number.isNaN(t) ? s.slice(0, 10) : new Date(t - 3 * 3_600_000).toISOString().slice(0, 10); };
+export function plazoDeCarga(cuando, ahora = new Date()) {
+  const aviso = Date.parse(`${String(cuando).replace(" ", "T")}:00-03:00`);
+  const horas = Math.max(0, (ahora.getTime() - aviso) / 3_600_000);
+  const hoyAR = new Date(ahora.getTime() - 3 * 3_600_000).toISOString().slice(0, 10);
+  const estado = String(cuando).slice(0, 10) < hoyAR ? "atrasada" : horas < TOLERANCIA_HORAS ? "en tiempo" : "pendiente";
+  return { estado, horas: Math.round(horas * 10) / 10 };
+}
+
+export function cruzarVentas(avisos, ventas, leads, equipo = [], rango = null, ahora = new Date()) {
   const leadDe = new Map(leads.map((l) => [l.id, l]));
   const nombreEq = new Map(equipo.map((e) => [e.id, e.nombre]));
   const usadas = new Set();
@@ -219,12 +251,12 @@ export function cruzarVentas(avisos, ventas, leads, equipo = [], rango = null) {
     const n1 = new Set(normNombre(a.nombre)), n2 = normNombre(v.contactoNombre || l.nombre);
     return n2.filter((w) => n1.has(w)).length >= 2;
   });
-  const fila = (v) => ({ cliente: v.contactoNombre, fecha: v.fecha, cargadaEl: String(v.creadoEn ?? "").slice(0, 10), estado: v.estado, monto: v.precioAcordado, moneda: v.moneda, closer: nombreEq.get(v.closerId) ?? null });
+  const fila = (v) => ({ cliente: v.contactoNombre, fecha: diaAR(v.fecha), cargadaEl: String(v.creadoEn ?? "").slice(0, 10), estado: v.estado, monto: v.precioAcordado, moneda: v.moneda, closer: nombreEq.get(v.closerId) ?? null });
   const avisadas = [], sinCargar = [];
   for (const a of avisos) {
     const v = conVenta(a);
     if (v) { usadas.add(v.id); avisadas.push({ aviso: `${a.cuando} ${a.quien}: ${a.texto.slice(0, 160)}`, venta: fila(v) }); }
-    else sinCargar.push({ cliente: a.nombre, quien: a.quien, cuando: a.cuando, aviso: a.texto.slice(0, 300) });
+    else sinCargar.push({ cliente: a.nombre, quien: a.quien, cuando: a.cuando, ...plazoDeCarga(a.cuando, ahora), aviso: a.texto.slice(0, 300) });
   }
-  return { avisadas, sinCargar, ventasSinAviso: ventas.filter((v) => !usadas.has(v.id) && (!rango || (v.fecha >= rango.desde && v.fecha <= rango.hasta))).map(fila) };
+  return { avisadas, sinCargar, ventasSinAviso: ventas.filter((v) => !usadas.has(v.id) && (!rango || (diaAR(v.fecha) >= rango.desde && diaAR(v.fecha) <= rango.hasta))).map(fila) };
 }
