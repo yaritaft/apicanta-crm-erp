@@ -1,5 +1,5 @@
 /* La situación de cada alumno con LA regla de la app (src/lib/situacion-alumno.ts + reservas.ts + contratos-de-baja.ts),
-   portada tal cual para que Martina dé el mismo número que las pantallas. Si la regla cambia allá, cambiarla acá también.
+   portada tal cual para que Julieta dé el mismo número que las pantallas. Si la regla cambia allá, cambiarla acá también.
    Lee todo (paginando de a 1000) con la sesión de quien pregunta: si no tiene permiso, la base le esconde lo que no ve. */
 
 const sinTildes = (x) => String(x ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();

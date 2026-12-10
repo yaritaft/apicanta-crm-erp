@@ -1,4 +1,4 @@
-// Ensayo del rol (Juan, 08/12): Martina no ejecuta lo operativo, consigue dueño y fecha, y ante dos versiones va a la fuente
+// Ensayo del rol (Juan, 08/12): Julieta no ejecuta lo operativo, consigue dueño y fecha, y ante dos versiones va a la fuente
 // y lo resuelve con los dos. No escribe nada (MARTINA_ENSAYO).
 //   MARTINA_ENSAYO=1 node test/ensayo-rol.mjs
 process.env.MARTINA_ENSAYO = "1";
@@ -24,7 +24,7 @@ for (const [i, c] of CASOS.entries()) {
   try {
     const r = await atender({ clave: `ensayo-rol-${Date.now()}-${i}`, texto: c.texto, persona: { nombre: p.nombre, cuenta: null },
       equipoSlack, hoy, lugar: "privado", slackId: c.quien, esDirector: ["U_YARI", "U_MANU", "U_SANTI", "U_JUAN"].includes(c.quien) });
-    console.log(`\n### ${i + 1}. ${c.titulo}\n**${p.nombre}:** ${c.texto}\n\n**Martina:** ${r.texto}`);
+    console.log(`\n### ${i + 1}. ${c.titulo}\n**${p.nombre}:** ${c.texto}\n\n**Julieta:** ${r.texto}`);
     if (r.propuestas?.length) console.log(`\n_Propondría: ${r.propuestas.map((x) => `${x.titulo} (${x.responsable ?? "?"}, ${x.fecha ?? "sin fecha"})`).join(" · ")}_`);
   } catch (e) { console.log(`\n### ${i + 1}. ${c.titulo}\n✗ ${e.message}`); }
 }

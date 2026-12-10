@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { pedidoDeReemplazo } from "@/lib/aplicar-cambios";
 
-/* Los cambios aprobados de Martina (08/12): cada tipo de documento con su API, texto exacto (mayúsculas incluidas),
+/* Los cambios aprobados de Julieta (08/12): cada tipo de documento con su API, texto exacto (mayúsculas incluidas),
    y lo que no se puede editar desde la app queda dicho. */
 
 const base = { driveId: "abc/def", buscar: "garantía de 14 días", reemplazar: "garantía de 30 días" };

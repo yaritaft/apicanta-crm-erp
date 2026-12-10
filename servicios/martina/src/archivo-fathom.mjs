@@ -1,5 +1,5 @@
 /* Archivo de Fathom en Supabase (Juan, 07/12: «que toda la data de transcripciones se vaya guardando en un RAG en
-   Supabase, así Martina consulta ahí y no procesa llamadas de Fathom directamente»).
+   Supabase, así Julieta consulta ahí y no procesa llamadas de Fathom directamente»).
 
    Es el ÚNICO que habla con Fathom. Cada 5 minutos trae las reuniones nuevas (todas: internas, llamadas de venta,
    clases) con su transcripción y su resumen, y las guarda en fathom_reuniones con la función

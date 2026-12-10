@@ -46,7 +46,7 @@ export function vueltaDe(cliente: ClienteGoogle, origen: string): string {
 }
 
 const G = "https://www.googleapis.com/auth/";
-/** Todo lo de la empresa. Desde el 08/12 (pedido de Juan) los documentos con permiso de EDICIÓN, para que Martina
+/** Todo lo de la empresa. Desde el 08/12 (pedido de Juan) los documentos con permiso de EDICIÓN, para que Julieta
     proponga cambios y, cuando alguien los aprueba, los escriba en el Drive. Correo, calendario, formularios y
     contactos siguen de sólo lectura. */
 export const PERMISO_EDITAR_DRIVE = `${G}drive`;

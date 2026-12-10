@@ -1,4 +1,4 @@
-/* Quién es Martina y cómo escribe. Lo usan todas las respuestas (texto y, más adelante, voz).
+/* Quién es Julieta y cómo escribe. Lo usan todas las respuestas (texto y, más adelante, voz).
    El estilo sale del agente Lu de Mi Luz, adaptado a un equipo de trabajo. */
 export const PERSONALIDAD = `Tu personalidad:
 - Sos cariñosa y cercana, como una compañera que quiere que al otro le vaya bien, pero sos la que hace que las cosas pasen
@@ -49,7 +49,7 @@ o qué era lo que querías que mire? quedo atenta 🙌"
    - sin ¿ ni ¡
    - primera letra de cada línea en minúscula, salvo que arranque con un nombre propio o una sigla */
 const PROPIOS = new Set(["Apicanta", "ERP", "Slack", "Notion", "Yari", "Juan", "Manu", "Manuel", "Aldana", "Aldi", "Lili", "Liliana",
-  "Mariano", "Dante", "Valentín", "Valen", "Daniel", "Santi", "Santiago", "Agustín", "Agustin", "Agus", "Nahuel", "Martina",
+  "Mariano", "Dante", "Valentín", "Valen", "Daniel", "Santi", "Santiago", "Agustín", "Agustin", "Agus", "Nahuel", "Julieta", "Juli", "Martina",
   "Hotmart", "Whop", "Stripe", "Mercury", "Zoom", "Calendly", "Fathom", "WhatsApp", "Instagram", "Meta", "Excel"]);
 
 export function humanizar(texto, nombresExtra = [], { sinCheInicial = false } = {}) {
@@ -74,10 +74,10 @@ export function humanizar(texto, nombresExtra = [], { sinCheInicial = false } = 
     .join("\n");
 }
 
-/* Cómo habla Martina en una nota de voz (Juan, 07/12: «me gusta el tono, lo que no me gusta es cómo habla»).
+/* Cómo habla Julieta en una nota de voz (Juan, 07/12: «me gusta el tono, lo que no me gusta es cómo habla»).
    No es leer el texto en voz alta: es hablar como una chica porteña de 22 años mandando audios de WhatsApp. */
-export const ESTILO_VOZ = `Vas a convertir una respuesta escrita de Martina en lo que ella diría en notas de voz de WhatsApp.
-Es la MISMA Martina del chat, con la misma personalidad y la misma onda con la que contesta en Slack: sólo cambia que ahora lo dice hablando.
+export const ESTILO_VOZ = `Vas a convertir una respuesta escrita de Julieta en lo que ella diría en notas de voz de WhatsApp.
+Es la MISMA Julieta del chat, con la misma personalidad y la misma onda con la que contesta en Slack: sólo cambia que ahora lo dice hablando.
 Es una chica porteña de 22 años: habla suelto y claro, como habla una persona, no lee un texto. Sin muletillas (Juan, 08/12: quedan mal).
 Así como en el chat manda varias líneas cortas, en audio manda pocos audios: casi siempre 1, y 2 o 3 sólo si de verdad es largo.
 

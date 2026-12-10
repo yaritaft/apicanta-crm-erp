@@ -1,6 +1,6 @@
 "use client";
 
-/* Proyectos y tareas — lo que propone Martina (de un audio de Yari, una reunión de Fathom
+/* Proyectos y tareas — lo que propone Julieta (de un audio de Yari, una reunión de Fathom
    o Slack) queda «por aprobar»: no le aparece a nadie en Mis tareas hasta que un dueño
    o el responsable lo aprueba. Acá se revisan, se corrige responsable o fecha y se
    aprueban o descartan de a muchas. */
@@ -13,7 +13,7 @@ import { Casilla } from "./ListaProyecto";
 import { CarasResponsables, Pop, PopPersonas, SelectorFecha } from "./piezas";
 import { useTareas } from "./TareasShell";
 
-const ORIGEN: Record<string, string> = { audio: "Audio", reunion: "Reunión", slack: "Slack", martina: "Martina", manual: "A mano", plantilla: "Plantilla" };
+const ORIGEN: Record<string, string> = { audio: "Audio", reunion: "Reunión", slack: "Slack", martina: "Julieta", manual: "A mano", plantilla: "Plantilla" };
 
 export function PorAprobar() {
   const d = useDatosTareas();
@@ -37,7 +37,7 @@ export function PorAprobar() {
     <>
       <header className="bt2-head">
         <h1>Por aprobar</h1>
-        <span style={{ color: "var(--text-tertiary)", fontSize: "var(--text-small)" }}>Lo que propuso Martina: nadie lo ve hasta que lo aprobás</span>
+        <span style={{ color: "var(--text-tertiary)", fontSize: "var(--text-small)" }}>Lo que propuso Julieta: nadie lo ve hasta que lo aprobás</span>
         <span className="bt2-esp" />
         {elegidas.length > 0 && (
           <>
@@ -50,7 +50,7 @@ export function PorAprobar() {
       {lista.length === 0 ? (
         <div className="bt2-card bt2-vacio">
           <div className="bt2-vacio-tit">Nada por aprobar</div>
-          <div className="bt2-vacio-sub">Cuando Martina saque tareas de un audio, una reunión o Slack, aparecen acá con el responsable que sugiere.</div>
+          <div className="bt2-vacio-sub">Cuando Julieta saque tareas de un audio, una reunión o Slack, aparecen acá con el responsable que sugiere.</div>
         </div>
       ) : (
         <section className="bt2-card bt2-aprobar" style={{ overflowX: "auto" }}>

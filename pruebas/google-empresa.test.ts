@@ -24,7 +24,7 @@ test("con el cliente de la empresa cargado, se conecta con ése, pide todo y vue
     assert.equal(u.searchParams.get("access_type"), "offline");
     const pedidos = u.searchParams.get("scope")!.split(" ");
     const G = "https://www.googleapis.com/auth/";
-    /* Los documentos, para editar (Martina aplica lo que se aprueba). */
+    /* Los documentos, para editar (Julieta aplica lo que se aprueba). */
     for (const p of ["drive", "documents", "spreadsheets", "presentations"]) assert.ok(pedidos.includes(G + p), `falta ${p}`);
     /* Correo, calendario, formularios y contactos: sólo lectura; nunca para mandar mails ni tocar la agenda. */
     for (const p of ["calendar.readonly", "gmail.readonly", "forms.body.readonly", "contacts.readonly"]) assert.ok(pedidos.includes(G + p), `falta ${p}`);

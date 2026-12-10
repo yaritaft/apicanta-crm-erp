@@ -1,7 +1,7 @@
 /* El QC de cada llamada de venta, publicado en Slack.
 
    El ERP analiza la llamada y deja en qc_llamadas.slack el texto listo ({canal, mensaje, hilo[]}).
-   Martina sólo lo publica: el mensaje en el canal y cada parte del informe largo como respuesta
+   Julieta sólo lo publica: el mensaje en el canal y cada parte del informe largo como respuesta
    en el hilo. Después lo marca como enviado.
 
    No lee qc_llamadas directo: usa dos funciones de la base (security definer, sólo para

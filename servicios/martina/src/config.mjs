@@ -1,4 +1,4 @@
-/* Configuración de Martina. Las claves NO viven acá: se leen del .env.local del ERP
+/* Configuración de Julieta. Las claves NO viven acá: se leen del .env.local del ERP
    (erp-martina/.env.local, que git ignora), donde las dejó scripts/cargar-clave.sh.
    Nunca imprimir una clave: sólo se dice si está o no. */
 import fs from "node:fs";
@@ -36,7 +36,7 @@ const env = { ...leerEnv(archivoEnv), ...process.env };
 export const config = {
   slackApp: env.SLACK_APP_TOKEN ?? "",
   slackBot: env.SLACK_BOT_TOKEN ?? "",
-  /* Mientras se prueba, Martina sólo le contesta a estas personas (mails de Slack, separados por coma).
+  /* Mientras se prueba, Julieta sólo le contesta a estas personas (mails de Slack, separados por coma).
      Vacío = le contesta a cualquiera del Slack. */
   soloPara: (env.MARTINA_SOLO ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean),
   /* Juan (07/12 noche): Sonnet 5.5 para todo, la inteligencia vive en el VPS. */
@@ -68,15 +68,15 @@ export const config = {
   rutinaComo: (env.MARTINA_RUTINA_COMO || "").toLowerCase(),
   cooMail: (env.MARTINA_COO || "").toLowerCase(),
   rutinaMaxEmpujones: Number(env.MARTINA_RUTINA_MAX || 8),
-  /* Con quiénes Martina crea las tareas directo, sin tarjetas para aprobar (Juan, 07/12: «cuando Yari mande un audio con todas las tareas,
+  /* Con quiénes Julieta crea las tareas directo, sin tarjetas para aprobar (Juan, 07/12: «cuando Yari mande un audio con todas las tareas,
      que no le pregunte para aprobar cada tarea»). Nombres o mails de Slack, separados por coma; se compara por el comienzo del nombre. */
   autonomos: (env.MARTINA_AUTONOMOS ?? "yari,juan cruz").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean),
-  /* Quiénes pueden usar lo que Martina leyó en los canales como contexto (sólo de los canales en los que están). */
+  /* Quiénes pueden usar lo que Julieta leyó en los canales como contexto (sólo de los canales en los que están). */
   directores: (env.MARTINA_DIRECTORES ?? "yari,juan cruz,manuel").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean),
   /* El modelo chico que lee los canales y las reuniones en segundo plano (barato: corre todo el día). */
   vigiaModelo: env.MARTINA_VIGIA_MODELO || "claude-haiku-5-5",
   leerCanales: env.MARTINA_LEER_CANALES !== "0",
-  /* El canal privado donde Martina publica los cambios de documentos para aprobar (si no, lo busca: #martina-cambios). */
+  /* El canal privado donde Julieta publica los cambios de documentos para aprobar (si no, lo busca: #martina-cambios). */
   canalCambios: env.MARTINA_CANAL_CAMBIOS || "",
   seguimientoHora: Number(env.MARTINA_SEGUIMIENTO_HORA || 16),
   fathomKey: env.FATHOM_API_KEY || "",

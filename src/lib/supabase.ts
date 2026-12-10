@@ -62,7 +62,7 @@ export const TABLAS = [
   "resells",
   /* La revisión de CVs de Customer Success (supabase/revision-cv.sql). No se llama como su colección (`revisionesCv`). */
   "revisiones_cv",
-  /* Proyectos y tareas (supabase/proyectos.sql, Martina). tarea_comentarios no se llama como su colección (`tareaComentarios`). */
+  /* Proyectos y tareas (supabase/proyectos.sql, Julieta). tarea_comentarios no se llama como su colección (`tareaComentarios`). */
   "proyectos", "tareas", "tarea_comentarios", "objetivos", "plantillas",
 ] as const;
 

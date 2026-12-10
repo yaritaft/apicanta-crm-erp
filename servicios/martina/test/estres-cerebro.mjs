@@ -1,4 +1,4 @@
-// Prueba de estrés del cerebro, por el mismo camino que usa Martina (sesión de cada persona).
+// Prueba de estrés del cerebro, por el mismo camino que usa Julieta (sesión de cada persona).
 // Corre en el VPS:  sudo -u martina MARTINA_ENV=/opt/apicanta-martina/martina.env node test/estres-cerebro.mjs
 // No escribe nada: sólo busca y lee. El dueño sirve de verificador de qué es cada documento.
 import { crearCerebro, embeber } from "../src/cerebro.mjs";

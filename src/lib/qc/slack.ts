@@ -1,6 +1,6 @@
 /* El mensaje de Slack de cada llamada analizada (07/12). Lo arma el ERP al terminar el análisis y lo deja en qc_llamadas.slack;
-   Martina (el agente del VPS, que ya está en el canal privado #qc-llamadas) lo publica y marca slackEnviadoEn. Así el formato vive
-   en el repo y Martina sólo manda: el mensaje es el resumen con la nota; el hilo, el informe largo partido en mensajes.
+   Julieta (el agente del VPS, que ya está en el canal privado #qc-llamadas) lo publica y marca slackEnviadoEn. Así el formato vive
+   en el repo y Julieta sólo manda: el mensaje es el resumen con la nota; el hilo, el informe largo partido en mensajes.
    Slack no dibuja tablas ni títulos de markdown: las tablas pasan a una línea por fila y los títulos a negrita. */
 
 import { ETAPAS_QC, COLUMNA_NOTA, type QcLlamada } from "./prompt";

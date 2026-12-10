@@ -1,4 +1,4 @@
-// Copia el QC de llamadas del ERP (src/lib/qc, en TypeScript) a Martina como .mjs, sin reescribirlo a mano:
+// Copia el QC de llamadas del ERP (src/lib/qc, en TypeScript) a Julieta como .mjs, sin reescribirlo a mano:
 // los prompts y las reglas siguen teniendo UNA sola fuente (la del ERP) y acá sólo se les sacan los tipos.
 // Correr desde la raíz del repo después de cada cambio en src/lib/qc:  node servicios/martina/scripts/armar-qc.mjs
 import fs from "node:fs";
@@ -32,10 +32,10 @@ for (const [nombre, rel] of Object.entries(ARCHIVOS)) {
     if (!ARCHIVOS[mod]) throw new Error(`${rel} importa ${mod}, que no está en la lista`);
     return `from "./${mod}.mjs"`;
   });
-  /* El SDK lo pone Martina (src/motor-qc.mjs): corre con la suscripción de Claude y, si falla, con la API. */
+  /* El SDK lo pone Julieta (src/motor-qc.mjs): corre con la suscripción de Claude y, si falla, con la API. */
   js = js.replace(/from\s+["']@anthropic-ai\/sdk["']/g, 'from "../motor-qc.mjs"');
   const quedan = [...js.matchAll(/from\s+["']([^"']+)["']/g)].map((m) => m[1]).filter((m) => !m.startsWith("./") && m !== "../motor-qc.mjs");
-  if (quedan.length) throw new Error(`${rel} importa ${quedan.join(", ")}: sumarlo a la lista o a Martina`);
+  if (quedan.length) throw new Error(`${rel} importa ${quedan.join(", ")}: sumarlo a la lista o a Julieta`);
   fs.writeFileSync(path.join(destino, `${nombre}.mjs`),
     `// GENERADO por scripts/armar-qc.mjs desde ${rel}. No editar acá: cambiar el original y volver a armar.\n${js}`);
 }

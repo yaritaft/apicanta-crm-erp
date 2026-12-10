@@ -98,11 +98,11 @@ export const NAV: GrupoNav[] = [
     ],
   },
   {
-    /* Proyectos y tareas (Martina, 12/2026): el Blue Tasks de Blue OS. Es de todo el equipo (área "comun" en lib/permisos), así que va
+    /* Proyectos y tareas (Julieta, 12/2026): el Blue Tasks de Blue OS. Es de todo el equipo (área "comun" en lib/permisos), así que va
        al final (antes de Documentación): no es el inicio de nadie. El menú mínimo del closer no lo trae (por link se abre igual). */
     titulo: "Equipo",
     items: [
-      { href: "/tareas", texto: "Proyectos y tareas", icono: ListTodo, ayuda: "Tus tareas, cada proyecto en lista, tablero o Gantt, los objetivos atados a los KPIs y lo que propone Martina" },
+      { href: "/tareas", texto: "Proyectos y tareas", icono: ListTodo, ayuda: "Tus tareas, cada proyecto en lista, tablero o Gantt, los objetivos atados a los KPIs y lo que propone Julieta" },
     ],
   },  GRUPO_EMPRESA,
 ];

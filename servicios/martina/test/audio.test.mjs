@@ -7,6 +7,6 @@ test("saca la frase que Whisper inventa y repite al final", () => {
   assert.equal(limpiarRepeticiones(crudo), "Ah, y el miércoles hacemos un ensayo.\nGracias Martí, cualquier cosa me preguntas.");
 });
 test("dos líneas iguales seguidas quedan en una y lo demás no se toca", () => {
-  assert.equal(limpiarRepeticiones("hola Marti\nhola Marti\nla landing para el jueves"), "hola Marti\nla landing para el jueves");
+  assert.equal(limpiarRepeticiones("hola Juli\nhola Juli\nla landing para el jueves"), "hola Juli\nla landing para el jueves");
   assert.equal(limpiarRepeticiones("una cosa\notra cosa"), "una cosa\notra cosa");
 });

@@ -1,5 +1,5 @@
 /* Slack sin librerías: la API web con fetch y Socket Mode con el WebSocket de Node.
-   Socket Mode = Slack le manda los eventos a Martina por una conexión que abre ella misma,
+   Socket Mode = Slack le manda los eventos a Julieta por una conexión que abre ella misma,
    así que corre en la Mac sin publicar ninguna URL. */
 import fs from "node:fs";
 import path from "node:path";

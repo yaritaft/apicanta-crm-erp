@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { bloquesDeCambio, contexto, HERR_CAMBIOS, idDeDrive, vecesEn } from "../src/cambios.mjs";
 
-/* Los cambios de documentos (08/12): Martina propone, la gente aprueba en Slack, el ERP escribe. */
+/* Los cambios de documentos (08/12): Julieta propone, la gente aprueba en Slack, el ERP escribe. */
 
 test("el id de Drive sale del link de un Doc, de una presentación, de ?id= o pelado", () => {
   assert.equal(idDeDrive("https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUv/edit"), "1AbCdEfGhIjKlMnOpQrStUv");

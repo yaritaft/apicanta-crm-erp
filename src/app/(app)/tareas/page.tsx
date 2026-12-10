@@ -2,7 +2,7 @@
 
 /* Proyectos y tareas (el Blue Tasks de Blue OS, con la paleta de Apicanta): Mis tareas, cada
    proyecto o departamento en Lista, Tablero o Gantt, Objetivos atados a los KPIs, la carga
-   del Equipo, las Plantillas (SOP) y lo que propuso Martina por aprobar. Todo vive en la
+   del Equipo, las Plantillas (SOP) y lo que propuso Julieta por aprobar. Todo vive en la
    URL (?seccion, ?p, ?modo, ?agrupar, ?q, ?tarea; ?tarea es de un uso: no queda en la última vista), así que un link abre lo mismo. */
 import { useState } from "react";
 import { accionesTareas as A } from "@/lib/tareas/acciones";

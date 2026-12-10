@@ -1,4 +1,4 @@
-/* Lo que Martina hace sola, sin que nadie le escriba (Juan, 07/12: «que siempre se mantenga proactiva y accountable»).
+/* Lo que Julieta hace sola, sin que nadie le escriba (Juan, 07/12: «que siempre se mantenga proactiva y accountable»).
 
    Cada día hábil, a partir de la hora de la rutina (9 de Argentina por defecto), una sola vez por día:
      1. Resumen de la mañana para Manu (COO): lo vencido, lo que vence hoy, lo que no tiene dueño o fecha y lo que está en corregir,
@@ -8,7 +8,7 @@
         mencionándolo («che @Dante cómo venís con lo de la llamada?»). Lleva la cuenta de cuántas veces empujó cada tarea.
    Y a la tarde (16 por defecto): a quien tiene algo que vence hoy y sigue abierto, un toque corto.
 
-   Mientras Martina está en prueba (MARTINA_SOLO con alguien), nada de esto le llega al equipo: todo va a quienes la prueban,
+   Mientras Julieta está en prueba (MARTINA_SOLO con alguien), nada de esto le llega al equipo: todo va a quienes la prueban,
    con una línea arriba que dice a quién le habría llegado. Los datos se leen con la sesión de MARTINA_RUTINA_COMO (un dueño),
    así que respeta los permisos de la base como cualquier pregunta. */
 import fs from "node:fs";

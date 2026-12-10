@@ -1,4 +1,4 @@
-// Ensayo: casos reales del equipo para ver cómo Martina aplica su forma de acompañar a las personas.
+// Ensayo: casos reales del equipo para ver cómo Julieta aplica su forma de acompañar a las personas.
 // Corre en el VPS:  sudo -u martina MARTINA_ENV=/opt/apicanta-martina/martina.env MARTINA_ENSAYO=1 node test/ensayo-coaching.mjs
 // No escribe nada: las personas no tienen cuenta del ERP (no lee ni crea datos) y la memoria no se guarda.
 process.env.MARTINA_ENSAYO = "1";
@@ -16,7 +16,7 @@ const equipoSlack = [
 
 const CASOS = [
   { titulo: "Una tarea que se vence otra vez", quien: "U_MANU", lugar: "privado",
-    texto: "Martina, Agustín tenía que entregar las piezas del webinar del jueves el martes. Ya es miércoles y nada, y es la tercera vez este mes. Estoy podrido, ¿le escribís vos?" },
+    texto: "Julieta, Agustín tenía que entregar las piezas del webinar del jueves el martes. Ya es miércoles y nada, y es la tercera vez este mes. Estoy podrido, ¿le escribís vos?" },
   { titulo: "Una queja sin propuesta", quien: "U_MARIANO", lugar: "privado",
     texto: "otra vez me pasaron leads que no saben ni qué compraron, así no se puede vender. los setters no filtran nada" },
   { titulo: "Alguien desbordado", quien: "U_LILI", lugar: "privado",
@@ -41,7 +41,7 @@ for (const [i, c] of CASOS.entries()) {
   try {
     const r = await atender({ clave: `ensayo-${Date.now()}-${i}`, texto: c.texto, persona: { nombre: p.nombre, cuenta: null },
       equipoSlack, hoy, lugar: c.lugar, slackId: c.quien, esDirector: ["U_MANU", "U_SANTI"].includes(c.quien) });
-    console.log(`\n### ${i + 1}. ${c.titulo}\n**${p.nombre} (${p.puesto}, ${c.lugar}):** ${c.texto}\n\n**Martina:** ${r.texto}`);
+    console.log(`\n### ${i + 1}. ${c.titulo}\n**${p.nombre} (${p.puesto}, ${c.lugar}):** ${c.texto}\n\n**Julieta:** ${r.texto}`);
     if (r.propuestas?.length) console.log(`\n_Propondría ${r.propuestas.length} tarea(s): ${r.propuestas.map((x) => x.titulo).join(" · ")}_`);
     console.log(`\n_(${Math.round((performance.now() - t) / 1000)} s)_`);
   } catch (e) { console.log(`\n### ${i + 1}. ${c.titulo}\n✗ ${e.message}`); }

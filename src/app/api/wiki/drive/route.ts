@@ -28,7 +28,7 @@ export async function GET(peticion: Request) {
     /* Con el cliente propio de la empresa (Drive, Docs, Sheets, Calendar, Gmail…) o con el de YouTube (sólo el Drive). */
     clienteEmpresa: clienteParaConectar()?.cual === "empresa",
     conectadoCon: c?.cliente === "empresa" ? "empresa" : c ? "youtube" : null,
-    /* Si el permiso guardado deja editar (para los cambios que propone Martina). */
+    /* Si el permiso guardado deja editar (para los cambios que propone Julieta). */
     puedeEditar: c?.cliente === "empresa" && permiteEditar(c.permisos),
     conectado: Boolean(c),
     cuenta: c?.cuenta ?? null,

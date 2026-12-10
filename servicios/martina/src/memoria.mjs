@@ -1,4 +1,4 @@
-/* La memoria de Martina (Juan, 07/12: «que tenga memoria, que recuerde decisiones, que vaya aprendiendo sobre cada usuario»;
+/* La memoria de Julieta (Juan, 07/12: «que tenga memoria, que recuerde decisiones, que vaya aprendiendo sobre cada usuario»;
    08/12: «una memoria por persona más armada: cómo trabaja cada uno, su ritmo real» y «que todo quede guardado en la base»).
 
    Vive en Supabase (sql/personas.sql); acá hay una copia en memoria para no consultar la base en cada mensaje:

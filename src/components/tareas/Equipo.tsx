@@ -4,7 +4,7 @@
    cuántas tareas abiertas tiene, cuántas atrasadas, para hoy, bloqueadas, las horas
    estimadas de las próximas dos semanas, su ritmo (cerradas por semana en las últimas 4)
    y sus objetivos activos (la regla de 3 objetivos clave por persona). Con esto un
-   dueño, o Martina, sabe a quién darle la próxima tarea sin preguntar. */
+   dueño, o Julieta, sabe a quién darle la próxima tarea sin preguntar. */
 import { Avatar } from "@/components/ui/ui";
 import { cargaDe } from "@/lib/tareas/tipos";
 import type { ID } from "@/lib/types";

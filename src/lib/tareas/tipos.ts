@@ -4,7 +4,7 @@
    con lo que tenía el Gantt de Expansión en Notion y Blue Tasks no:
    dependencias, inicio→fin y la carga de cada persona.
    Acá no hay React ni Supabase: lo usan el store, las pantallas, las
-   pruebas y, más adelante, Martina en el servidor.
+   pruebas y, más adelante, Julieta en el servidor.
    Las filas se llaman igual que las columnas de supabase/proyectos.sql.
    ================================================================== */
 
@@ -105,7 +105,7 @@ export interface Tarea {
   etiquetas: string[];
   orden: number;
   origen: OrigenTarea;
-  /** Lo que propone Martina, hasta que alguien lo aprueba. */
+  /** Lo que propone Julieta, hasta que alguien lo aprueba. */
   porAprobar: boolean;
   propuestaDe?: string | null;
   creadoEn?: string;

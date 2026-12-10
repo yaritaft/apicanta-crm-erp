@@ -3,14 +3,14 @@ import { NextResponse } from "next/server";
 import { fathom, hayApiFathom } from "@/lib/fathom-servidor";
 
 /* ==================================================================
-   Pasamanos de Fathom para Martina (la project manager en Slack, que corre
+   Pasamanos de Fathom para Julieta (la project manager en Slack, que corre
    en otro servidor). La clave de Fathom vive sólo en Vercel y es secreta:
-   no se puede bajar, así que Martina le pide las reuniones al ERP y el ERP
+   no se puede bajar, así que Julieta le pide las reuniones al ERP y el ERP
    las pide a Fathom con su clave.
 
    - Sólo lee reuniones (GET /meetings), con los parámetros de la lista de
      abajo; nada de webhooks ni de escribir en Fathom.
-   - Se autentica con la clave de servicio de Supabase, que Martina ya tiene
+   - Se autentica con la clave de servicio de Supabase, que Julieta ya tiene
      para pedir sesiones (Authorization: Bearer …).
    ================================================================== */
 

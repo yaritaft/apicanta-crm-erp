@@ -1,8 +1,8 @@
-/* El segundo cerebro de Martina (Juan, 07/12: «que tenga acceso a absolutamente todo y se vaya actualizando
+/* El segundo cerebro de Julieta (Juan, 07/12: «que tenga acceso a absolutamente todo y se vaya actualizando
    constantemente, respetando los accesos»).
 
    Vive en Supabase (cerebro_docs + cerebro_trozos, ver sql/cerebro.sql): cada cosa que la empresa dice o escribe,
-   partida en trozos con su vector (multilingual-e5-large) y su índice de palabras. Martina busca ahí con la sesión de
+   partida en trozos con su vector (multilingual-e5-large) y su índice de palabras. Julieta busca ahí con la sesión de
    quien pregunta, así que la base sólo le devuelve lo que esa persona puede ver (un closer no encuentra llamadas de
    servicio; un canal sólo lo encuentran sus miembros y los dueños).
 
@@ -30,7 +30,7 @@ export const FUENTES = {
   academia: "las clases de los programas (Hackear IT, IA, Biz, Principals…), transcriptas",
   web: "lo que dice la página web y las landings",
   slack: "lo que se habló en los canales de Slack (sólo los canales donde está quien pregunta)",
-  persona: "cómo trabaja cada persona del equipo: su ritmo real (días y horario en el ERP, tareas a tiempo, atrasos) y lo que Martina aprendió de ella (sólo dueños)",
+  persona: "cómo trabaja cada persona del equipo: su ritmo real (días y horario en el ERP, tareas a tiempo, atrasos) y lo que Julieta aprendió de ella (sólo dueños)",
   biblioteca: "libros y métodos de gestión y coaching: el Sistema de Alto Rendimiento de Marcos Razzetti (OKRTs, reunión semanal, rendición de cuentas, delegación), Conversaciones Cruciales, Liderazgo y Cultura, y la obra de José Luis Parise (sólo dueños)",
   correo: "los mails de la cuenta de Google de la empresa (yari@apicanta.com): con quién se escribió, qué se acordó, pagos y proveedores (sólo Yari, Manu y Juan)",
   calendario: "los eventos del calendario de la cuenta de Google de la empresa: reuniones, invitados y horarios (sólo Yari, Manu y Juan)",

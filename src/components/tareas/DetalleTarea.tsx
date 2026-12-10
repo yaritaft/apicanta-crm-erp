@@ -5,7 +5,7 @@
    objetivo empuja; el nombre que se guarda al salir; los chips de tipo, estado,
    prioridad y responsables; la fecha en una línea; la descripción; las subtareas; y
    los comentarios. Lo que suma el Gantt de Expansión: inicio → fin, «Depende de» /
-   «Bloquea a» y las horas estimadas. Lo que propone Martina se aprueba desde acá. */
+   «Bloquea a» y las horas estimadas. Lo que propone Julieta se aprueba desde acá. */
 import { useMemo, useRef, useState } from "react";
 import { Avatar } from "@/components/ui/ui";
 import { relativo } from "@/lib/format";
@@ -30,7 +30,7 @@ import { useUsuarioActual } from "@/lib/usuario";
 
 type Campo = "estado" | "prioridad" | "responsable" | "fecha" | "inicio" | "tipo" | "objetivo" | "proyecto" | "menu" | "depende" | "bloquea";
 const claseEstado = (e: string) => e.normalize("NFD").replace(/\p{Diacritic}/gu, "").replace(/\s+/g, "-");
-const ORIGEN: Record<string, string> = { audio: "un audio", reunion: "una reunión", martina: "Martina", slack: "Slack", plantilla: "la plantilla" };
+const ORIGEN: Record<string, string> = { audio: "un audio", reunion: "una reunión", martina: "Julieta", slack: "Slack", plantilla: "la plantilla" };
 
 const Chevron = () => (
   <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden><path d="m6 9 6 6 6-6" /></svg>
@@ -141,7 +141,7 @@ export function DetalleTarea({ id, onCerrar }: { id: ID; onCerrar: () => void })
           {t.porAprobar && (
             <div className="bt2-aviso" role="status" style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
               <span style={{ flex: 1 }}>
-                Propuesta de Martina{t.origen in ORIGEN ? `, sacada de ${ORIGEN[t.origen]}` : ""}{t.propuestaDe ? ` (${t.propuestaDe})` : ""}. No cuenta hasta que alguien la apruebe.
+                Propuesta de Julieta{t.origen in ORIGEN ? `, sacada de ${ORIGEN[t.origen]}` : ""}{t.propuestaDe ? ` (${t.propuestaDe})` : ""}. No cuenta hasta que alguien la apruebe.
               </span>
               <button type="button" className="bt2-btn" onClick={() => { A.descartar([t.id]); avisar("Propuesta descartada"); onCerrar(); }}>Descartar</button>
               <button type="button" className="bt2-btn-primario" onClick={() => { A.aprobar([t.id]); avisar("Aprobada: ya está en la lista de su responsable"); }}>Aprobar</button>

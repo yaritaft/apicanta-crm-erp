@@ -1,4 +1,4 @@
-/* Notas de voz de Martina: la respuesta escrita se pasa a cómo lo diría hablando (ESTILO_VOZ), se convierte en audio con
+/* Notas de voz de Julieta: la respuesta escrita se pasa a cómo lo diría hablando (ESTILO_VOZ), se convierte en audio con
    ElevenLabs (la voz de Rita) y se sube al hilo de Slack. Si algo falla, quien llama manda el texto como siempre. */
 import Anthropic from "@anthropic-ai/sdk";
 import { spawn } from "node:child_process";
@@ -13,9 +13,9 @@ export const hayVoz = () => Boolean(config.elevenKey);
 /** De la respuesta escrita a 1–3 audios hablados. */
 export async function guionDeAudio(texto, contexto = {}) {
   const partes = [];
-  if (contexto.mensaje) partes.push(`Lo que le dijeron a Martina:\n${contexto.mensaje}`);
-  if (contexto.tareas?.length) partes.push(`Tareas que Martina dejó propuestas (salen como tarjetas abajo para aprobar):\n${contexto.tareas.map((t) => `- ${t}`).join("\n")}`);
-  partes.push(`Respuesta escrita de Martina:\n${texto}`);
+  if (contexto.mensaje) partes.push(`Lo que le dijeron a Julieta:\n${contexto.mensaje}`);
+  if (contexto.tareas?.length) partes.push(`Tareas que Julieta dejó propuestas (salen como tarjetas abajo para aprobar):\n${contexto.tareas.map((t) => `- ${t}`).join("\n")}`);
+  partes.push(`Respuesta escrita de Julieta:\n${texto}`);
   const r = await client.messages.create({
     model: config.modelo, max_tokens: 1200,
     system: ESTILO_VOZ,
@@ -41,7 +41,7 @@ export function acelerar(mp3, factor = config.vozVelocidad) {
   });
 }
 
-/** Texto → mp3 con la voz de Martina. */
+/** Texto → mp3 con la voz de Julieta. */
 export async function hablar(texto) {
   const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${config.vozId}?output_format=mp3_44100_128`, {
     method: "POST",

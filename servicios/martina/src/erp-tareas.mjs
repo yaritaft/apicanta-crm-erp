@@ -1,4 +1,4 @@
-/* Lo que Martina hace con las tareas del ERP desde cualquier lado (el agente, los canales, las reuniones, las rutinas).
+/* Lo que Julieta hace con las tareas del ERP desde cualquier lado (el agente, los canales, las reuniones, las rutinas).
    Siempre con una sesión real (`yo`, de base.mjs): la base decide qué se puede, con las mismas reglas que la app. */
 import { config } from "./config.mjs";
 
@@ -22,7 +22,7 @@ export async function miembroPorMail(yo, mail) {
 }
 
 /* ---------- archivos de las tareas (bucket privado `tareas`, carpeta = id de la tarea) ----------
-   Martina sube con la clave de servicio: el audio de donde sacó la tarea queda adjunto, y quien puede ver la tarea
+   Julieta sube con la clave de servicio: el audio de donde sacó la tarea queda adjunto, y quien puede ver la tarea
    lo escucha en «Archivos» (la regla del bucket mira la tarea, supabase/tareas-adjuntos.sql). */
 const urlBase = () => config.supabaseUrl.replace(/\/$/, "");
 const hServicio = () => ({ apikey: config.supabaseServicio, Authorization: `Bearer ${config.supabaseServicio}` });
@@ -133,7 +133,7 @@ export async function completarTarea(yo, id) {
   return r.ok && r.datos?.length ? { ok: true, tarea: r.datos[0] } : { error: r.ok ? "ya estaba completada o no se ve" : `HTTP ${r.status}` };
 }
 
-/** Los proyectos activos (id y nombre), para que Martina elija dónde va cada tarea. */
+/** Los proyectos activos (id y nombre), para que Julieta elija dónde va cada tarea. */
 export async function proyectosActivos(yo) {
   const r = await yo.pedir("proyectos", { query: "select=id,nombre,tipo&estado=eq.activo&order=orden.asc&limit=200" });
   return r.ok && Array.isArray(r.datos) ? r.datos : [];

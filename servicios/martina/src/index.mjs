@@ -1,4 +1,4 @@
-/* Martina en Slack: escucha los mensajes directos y las menciones (@Martina), transcribe los
+/* Julieta en Slack: escucha los mensajes directos y las menciones (@Julieta), transcribe los
    audios y se los pasa al agente (agente.mjs), que contesta, lee el ERP con los permisos de
    quien escribe y propone tareas con botones. */
 import { config, enLista, faltantes, hoyAR } from "./config.mjs";
