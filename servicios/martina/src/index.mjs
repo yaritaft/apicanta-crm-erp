@@ -238,7 +238,7 @@ async function atenderMensaje(ev) {
     buscarCanales: buscarEn(ev.user), ventasCanal: ventasDe(ev.user), cerebro, cambiosDocs, correrHabilidad: (id) => manualVivo.correrAhora(id),
     persona: { nombre: autor?.nombre ?? "alguien del equipo", mail: autor?.mail ?? "", cuenta },
   });
-  log(`Mensaje de ${autor?.nombre ?? ev.user} (${lugar}): ${r.propuestas.length} propuesta(s), tablas [${r.tablas.join(", ")}]${r.cambios.length ? `, ${r.cambios.join(", ")}` : ""}. Tokens: ${r.uso.input_tokens} entrada (${r.uso.cache_read_input_tokens} de caché), ${r.uso.output_tokens} salida.`);
+  log(`Mensaje de ${autor?.nombre ?? ev.user} (${lugar}): ${r.propuestas.length} propuesta(s), tablas [${r.tablas.join(", ")}]${r.cambios.length ? `, ${r.cambios.join(", ")}` : ""}, herramientas [${r.usadas.join(", ")}]. Tokens: ${r.uso.input_tokens} entrada (${r.uso.cache_read_input_tokens} de caché), ${r.uso.output_tokens} salida.`);
 
   /* En un canal, si la respuesta usó datos que no son de tareas (alumnos, cobros…), le llega sólo a quien preguntó. */
   const sensible = lugar === "canal" && r.tablas.some((t) => !TABLAS_DE_CANAL.has(t));

@@ -1032,7 +1032,7 @@ ${config.nivel < 2 ? estiloManu() : ""}`;
     const a = await base.pedir("rpc/mi_acceso", { method: "POST", body: {} }).catch(() => null);
     miembroId = a?.ok ? a.datos?.miembroId ?? null : null;
   }
-  const ctx = { base, correrHabilidad, propuestas: [], borrados: [], tablas: new Set(), cambios: [], archivos: [], nombre: persona.nombre, miembroId, slackId, esDirector, mail: persona.mail,
+  const ctx = { base, correrHabilidad, usadas: [], propuestas: [], borrados: [], tablas: new Set(), cambios: [], archivos: [], nombre: persona.nombre, miembroId, slackId, esDirector, mail: persona.mail,
     codigo, equipoSlack, autonomo: Boolean(directo), esAudio, audios, fuente: fuente || (lugar === "canal" ? "canal" : "privado"),
     buscarCanales: esDirector ? buscarCanales : null, ventasCanal: esDirector ? ventasCanal : null, cerebro, cambiosDocs };
   const todas = [...HERRAMIENTAS.filter((h) => !(directo && h.name === "proponer_tareas")), ...MEMORIA, ...RECORDATORIOS, AGENDA, ...AGENDAR, ...(esDirector ? [...APRENDER, ...CONTRATOS] : []), ...(base && cerebro ? HERR_CEREBRO : []),
@@ -1069,6 +1069,7 @@ ${config.nivel < 2 ? estiloManu() : ""}`;
     for (const p of pedidos) {
       let res;
       try { res = await ejecutar(p.name, p.input ?? {}, ctx); } catch (e) { res = { error: e.message }; }
+      ctx.usadas.push(`${p.name}${res?.error ? " (error)" : ""}`);
       resultados.push({ type: "tool_result", tool_use_id: p.id, content: JSON.stringify(res).slice(0, 30_000), is_error: Boolean(res?.error) });
     }
     mensajes.push({ role: "user", content: resultados });
@@ -1094,5 +1095,5 @@ ${config.nivel < 2 ? estiloManu() : ""}`;
   const sinArroba = (t) => t.replace(/<?@(p\d+)>?/gi, (m, c) => equipoSlack.find((p) => p.id === codigo.get(c.toLowerCase()))?.nombre.split(" ")[0] ?? m);
   const retocado = corte >= 0 ? `${humanizar(texto0.slice(0, corte), nombres, { sinCheInicial: true })}${sinArroba(texto0.slice(corte))}` : humanizar(texto0, nombres, { sinCheInicial: true });
   const conMenciones = retocado.replace(/@(p\d+)\b/gi, (m, c) => (codigo.get(c.toLowerCase()) ? `<@${codigo.get(c.toLowerCase())}>` : m));
-  return { texto: conMenciones, propuestas: soporte ? [] : propuestas, borrados: soporte ? [] : ctx.borrados, tablas: [...ctx.tablas], cambios: ctx.cambios, archivos: ctx.archivos, uso };
+  return { texto: conMenciones, propuestas: soporte ? [] : propuestas, borrados: soporte ? [] : ctx.borrados, tablas: [...ctx.tablas], cambios: ctx.cambios, archivos: ctx.archivos, usadas: ctx.usadas, uso };
 }
