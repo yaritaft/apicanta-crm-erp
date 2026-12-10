@@ -10,7 +10,7 @@
      y atrasos). Lo calcula la base cada 6 horas (martina_calcular_ritmo), que además lo deja en el cerebro (sólo dueños).
      A cada persona se le muestra sólo el suyo; a dirección, el de quien se nombre.
 
-   Topes (los aplica la base): 40 cosas por persona y 300 decisiones. */
+   Topes (los aplica la base): 150 cosas por persona y 300 decisiones. */
 import fs from "node:fs";
 import path from "node:path";
 import { DATOS } from "./config.mjs";
@@ -120,7 +120,7 @@ export function memoriaPara({ slackIds = [], quienEscribe = "", conDecisiones = 
   const partes = [];
   for (const id of [...new Set(slackIds)].filter(Boolean)) {
     const p = mem.personas[id];
-    const lineas = (p?.hechos ?? []).slice(-15).map((h) => `- ${h.t} (${dia(h.en)})`);
+    const lineas = (p?.hechos ?? []).slice(-25).map((h) => `- ${h.t} (${dia(h.en)})`);
     const r = (conDecisiones || id === quienEscribe) ? mem.ritmos[mailDe(id) || p?.email || ""] : null;
     if (r?.resumen) lineas.unshift(`- Ritmo real (datos de los últimos 30 días, ${dia(r.calculadoEn)}): ${r.resumen}`);
     if (lineas.length) partes.push(`${p?.nombre || r?.nombre || id}:\n${lineas.join("\n")}`);

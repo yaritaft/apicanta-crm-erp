@@ -42,7 +42,7 @@ grant select on public.martina_memoria, public.martina_ritmo to authenticated;
 -- ---------- escribir / leer (Martina) ----------
 
 -- p = {tipo, slack_id, email, nombre, texto, fuente, quien}. Devuelve false si ya estaba (mismo texto, sin signos).
--- Topes: 40 cosas por persona y 300 decisiones (se van las más viejas).
+-- Topes: 150 cosas por persona y 300 decisiones (se van las más viejas).
 create or replace function public.martina_recordar(p jsonb)
 returns boolean language plpgsql security definer set search_path = public as $$
 declare v_t text := left(btrim(coalesce(p->>'texto', '')), 400); v_tipo text := p->>'tipo'; v_norm text;
@@ -58,7 +58,7 @@ begin
           nullif(p->>'fuente', ''), nullif(p->>'quien', ''), coalesce(nullif(p->>'en', '')::timestamptz, now()));
   if v_tipo = 'persona' then
     delete from martina_memoria where id in (select id from martina_memoria where tipo = 'persona' and slack_id = p->>'slack_id'
-                                             order by "creadoEn" desc offset 40);
+                                             order by "creadoEn" desc offset 150);
     -- el nombre y el mail más nuevos valen para todas las notas de esa persona
     update martina_memoria set nombre = coalesce(nullif(p->>'nombre', ''), nombre), email = coalesce(nullif(lower(p->>'email'), ''), email)
      where tipo = 'persona' and slack_id = p->>'slack_id';
