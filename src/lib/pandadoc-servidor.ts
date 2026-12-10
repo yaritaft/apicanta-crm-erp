@@ -122,6 +122,30 @@ export async function detallePlantilla(modo: ModoContrato, id: string): Promise<
   return json(await pd(modo, `/templates/${encodeURIComponent(id)}/details`), "leer la plantilla");
 }
 
+/* ---------- Plantillas (Julieta, 10/12): la API de PandaDoc deja listar, leer, cambiar las variables y duplicar;
+   el TEXTO de una plantilla sólo se edita en el editor de PandaDoc (no hay API para eso). ---------- */
+
+export interface PlantillaListada { id: string; name: string; date_modified?: string }
+
+/** Las plantillas del espacio (hasta 100), opcionalmente buscando por nombre. */
+export async function listarPlantillas(modo: ModoContrato, buscar = ""): Promise<PlantillaListada[]> {
+  const q = new URLSearchParams({ count: "100", page: "1" });
+  if (buscar) q.set("q", buscar);
+  const j = await json<{ results?: PlantillaListada[] }>(await pd(modo, `/templates?${q}`), "listar las plantillas");
+  return j.results ?? [];
+}
+
+/** Cambia el valor por defecto de variables de la plantilla ([Cliente.Nombre]…). 204 sin cuerpo. */
+export async function cambiarVariablesPlantilla(modo: ModoContrato, id: string, tokens: { name: string; value: string }[]): Promise<void> {
+  const r = await pd(modo, `/templates/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ tokens }) });
+  if (!r.ok) await json(r, "cambiar las variables de la plantilla");
+}
+
+/** Hace una copia de la plantilla (para armar una versión nueva sin tocar la que se usa). */
+export async function duplicarPlantilla(modo: ModoContrato, id: string, nombre: string): Promise<{ id: string; name: string }> {
+  return json(await pd(modo, `/templates/${encodeURIComponent(id)}/duplicate`, { method: "POST", body: JSON.stringify({ name: nombre }) }), "duplicar la plantilla");
+}
+
 export async function detalleDocumento(modo: ModoContrato, id: string): Promise<Record<string, unknown>> {
   return json(await pd(modo, `/documents/${encodeURIComponent(id)}/details`), "pedir el detalle");
 }
