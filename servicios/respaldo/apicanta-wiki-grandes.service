@@ -7,9 +7,6 @@ Wants=network-online.target
 Type=oneshot
 User=respaldo
 Group=respaldo
-# La clave de Claude (para leer escaneados) es propia del lector: /etc/apicanta-respaldo/claude.env con
-# ANTHROPIC_API_KEY=..., root:respaldo 640. Sin ese archivo los escaneados quedan anotados y no se leen.
-EnvironmentFile=-/etc/apicanta-respaldo/claude.env
 ExecStart=/opt/apicanta-respaldo/node /opt/apicanta-respaldo/bin/wiki-grandes.mjs
 TimeoutStartSec=60min
 MemoryMax=2G
@@ -17,5 +14,5 @@ Nice=10
 IOSchedulingClass=idle
 NoNewPrivileges=yes
 ProtectSystem=strict
-ReadWritePaths=/opt/apicanta-respaldo
+ReadWritePaths=/opt/apicanta-respaldo /var/lib/apicanta-wiki-ocr
 PrivateTmp=yes

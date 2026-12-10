@@ -9,8 +9,10 @@
    - El Drive: usa el mismo acceso de sólo lectura que la copia semanal (se lo pide al ERP con RESPALDO_SECRETO).
    - La base: entra con un usuario propio (wiki_lector_grandes) que sólo puede llamar a dos funciones:
      wiki_grandes_pendientes() y wiki_grandes_guardar(), que sólo tocan filas marcadas «muy grande».
-   - Un PDF de sólo imágenes (escaneado) no trae texto: lo lee Claude (OCR), de a pedazos de pocas páginas y con un
-     tope de páginas por archivo. La clave de Claude va en /etc/apicanta-respaldo/claude.env. */
+   - Un PDF de sólo imágenes (escaneado) no trae texto: lo lee Claude Code con la suscripción, que corre como el
+     usuario `claude` (servicio apicanta-wiki-ocr). Este lector no ve esa sesión: parte el escaneo en pedazos de pocas
+     páginas y los deja en OCR/entrada; el otro servicio deja el texto de cada pedazo en OCR/salida, y en la pasada
+     siguiente este lector lo junta y lo guarda. Tope de páginas por archivo: TOPE_PAGINAS_OCR. */
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
@@ -19,19 +21,19 @@ import { randomBytes } from "node:crypto";
 const DIR = path.dirname(new URL(import.meta.url).pathname);
 const TEMPORAL = "/opt/apicanta-respaldo/wiki-temporal";
 const TOPE_MB = 300;
-const POR_PASADA = 5;
+const POR_PASADA = 20;
 const TIEMPO_MS = 8 * 60_000;
 const TOPE_TEXTO = 400_000;
 const MUY_GRANDE = "El archivo es muy grande para traer su texto.";
 const PDF = "application/pdf";
 const DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const SOLO_LECTURA = "https://www.googleapis.com/auth/drive.readonly";
-/* OCR con Claude para los escaneados: tope de páginas por archivo (lo que pase de ahí no se lee) y de páginas por
-   pedido. Cada pedido a Claude manda un pedazo del PDF de hasta MB_POR_PEDIDO (el límite de un pedido es 32 MB). */
-const MODELO_OCR = "claude-opus-5-5";
+/* OCR de los escaneados con Claude Code: tope de páginas por archivo (lo que pase de ahí no se lee) y tamaño de cada
+   pedazo que lee Claude de una vez. */
+const OCR = "/var/lib/apicanta-wiki-ocr";
 const TOPE_PAGINAS_OCR = 150;
-const PAGINAS_POR_PEDIDO = 20;
-const MB_POR_PEDIDO = 18;
+const PAGINAS_POR_PEDAZO = 10;
+const MB_POR_PEDAZO = 18;
 const MODULOS = path.join(DIR, "wiki-grandes-modulos/node_modules");
 
 function leerEnv(archivo) {
@@ -133,59 +135,61 @@ async function leer(ruta, mime) {
   return partes.join("\n\n");
 }
 
-/* ---------- OCR con Claude (PDF escaneado) ---------- */
+/* ---------- OCR con Claude Code (PDF escaneado) ---------- */
 
-/** Parte el PDF en pedazos de pocas páginas y le pide a Claude que transcriba el texto de cada uno, en orden.
-    Devuelve el texto y cuántas páginas leyó; si no hay clave de Claude, null. */
-async function ocrConClaude(ruta) {
-  if (!process.env.ANTHROPIC_API_KEY) return null;
+const entrada = (id) => fs.readdirSync(path.join(OCR, "entrada")).filter((n) => n.startsWith(`${id}.`));
+const salida = (id) => fs.readdirSync(path.join(OCR, "salida")).filter((n) => n.startsWith(`${id}.`));
+function limpiarOcr(id) {
+  for (const n of entrada(id)) fs.rmSync(path.join(OCR, "entrada", n), { force: true });
+  for (const n of salida(id)) fs.rmSync(path.join(OCR, "salida", n), { force: true });
+}
+
+/** En qué anda el OCR de un archivo: nada, esperando a Claude, listo (con el texto) o con error. */
+function estadoOcr(id) {
+  const ent = entrada(id);
+  const total = ent.find((n) => n.endsWith(".partes"));
+  if (!total) return { estado: "nada" };
+  const sal = salida(id);
+  const err = sal.find((n) => n.endsWith(".err"));
+  if (err) return { estado: "error", motivo: fs.readFileSync(path.join(OCR, "salida", err), "utf8").trim().slice(0, 200) };
+  const { partes, deMas } = JSON.parse(fs.readFileSync(path.join(OCR, "entrada", total), "utf8"));
+  const textos = partes.map((p) => path.join(OCR, "salida", `${p}.txt`));
+  if (!textos.every((t) => fs.existsSync(t))) return { estado: "esperando" };
+  return { estado: "listo", texto: textos.map((t) => fs.readFileSync(t, "utf8").trim()).join("\n\n"), paginas: partes.length, deMas };
+}
+
+/** Parte el escaneo en pedazos chicos y los deja para que los lea Claude Code. */
+async function encolarOcr(id, ruta) {
   const { PDFDocument } = await import(path.join(MODULOS, "pdf-lib/dist/pdf-lib.esm.js"));
-  const Anthropic = (await import(path.join(MODULOS, "@anthropic-ai/sdk/index.mjs"))).default;
-  const claude = new Anthropic();
   const original = await PDFDocument.load(fs.readFileSync(ruta), { ignoreEncryption: true });
   const total = Math.min(original.getPageCount(), TOPE_PAGINAS_OCR);
   const partes = [];
-  let largo = 0;
-  for (let desde = 0; desde < total && largo < TOPE_TEXTO; ) {
-    /* Un pedazo de hasta PAGINAS_POR_PEDIDO páginas; si pesa demasiado, se achica a la mitad. */
-    let cuantas = Math.min(PAGINAS_POR_PEDIDO, total - desde);
+  for (let desde = 0; desde < total; ) {
+    let cuantas = Math.min(PAGINAS_POR_PEDAZO, total - desde);
     let bytes;
     for (;;) {
       const pedazo = await PDFDocument.create();
-      const paginas = await pedazo.copyPages(original, Array.from({ length: cuantas }, (_, i) => desde + i));
-      paginas.forEach((p) => pedazo.addPage(p));
+      (await pedazo.copyPages(original, Array.from({ length: cuantas }, (_, i) => desde + i))).forEach((p) => pedazo.addPage(p));
       bytes = await pedazo.save();
-      if (bytes.byteLength <= MB_POR_PEDIDO * 1_000_000 || cuantas === 1) break;
+      if (bytes.byteLength <= MB_POR_PEDAZO * 1_000_000 || cuantas === 1) break;
       cuantas = Math.max(1, Math.floor(cuantas / 2));
     }
-    if (bytes.byteLength > MB_POR_PEDIDO * 1_000_000) { desde += cuantas; continue; } // una sola página enorme: se saltea
-    const r = await claude.beta.messages.stream({
-      model: MODELO_OCR,
-      max_tokens: 64000,
-      output_config: { effort: "low" },
-      betas: ["server-side-fallback-2026-07-01"],
-      fallbacks: "default",
-      messages: [{
-        role: "user",
-        content: [
-          { type: "document", source: { type: "base64", media_type: "application/pdf", data: Buffer.from(bytes).toString("base64") } },
-          { type: "text", text: "Es un documento escaneado. Transcribí todo el texto que se lee en estas páginas, en el orden en que aparece, tal cual está escrito (sin traducir, resumir ni corregir). Separá cada página con una línea en blanco. Respondé sólo con el texto transcripto, sin comentarios; si una página no tiene texto, no pongas nada por ella." },
-        ],
-      }],
-    }).finalMessage();
-    if (r.stop_reason === "refusal") throw new Error("Claude no quiso leer este documento");
-    const t = r.content.filter((b) => b.type === "text").map((b) => b.text).join("");
-    partes.push(t);
-    largo += t.length;
+    if (bytes.byteLength <= MB_POR_PEDAZO * 1_000_000) { // una sola página enorme se saltea
+      const nombre = `${id}.p${String(desde + 1).padStart(4, "0")}`;
+      fs.writeFileSync(path.join(OCR, "entrada", `${nombre}.pdf`), bytes, { mode: 0o640 });
+      partes.push(nombre);
+    }
     desde += cuantas;
   }
-  return { texto: partes.join("\n\n"), paginas: total, deMas: original.getPageCount() > TOPE_PAGINAS_OCR };
+  /* El índice va último: el otro servicio sólo toma un archivo cuando su índice ya está. */
+  fs.writeFileSync(path.join(OCR, "entrada", `${id}.partes`), JSON.stringify({ partes, deMas: original.getPageCount() > TOPE_PAGINAS_OCR }), { mode: 0o640 });
+  return partes.length;
 }
 
 /* ---------- La pasada ---------- */
 
 const empezo = Date.now();
-let leidos = 0, conTexto = 0, ocrPaginas = 0;
+let leidos = 0, conTexto = 0, ocrPaginas = 0, encolados = 0;
 const errores = [];
 try {
   for (const f of pendientes()) {
@@ -193,6 +197,18 @@ try {
     if (f.driveMime !== PDF && f.driveMime !== DOCX) { guardar(f.id, null, "Este formato no se lee para buscar."); continue; }
     let ruta = null;
     try {
+      /* Un escaneo que ya está con Claude: se espera, se guarda lo que leyó o se anota que no pudo. */
+      const ocr = estadoOcr(f.id);
+      if (ocr.estado === "esperando") { guardar(f.id, null, MUY_GRANDE); continue; }
+      if (ocr.estado === "error") { guardar(f.id, null, `Claude no pudo leer el escaneo: ${ocr.motivo}`); limpiarOcr(f.id); leidos += 1; continue; }
+      if (ocr.estado === "listo") {
+        const leido = ocr.texto.replace(/\u0000/g, "").trim().slice(0, TOPE_TEXTO);
+        if (leido.replace(/\s+/g, "").length < 40) guardar(f.id, null, "Es un PDF de imágenes: Claude no encontró texto para leer.");
+        else { guardar(f.id, ocr.deMas ? `${leido}\n\n[Se leyeron las primeras ${TOPE_PAGINAS_OCR} páginas.]` : leido, null); conTexto += 1; ocrPaginas += ocr.paginas; }
+        limpiarOcr(f.id);
+        leidos += 1;
+        continue;
+      }
       const b = await bajar(f.driveId);
       if (b.error) { guardar(f.id, null, b.error); leidos += 1; continue; }
       if (b.reintentar) { guardar(f.id, null, MUY_GRANDE); errores.push(`${f.titulo}: ${b.reintentar}`); continue; }
@@ -200,16 +216,10 @@ try {
       const texto = (await leer(ruta, f.driveMime)).replace(/\u0000/g, "").replace(/[ \t]+\n/g, "\n").trim().slice(0, TOPE_TEXTO);
       leidos += 1;
       if (f.driveMime === PDF && texto.replace(/\s+/g, "").length < 40) {
-        /* Escaneado: lo lee Claude. */
-        const ocr = await ocrConClaude(ruta);
-        const leido = ocr ? ocr.texto.replace(/\u0000/g, "").trim().slice(0, TOPE_TEXTO) : "";
-        if (!ocr) guardar(f.id, null, "Es un PDF grande de imágenes (escaneado) y falta la clave de Claude para leerlo.");
-        else if (leido.replace(/\s+/g, "").length < 40) guardar(f.id, null, "Es un PDF de imágenes: Claude no encontró texto para leer.");
-        else {
-          guardar(f.id, ocr.deMas ? `${leido}\n\n[Se leyeron las primeras ${TOPE_PAGINAS_OCR} páginas.]` : leido, null);
-          conTexto += 1;
-          ocrPaginas += ocr.paginas;
-        }
+        /* Escaneado: se parte y queda para que lo lea Claude Code; el texto se guarda en una pasada siguiente. */
+        const n = await encolarOcr(f.id, ruta);
+        if (n === 0) guardar(f.id, null, "Es un PDF de imágenes con páginas demasiado pesadas para leer.");
+        else { guardar(f.id, null, MUY_GRANDE); encolados += 1; }
       } else {
         guardar(f.id, texto, null);
         conTexto += 1;
@@ -225,4 +235,4 @@ try {
   console.error("FALLÓ:", e instanceof Error ? e.message : e);
   process.exit(1);
 }
-console.log(JSON.stringify({ leidos, conTexto, ocrPaginas, errores, segundos: Math.round((Date.now() - empezo) / 1000) }));
+console.log(JSON.stringify({ leidos, conTexto, ocrPaginas, encolados, errores, segundos: Math.round((Date.now() - empezo) / 1000) }));

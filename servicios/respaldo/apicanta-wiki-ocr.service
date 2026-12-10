@@ -1,0 +1,14 @@
+[Unit]
+Description=Wiki: Claude Code (suscripción) lee los PDF escaneados que deja el lector de archivos grandes
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=claude
+Group=claude
+Environment=HOME=/home/claude
+ExecStart=/usr/local/lib/apicanta/wiki-ocr.sh
+TimeoutStartSec=40min
+Nice=10
+NoNewPrivileges=yes
