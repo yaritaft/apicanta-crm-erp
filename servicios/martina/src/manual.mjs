@@ -76,6 +76,25 @@ function tocaHoy(dias, dow) {
   return d.split(",").includes(DIAS[dow]);
 }
 
+const NOMBRE_DIA = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
+
+/** Cuándo corrió y cuándo vuelve a correr una habilidad horaria, en palabras (Juan, 10/12: Julieta le prometió a Manu
+    el borrador «hoy a las 19» a las 19:07, cuando ya había salido a las 19:00). */
+export function cuandoCorre(h, ahora = new Date()) {
+  if (!h || h.tipo !== "habilidad" || h.disparador !== "horario" || !HORA.test(h.hora ?? "")) return null;
+  const a = enAR(ahora);
+  const yaCorrioHoy = Boolean(h.ultimaVez && enAR(new Date(h.ultimaVez)).dia === a.dia);
+  let proxima = null;
+  for (let i = 0; i < 8 && !proxima; i++) {
+    const x = enAR(new Date(ahora.getTime() + i * 86_400_000));
+    if (!tocaHoy(h.dias, x.dow)) continue;
+    if (i === 0 && (yaCorrioHoy || a.hhmm >= h.hora)) continue;
+    proxima = `${i === 0 ? "hoy" : i === 1 ? "mañana" : `el ${NOMBRE_DIA[x.dow]} ${x.dia.slice(8)}/${x.dia.slice(5, 7)}`} a las ${h.hora}`;
+  }
+  const ultima = h.ultimaVez ? new Intl.DateTimeFormat("es-AR", { timeZone: config.zona, day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(h.ultimaVez)) : null;
+  return { ahora: `${a.dia} ${a.hhmm}`, yaCorrioHoy, ultimaVez: ultima, proxima };
+}
+
 /** Las habilidades horarias que tienen que correr ahora (y no corrieron hoy). */
 export function habilidadesQueTocan(ahora = new Date(), lista = filas) {
   const a = enAR(ahora);
@@ -140,7 +159,7 @@ export async function ajustar(id, cambios = {}, correccion = "", quien = "") {
   if (!ensayo() && hayBase()) await rest(`martina_manual?id=eq.${id}`, { method: "PATCH", body });
   Object.assign(f, body);
   if (f.activo === false) filas = filas.filter((x) => x.id !== id);
-  return { ok: true, id, quedo: { nombre: f.nombre, texto: f.texto, dias: f.dias, hora: f.hora, modo: f.modo, correcciones: (f.correcciones ?? []).length } };
+  return { ok: true, id, quedo: { nombre: f.nombre, texto: f.texto, dias: f.dias, hora: f.hora, modo: f.modo, correcciones: (f.correcciones ?? []).length }, cuando: cuandoCorre(f) ?? undefined };
 }
 
 export const olvidarDelManual = (id) => ajustar(id, { activo: false });
@@ -156,8 +175,8 @@ async function marcarCorrida(h) {
  * - correr(h, disparo) → el texto que armó (atender con las instrucciones, como quien se la enseñó). «NADA» = no hay nada que mandar.
  * - entregar(h, texto) → lo manda (a quien se la enseñó como borrador, o a 'para').
  */
-export async function correrHabilidad(h, { correr, entregar, disparo = "" }) {
-  await marcarCorrida(h); // primero: si algo falla no se repite cada minuto
+export async function correrHabilidad(h, { correr, entregar, disparo = "", marcar = true }) {
+  if (marcar) await marcarCorrida(h); // primero: si algo falla no se repite cada minuto
   const texto = String(await correr(h, disparo) ?? "").trim();
   if (!texto || /^nada\W*$/i.test(texto)) { log(`Habilidad ${h.id} (${h.nombre}): no había nada para mandar.`); return null; }
   await entregar(h, texto);
@@ -175,6 +194,13 @@ export function iniciarManual({ correr, entregar, log: l = () => {} }) {
     for (const h of habilidadesQueTocan()) await correrHabilidad(h, { correr, entregar }).catch((e) => log(`Habilidad ${h.id}: ${e.message}`));
   }, 60_000);
   return {
+    /** A pedido (para ver una corrección ya aplicada): corre la habilidad ahora sin contar como la corrida del día. */
+    async correrAhora(id) {
+      const h = filas.find((x) => x.id === Number(id) && x.tipo === "habilidad" && x.activo);
+      if (!h) return { error: `No tengo una habilidad activa con el id ${id}.` };
+      const texto = await correrHabilidad(h, { correr, entregar, marcar: false });
+      return texto ? { ok: true, entregado: h.modo === "revision" ? "como borrador a quien la enseñó" : `a ${h.paraNombre ?? "quien corresponde"}` } : { ok: true, nota: "Corrió pero no había nada para mandar." };
+    },
     /** Un mensaje en un canal: corre las habilidades que lo miran. */
     async alMensajeDeCanal(nombre, ev, autor) {
       for (const h of vigilantesDe(nombre)) {

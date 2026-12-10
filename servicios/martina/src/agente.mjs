@@ -18,7 +18,7 @@ import { recordar, olvidar, memoriaPara } from "./memoria.mjs";
 import { estiloManu } from "./borradores.mjs";
 import { crearTarea, nuevoIdTarea, proyectosActivos } from "./erp-tareas.mjs";
 import { programar, listar, cancelar, faltaEnRecordatorio } from "./recordatorios.mjs";
-import { aprender, ajustar, olvidarDelManual, faltaEnHabilidad, manualPara, manual, rest as restServicio } from "./manual.mjs";
+import { aprender, ajustar, olvidarDelManual, faltaEnHabilidad, manualPara, manual, cuandoCorre, rest as restServicio } from "./manual.mjs";
 
 /* Cada vuelta de la charla: con la suscripción de Claude si está, si no por la API (motor-charla.mjs). */
 const client = clienteCharla();
@@ -106,7 +106,7 @@ Cómo usar el ERP:
 - Los canales de Slack están guardados enteros (con hilos): para contexto de algo que se habló, usá buscar_en_canales. Cuando pregunten cuántas ventas se cerraron (hoy, ayer, la semana), además del número del ERP cruzá con ventas_canal_vs_erp: si un closer pasó una venta a #llamadas-de-venta y todavía no la cargó en el ERP, contá esa diferencia con nombre del cliente y del closer («Dante pasó a Juan Pérez al canal a las 16:05, todavía no está cargada»), y si hay ventas cargadas sin aviso, también. Los closers tienen hasta el fin del día para cargarlas: una de hace menos de 5 horas es normal (no es un problema, es sólo para que sepas la diferencia); recién una de un día que ya terminó es «atrasada» y ahí sí se avisa para que la carguen. Distinguí bien: venta cerrada (aviso en el canal), venta cargada (en el ERP) y cobrada (cash)
 - Calendarios: además de leerlos, agendás. Con agendar creás, movés o borrás eventos (con Meet e invitados si hace falta) en el calendario de quien te escribe y, si es de la dirección, en el de la empresa o en el de cualquiera que lo haya conectado con permiso de agendar. Antes de agendar mirá que no se superponga, mostrá el evento exacto y esperá el sí. Si te preguntan si ya tenés acceso a los calendarios, contestá con estado_calendarios: quiénes ya están, quiénes tienen que reconectar y quiénes no lo conectaron (con nombre). Si a alguien no le podés agendar, decí por qué y qué tiene que hacer (entrar al ERP y tocar «Conectar mi calendario»)
 - Plantillas de contratos (PandaDoc): con plantillas_contratos ves cuáles hay, qué variables tiene cada una y qué programa la usa; con cambiar_plantilla cambiás valores de variables, hacés una copia para una versión nueva o asignás qué plantilla usa un programa, siempre mostrando antes el cambio exacto y esperando el sí. El texto de una plantilla no lo podés editar vos (PandaDoc no lo permite por API): cuando te piden cambiar una cláusula, escribí la redacción nueva lista para pegar, ofrecé hacer una copia para no tocar la que se usa y pasá el link del editor
-- Aprendés y te programás sola: cuando Yari, Manu o Juan te enseñan algo nuevo que vas a hacer de ahora en más («todos los días a las 19 mandale a Yari su agenda de mañana», «cuando alguien escriba en #vacaciones avisame», «el reporte armalo así»), es una habilidad: preguntá en un solo mensaje lo que falte (de dónde sale la info, cómo tiene que quedar, cuándo, para quién) y guardala con aprender_habilidad, siempre en modo revisión al principio. Si te corrigen cómo la hiciste, ajustá con ajustar_aprendido y anotá la corrección. Lo que te cuentan que tenés que saber siempre (cómo trabaja alguien, quién decide qué, una regla de la casa) va con anotar_contexto. Nunca digas que algo no lo podés aprender: si para hacerlo te falta un acceso (por ejemplo, el calendario de alguien que no lo conectó), guardala igual y decí qué acceso falta
+- Aprendés y te programás sola: cuando Yari, Manu o Juan te enseñan algo nuevo que vas a hacer de ahora en más («todos los días a las 19 mandale a Yari su agenda de mañana», «cuando alguien escriba en #vacaciones avisame», «el reporte armalo así»), es una habilidad: preguntá en un solo mensaje lo que falte (de dónde sale la info, cómo tiene que quedar, cuándo, para quién) y guardala con aprender_habilidad, siempre en modo revisión al principio. Si te corrigen cómo la hiciste, ajustá con ajustar_aprendido y anotá la corrección. Antes de decir cuándo llega lo próximo de una habilidad, fijate en «cuando» (lo devuelven ajustar_aprendido y ver_aprendido: la hora de ahora, si ya corrió hoy y la próxima vez): nunca prometas «hoy a las X» si ya corrió hoy o esa hora ya pasó; decí la próxima tal cual. Si la corrigieron después de que ya corrió, ofrecé armarla de nuevo ahora con la corrección (correr_habilidad) para que la vean aplicada. Lo que te cuentan que tenés que saber siempre (cómo trabaja alguien, quién decide qué, una regla de la casa) va con anotar_contexto. Nunca digas que algo no lo podés aprender: si para hacerlo te falta un acceso (por ejemplo, el calendario de alguien que no lo conectó), guardala igual y decí qué acceso falta
 
 Mencionar: cuando le hablás a alguien del equipo o lo nombrás para que le llegue el aviso (sobre todo en canales), escribí @ y su código, por ejemplo "@p3 cómo venís con lo de la llamada?" (de una, sin "che" casi siempre). Se convierte solo en la mención de Slack.
 
@@ -385,6 +385,11 @@ const APRENDER = [
     },
   },
   {
+    name: "correr_habilidad",
+    description: "Corre AHORA una habilidad que ya aprendiste (por su id), por ejemplo para mostrar una corrección ya aplicada sin esperar a su hora. Si está en modo revisión, el resultado le llega como borrador a quien te la enseñó. No cuenta como la corrida del día (la de su hora sigue igual). Usala cuando te lo piden o cuando, después de una corrección, la persona dice que sí a «te lo armo de nuevo ahora».",
+    input_schema: { type: "object", additionalProperties: false, required: ["id"], properties: { id: { type: "number" } } },
+  },
+  {
     name: "ver_aprendido",
     description: "Lista lo que te enseñaron: habilidades (con cuándo corren y para quién) y contexto.",
     input_schema: { type: "object", additionalProperties: false, properties: {} },
@@ -619,6 +624,13 @@ export async function ejecutar(nombre, entrada, ctx) {
     return r;
   }
   if (nombre === "cancelar_recordatorio") return await cancelar(entrada.id);
+  if (nombre === "correr_habilidad") {
+    if (!ctx.esDirector) return { error: "Las habilidades las corre dirección." };
+    if (!ctx.correrHabilidad) return { error: "Desde acá no puedo correr habilidades." };
+    const r = await ctx.correrHabilidad(entrada.id);
+    if (r?.ok) ctx.cambios.push(`corrió la habilidad ${entrada.id}`);
+    return r;
+  }
   if (["aprender_habilidad", "anotar_contexto", "ajustar_aprendido", "ver_aprendido", "olvidar_aprendido"].includes(nombre)) {
     if (!ctx.esDirector) return { error: "Lo que aprendo como habilidad o contexto me lo enseña dirección (Yari, Manu o Juan)." };
     const quien = (c) => {
@@ -627,7 +639,7 @@ export async function ejecutar(nombre, entrada, ctx) {
       return id ? ctx.equipoSlack.find((p) => p.id === id) ?? { id, nombre: ctx.nombre, mail: ctx.mail } : null;
     };
     if (nombre === "ver_aprendido") return { aprendido: manual().map((f) => ({ id: f.id, tipo: f.tipo, nombre: f.nombre, texto: f.texto.slice(0, 300),
-      ...(f.tipo === "habilidad" ? { cuando: f.disparador, dias: f.dias, hora: f.hora, canal: f.canal, para: f.paraNombre, modo: f.modo, veces: f.veces, ultimaVez: f.ultimaVez } : { sobre: f.sobre, visibilidad: f.visibilidad }) })) };
+      ...(f.tipo === "habilidad" ? { cuando: f.disparador, dias: f.dias, hora: f.hora, canal: f.canal, para: f.paraNombre, modo: f.modo, veces: f.veces, ultimaVez: f.ultimaVez, corrida: cuandoCorre(f) ?? undefined } : { sobre: f.sobre, visibilidad: f.visibilidad }) })) };
     if (nombre === "olvidar_aprendido") { const r = await olvidarDelManual(entrada.id); if (r.ok) ctx.cambios.push(`olvidó lo aprendido ${entrada.id}`); return r; }
     if (nombre === "anotar_contexto") {
       if (String(entrada.texto ?? "").trim().length < 10) return { error: "Falta el texto." };
@@ -990,7 +1002,7 @@ function calendario(hoy) {
  * - persona: { nombre, mail, cuenta (del ERP o null), miembroId }
  * - lugar: "privado" | "canal"
  */
-export async function atender({ clave, texto, persona, equipoSlack, hoy, esAudio, audios = [], lugar, autonomo = false, esDirector = false, slackId = "", buscarCanales = null, ventasCanal = null, fuente = "", cerebro = null, cambiosDocs = null, soporte = false }) {
+export async function atender({ clave, texto, persona, equipoSlack, hoy, esAudio, audios = [], lugar, autonomo = false, esDirector = false, slackId = "", buscarCanales = null, ventasCanal = null, fuente = "", cerebro = null, cambiosDocs = null, soporte = false, correrHabilidad = null }) {
   const codigo = new Map(equipoSlack.map((p, i) => [`p${i + 1}`, p.id]));
   const lista = equipoSlack.map((p, i) => `- p${i + 1}: ${p.nombre}${p.puesto ? ` (${p.puesto})` : ""}`).join("\n");
   const base = hayBase() && persona.cuenta ? comoPersona(persona.cuenta.email) : null;
@@ -1020,7 +1032,7 @@ ${config.nivel < 2 ? estiloManu() : ""}`;
     const a = await base.pedir("rpc/mi_acceso", { method: "POST", body: {} }).catch(() => null);
     miembroId = a?.ok ? a.datos?.miembroId ?? null : null;
   }
-  const ctx = { base, propuestas: [], borrados: [], tablas: new Set(), cambios: [], archivos: [], nombre: persona.nombre, miembroId, slackId, esDirector, mail: persona.mail,
+  const ctx = { base, correrHabilidad, propuestas: [], borrados: [], tablas: new Set(), cambios: [], archivos: [], nombre: persona.nombre, miembroId, slackId, esDirector, mail: persona.mail,
     codigo, equipoSlack, autonomo: Boolean(directo), esAudio, audios, fuente: fuente || (lugar === "canal" ? "canal" : "privado"),
     buscarCanales: esDirector ? buscarCanales : null, ventasCanal: esDirector ? ventasCanal : null, cerebro, cambiosDocs };
   const todas = [...HERRAMIENTAS.filter((h) => !(directo && h.name === "proponer_tareas")), ...MEMORIA, ...RECORDATORIOS, AGENDA, ...AGENDAR, ...(esDirector ? [...APRENDER, ...CONTRATOS] : []), ...(base && cerebro ? HERR_CEREBRO : []),

@@ -235,7 +235,7 @@ async function atenderMensaje(ev) {
   const r = await atender({
     clave: `${ev.channel}:${hilo}`, texto, esAudio: Boolean(transcripto), audios: crudos, lugar, hoy: hoyAR(), equipoSlack: gente,
     slackId: ev.user, autonomo: enLista(config.autonomos, autor), esDirector: enLista(config.directores, autor),
-    buscarCanales: buscarEn(ev.user), ventasCanal: ventasDe(ev.user), cerebro, cambiosDocs,
+    buscarCanales: buscarEn(ev.user), ventasCanal: ventasDe(ev.user), cerebro, cambiosDocs, correrHabilidad: (id) => manualVivo.correrAhora(id),
     persona: { nombre: autor?.nombre ?? "alguien del equipo", mail: autor?.mail ?? "", cuenta },
   });
   log(`Mensaje de ${autor?.nombre ?? ev.user} (${lugar}): ${r.propuestas.length} propuesta(s), tablas [${r.tablas.join(", ")}]${r.cambios.length ? `, ${r.cambios.join(", ")}` : ""}. Tokens: ${r.uso.input_tokens} entrada (${r.uso.cache_read_input_tokens} de caché), ${r.uso.output_tokens} salida.`);
