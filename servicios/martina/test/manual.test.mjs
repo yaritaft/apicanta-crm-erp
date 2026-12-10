@@ -89,3 +89,12 @@ test("la agenda de la empresa la ve sólo dirección y un closer sólo la suya",
   assert.match((await ejecutar("ver_agenda", { desde: "2026-12-11", hasta: "2026-12-11", de: "empresa" }, ctx({ esDirector: false }))).error, /sólo dirección/);
   assert.match((await ejecutar("ver_agenda", { desde: "2026-12-11", hasta: "2026-12-11", de: "p1" }, ctx({ esDirector: false, slackId: "U3", mail: "dante@x.com" }))).error, /tu propio calendario/);
 });
+
+test("plantillas: sólo dirección, y cambiar exige confirmado", async () => {
+  const { ejecutar: ejecutarHerramienta } = await import("../src/agente.mjs");
+  const yo = { token: async () => "x" };
+  const a = await ejecutarHerramienta("plantillas_contratos", { accion: "listar" }, { base: yo, esDirector: false, tablas: new Set() });
+  assert.match(a.error, /dirección/);
+  const b = await ejecutarHerramienta("cambiar_plantilla", { accion: "duplicar", id: "abc", nombre: "x", confirmado: false }, { base: yo, esDirector: true, tablas: new Set() });
+  assert.match(b.error, /confirmado/);
+});

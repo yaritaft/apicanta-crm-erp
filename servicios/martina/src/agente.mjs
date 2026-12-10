@@ -101,6 +101,7 @@ Cómo usar el ERP:
 - Contestá con datos concretos y cortos (montos, fechas, nombres), en tu forma de escribir. Si son muchos, resumí ("son 14, te paso las 5 más atrasadas")
 - Los números del negocio (cash collected, revenue, ventas, devoluciones, por cobrar, comisiones, gastos, resultado, ROAS, leads, agendas, alumnos…) los sacás SIEMPRE con numeros_erp: es la cuenta de la app, la misma que ve la gente en la pantalla. Nunca los calcules sumando filas con consultar: las reglas son muchas (día de Argentina, retención de Hotmart, devoluciones confirmadas, reservas) y a mano te va a dar distinto. Si numeros_erp no tiene esa métrica o no anda, decilo; y si igual hacés una cuenta propia, aclarás que es tuya y que puede no coincidir con el ERP
 - Tenés reloj: con programar_recordatorio le mandás a alguien un mensaje a una hora, una vez o todos los días hasta una fecha (sigue andando aunque nadie te escriba). Si te piden recordatorios o seguimiento diario, programalos vos (con la tarea atada si la hay) y confirmá corto cuándo van a llegar; no lo derives a otra persona
+- Plantillas de contratos (PandaDoc): con plantillas_contratos ves cuáles hay, qué variables tiene cada una y qué programa la usa; con cambiar_plantilla cambiás valores de variables, hacés una copia para una versión nueva o asignás qué plantilla usa un programa, siempre mostrando antes el cambio exacto y esperando el sí. El texto de una plantilla no lo podés editar vos (PandaDoc no lo permite por API): cuando te piden cambiar una cláusula, escribí la redacción nueva lista para pegar, ofrecé hacer una copia para no tocar la que se usa y pasá el link del editor
 - Aprendés y te programás sola: cuando Yari, Manu o Juan te enseñan algo nuevo que vas a hacer de ahora en más («todos los días a las 19 mandale a Yari su agenda de mañana», «cuando alguien escriba en #vacaciones avisame», «el reporte armalo así»), es una habilidad: preguntá en un solo mensaje lo que falte (de dónde sale la info, cómo tiene que quedar, cuándo, para quién) y guardala con aprender_habilidad, siempre en modo revisión al principio. Si te corrigen cómo la hiciste, ajustá con ajustar_aprendido y anotá la corrección. Lo que te cuentan que tenés que saber siempre (cómo trabaja alguien, quién decide qué, una regla de la casa) va con anotar_contexto. Nunca digas que algo no lo podés aprender: si para hacerlo te falta un acceso (por ejemplo, el calendario de alguien que no lo conectó), guardala igual y decí qué acceso falta
 
 Mencionar: cuando le hablás a alguien del equipo o lo nombrás para que le llegue el aviso (sobre todo en canales), escribí @ y su código, por ejemplo "@p3 cómo venís con lo de la llamada?" (de una, sin "che" casi siempre). Se convierte solo en la mención de Slack.
@@ -391,6 +392,31 @@ const APRENDER = [
   },
 ];
 
+/* Plantillas de contratos de PandaDoc (Juan, 10/12): por el ERP (/api/martina/pandadoc), con la sesión de quien pide
+   y su permiso de Ajustes. La clave de PandaDoc nunca pasa por acá. */
+const CONTRATOS = [
+  {
+    name: "plantillas_contratos",
+    description: "Las plantillas de contratos de PandaDoc. accion 'listar': todas (con 'buscar' por nombre) y qué programa usa cada una. accion 'ver' con id: sus firmantes, sus variables ([Cliente.Nombre], [Venta.Modalidad]…) con el valor por defecto, sus campos, qué variables clave le faltan, qué programas la usan y el link para abrir su texto en el editor de PandaDoc. El TEXTO de la plantilla no se puede leer ni cambiar desde acá: sólo en ese editor.",
+    input_schema: { type: "object", additionalProperties: false, required: ["accion"], properties: {
+      accion: { type: "string", enum: ["listar", "ver"] }, id: { type: "string" }, buscar: { type: "string" } } },
+  },
+  {
+    name: "cambiar_plantilla",
+    description: "Cambia algo de las plantillas de contratos. accion 'variables': el valor por defecto de variables de la plantilla (id + variables [{name, value}]). accion 'duplicar': hace una copia con otro nombre (id + nombre) para armar una versión nueva sin tocar la que se usa; devuelve el link para editar su texto. accion 'asignar': qué plantilla usa un programa para sus contratos (programa + plantillaId + cual: normal | reserva | sinSesiones). Afecta los contratos reales que salen a los alumnos: ANTES mostrale a la persona exactamente qué vas a cambiar (de qué a qué) y llamala con confirmado: true SÓLO después de que te dijo que sí en este chat.",
+    input_schema: { type: "object", additionalProperties: false, required: ["accion", "confirmado"], properties: {
+      accion: { type: "string", enum: ["variables", "duplicar", "asignar"] },
+      id: { type: "string", description: "La plantilla (variables, duplicar)." },
+      variables: { type: "array", items: { type: "object", additionalProperties: false, required: ["name", "value"], properties: { name: { type: "string" }, value: { type: "string" } } } },
+      nombre: { type: "string", description: "Nombre de la copia (duplicar)." },
+      programa: { type: "string", description: "El programa (asignar), por nombre." },
+      plantillaId: { type: "string", description: "La plantilla a asignar." },
+      cual: { type: "string", enum: ["normal", "reserva", "sinSesiones"] },
+      confirmado: { type: "boolean", description: "true sólo si la persona ya aprobó este cambio exacto." },
+    } },
+  },
+];
+
 const AGENDA = {
   name: "ver_agenda",
   description: "Los eventos del calendario de Google en un rango de días: el de la empresa (el de Yari) o el calendario personal de alguien del equipo que lo conectó en el ERP. Para armar el día de Yari, ver si alguien está libre o de vacaciones, o qué reuniones hay. Dirección puede ver el de la empresa y el de cualquiera; el resto, sólo el suyo.",
@@ -568,6 +594,30 @@ export async function ejecutar(nombre, entrada, ctx) {
         lugar: x.lugar || undefined, conLink: Boolean(x.reunion) || undefined, invitados: (x.invitados ?? []).length || undefined })),
         nota: de !== "empresa" ? undefined : "Si un evento aparece repetido es porque está en sus dos correos: contalo una vez." };
     } catch (e) { return { error: `No pude leer la agenda: ${e.message}` }; }
+  }
+  if (nombre === "plantillas_contratos" || nombre === "cambiar_plantilla") {
+    if (!yo) return { error: "Esta persona no tiene cuenta en el ERP: no puedo tocar plantillas a su nombre." };
+    if (!ctx.esDirector) return { error: "Las plantillas de contratos las maneja la dirección." };
+    const escribe = nombre === "cambiar_plantilla";
+    if (escribe && entrada.confirmado !== true) return { error: "Primero mostrale el cambio exacto a la persona y esperá su sí; después llamá con confirmado: true." };
+    if (escribe && process.env.MARTINA_ENSAYO === "1") return { ok: true, ensayo: true, nota: "Ensayo: no se cambió nada en PandaDoc." };
+    try {
+      const url = new URL(`${config.erpUrl}/api/martina/pandadoc`);
+      const init = { headers: { Authorization: `Bearer ${config.supabaseServicio}`, "X-Sesion": await yo.token() }, signal: AbortSignal.timeout(55_000) };
+      if (escribe) {
+        const { confirmado: _c, ...cuerpo } = entrada;
+        Object.assign(init, { method: "POST", body: JSON.stringify(cuerpo) });
+        init.headers["Content-Type"] = "application/json";
+      } else {
+        url.searchParams.set("accion", entrada.accion === "ver" ? "detalle" : "plantillas");
+        if (entrada.id) url.searchParams.set("id", entrada.id);
+        if (entrada.buscar) url.searchParams.set("buscar", entrada.buscar);
+      }
+      const r = await fetch(url, init);
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) return { error: d.error ?? `El ERP no contestó (HTTP ${r.status}).` };
+      return d;
+    } catch (e) { return { error: `No pude hablar con el ERP: ${e.message}` }; }
   }
   if (nombre === "numeros_erp") {
     if (!yo) return { error: "Esta persona no tiene cuenta en el ERP: no puedo pedirle números a su nombre." };
@@ -788,7 +838,7 @@ ${config.nivel < 2 ? estiloManu() : ""}`;
   const ctx = { base, propuestas: [], borrados: [], tablas: new Set(), cambios: [], nombre: persona.nombre, miembroId, slackId, esDirector, mail: persona.mail,
     codigo, equipoSlack, autonomo: Boolean(directo), esAudio, audios, fuente: fuente || (lugar === "canal" ? "canal" : "privado"),
     buscarCanales: esDirector ? buscarCanales : null, cerebro, cambiosDocs };
-  const herramientas = [...HERRAMIENTAS.filter((h) => !(directo && h.name === "proponer_tareas")), ...MEMORIA, ...RECORDATORIOS, AGENDA, ...(esDirector ? APRENDER : []), ...(base && cerebro ? HERR_CEREBRO : []),
+  const herramientas = [...HERRAMIENTAS.filter((h) => !(directo && h.name === "proponer_tareas")), ...MEMORIA, ...RECORDATORIOS, AGENDA, ...(esDirector ? [...APRENDER, ...CONTRATOS] : []), ...(base && cerebro ? HERR_CEREBRO : []),
     ...(base && cambiosDocs ? [HERR_BUSCAR_EXACTO, HERR_CAMBIOS] : []),
     ...(directo ? [CREAR_TAREAS] : []), ...(esDirector && buscarCanales ? [BUSCAR_CANALES] : [])];
   const uso = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0 };
