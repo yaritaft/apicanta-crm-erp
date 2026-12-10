@@ -183,7 +183,7 @@ export function ListaProyecto({ proyecto, agrupado, verCompletadas, q }: {
                         <button type="button" className={`bt2-celda bt2-celda-fecha${edit?.id === t.id && edit.campo === "fecha" ? " abierta" : ""}`}
                           aria-label={`Cambiar la fecha de ${t.nombre}`} onClick={(e) => setEdit({ id: t.id, campo: "fecha", ancla: e.currentTarget })}>
                           {t.recurrencia && <IconoRepite />}
-                          {t.fecha ? <span className={estaAtrasada(t, d.hoy) ? "bt2-vencida" : undefined}>{fechaCorta(t.fecha, Number(d.hoy.slice(0, 4)))}</span> : <span className="bt2-hueco">{IcoCalendarioMas}</span>}
+                          {t.fecha ? <span className={estaAtrasada(t, d.hoy) ? "bt2-vencida" : undefined}>{fechaCorta(t.fecha, Number(d.hoy.slice(0, 4)))}{t.horaFin && <span className="bt2-hora">{t.horaFin}</span>}</span> : <span className="bt2-hueco">{IcoCalendarioMas}</span>}
                         </button>
                         <span className="bt2-celda" style={{ cursor: "default" }}>
                           {t.fecha ? <span className="bt2-chip">{calendarioDe(t.fecha)}</span> : null}
@@ -265,8 +265,9 @@ export function ListaProyecto({ proyecto, agrupado, verCompletadas, q }: {
       {tEdit && edit?.campo === "fecha" && (
         <Pop ancla={edit.ancla} ancho={480} alto={360} etiqueta="Fecha" onCerrar={() => setEdit(null)}>
           <SelectorFecha valor={tEdit.fecha ?? null} hoy={d.hoy} recurrencia={tEdit.recurrencia ?? null}
+            hora={tEdit.horaFin ?? null} onHora={(horaFin) => A.editarTarea(tEdit.id, { horaFin })}
             onElegir={(fecha) => { A.editarTarea(tEdit.id, { fecha, ...(tEdit.inicio && tEdit.inicio > fecha ? { inicio: fecha } : {}) }); setEdit(null); }}
-            onLimpiar={() => { A.editarTarea(tEdit.id, { fecha: null }); setEdit(null); }}
+            onLimpiar={() => { A.editarTarea(tEdit.id, { fecha: null, horaFin: null }); setEdit(null); }}
             onRecurrencia={(recurrencia) => A.editarTarea(tEdit.id, { recurrencia })} />
         </Pop>
       )}

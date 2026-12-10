@@ -113,7 +113,7 @@ export function MisTareas({ miembroId }: { miembroId?: ID | null }) {
       <button type="button" className="bt2-celda num bt2-mis-fecha" aria-label={`Cambiar la fecha de ${t.nombre}`} onClick={(e) => setEdit({ id: t.id, campo: "fecha", ancla: e.currentTarget })}>
         {t.recurrencia && <IconoRepite tam={14} />}
         <span className={estaCerrada(t.estado) ? "cerrada" : vence === "atrasadas" ? "bt2-vencida" : vence === "hoy" ? "hoy" : undefined} style={t.fecha ? undefined : { color: "var(--text-tertiary)" }}>
-          {fechaRelativa(t.fecha, d.hoy) || "Sin fecha"}
+          {fechaRelativa(t.fecha, d.hoy) || "Sin fecha"}{t.fecha && t.horaFin && <span className="bt2-hora">{t.horaFin}</span>}
         </span>
       </button>
     );
@@ -250,8 +250,9 @@ export function MisTareas({ miembroId }: { miembroId?: ID | null }) {
       {tEdit && edit?.campo === "fecha" && (
         <Pop ancla={edit.ancla} ancho={480} alto={360} etiqueta="Fecha" onCerrar={() => setEdit(null)}>
           <SelectorFecha valor={tEdit.fecha ?? null} hoy={d.hoy} recurrencia={tEdit.recurrencia ?? null}
+            hora={tEdit.horaFin ?? null} onHora={(horaFin) => A.editarTarea(tEdit.id, { horaFin })}
             onElegir={(fecha) => { A.editarTarea(tEdit.id, { fecha }); setEdit(null); }}
-            onLimpiar={() => { A.editarTarea(tEdit.id, { fecha: null }); setEdit(null); }}
+            onLimpiar={() => { A.editarTarea(tEdit.id, { fecha: null, horaFin: null }); setEdit(null); }}
             onRecurrencia={(recurrencia) => A.editarTarea(tEdit.id, { recurrencia })} />
         </Pop>
       )}

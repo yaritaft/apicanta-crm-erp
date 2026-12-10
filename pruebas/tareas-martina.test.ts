@@ -37,14 +37,15 @@ test("completar una tarea común la cierra con fecha y cierra sus subtareas; rea
   assert.equal(tarea("m").cerradaEn, null);
 });
 
-test("editar sin cambiar nada no escribe; los responsables no se repiten ni pasan de 10", () => {
+test("editar sin cambiar nada no escribe; los responsables no se repiten y entran más de 10 (todo el equipo)", () => {
   limpiar({ tareas: [tareaNueva("t", "p", "Algo", { responsables: ["a"] })] });
   const antes = tarea("t");
   A.editarTarea("t", { nombre: "Algo", responsables: ["a"] });
   assert.equal(tarea("t"), antes, "misma referencia: no hubo cambio");
   A.editarTarea("t", { responsables: ["a", "a", ...Array.from({ length: 15 }, (_, i) => `m${i}`)] });
-  assert.equal(tarea("t").responsables.length, 10);
-  assert.equal(new Set(tarea("t").responsables).size, 10);
+  /* Eran 10 y la cena de Navidad no se le pudo asignar a los 17 (Juan, 10/12). */
+  assert.equal(tarea("t").responsables.length, 16);
+  assert.equal(new Set(tarea("t").responsables).size, 16);
 });
 
 test("dependencias: bloqueada hasta que terminan las de antes, y no se puede armar un ciclo", () => {
@@ -157,4 +158,16 @@ test("lo que llega en vivo entra sin duplicarse y saca lo borrado", () => {
   assert.equal(tarea("a").nombre, "A cambiada");
   A.recibir("tarea_comentarios", [{ id: "k", tareaId: "a", autor: "X", texto: "hola", adjuntos: [], creadoEn: "2026-12-07T00:00:00Z" } as never]);
   assert.equal((nucleo.snapshot().tareaComentarios ?? []).length, 1);
+});
+
+test("la hora se escribe como sale y se guarda HH:MM; lo que no es hora no se guarda", async () => {
+  const { normalizarHora } = await import("../src/lib/tareas/tipos");
+  assert.equal(normalizarHora("21"), "21:00");
+  assert.equal(normalizarHora("21hs"), "21:00");
+  assert.equal(normalizarHora("2130"), "21:30");
+  assert.equal(normalizarHora("9.30"), "09:30");
+  assert.equal(normalizarHora(" 9:05 "), "09:05");
+  assert.equal(normalizarHora("25"), null);
+  assert.equal(normalizarHora("9.7"), null);
+  assert.equal(normalizarHora("mañana"), null);
 });

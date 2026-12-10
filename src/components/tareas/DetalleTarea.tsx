@@ -194,13 +194,13 @@ export function DetalleTarea({ id, onCerrar }: { id: ID; onCerrar: () => void })
             <Propiedad icono={IcoProp.fecha} etiqueta="Fechas">
               <button type="button" className="bt2p-btn" onClick={abrirCampo("inicio")}
                 aria-label={t.inicio ? `Inicio ${fechaLarga(t.inicio)}. Cambiar` : "Sin inicio. Elegir"}>
-                {t.inicio ? <span>{fechaRelativa(t.inicio, d.hoy)}</span> : <Vacio>Inicio</Vacio>}
+                {t.inicio ? <span>{fechaRelativa(t.inicio, d.hoy)}{t.horaInicio && <span className="bt2-hora">{t.horaInicio}</span>}</span> : <Vacio>Inicio</Vacio>}
               </button>
               <span className="bt2p-flecha" aria-hidden>→</span>
               <button type="button" className="bt2p-btn" onClick={abrirCampo("fecha")}
                 aria-label={t.fecha ? `Vence ${fechaLarga(t.fecha)}. Cambiar` : "Falta la fecha. Elegir"}>
                 {t.fecha
-                  ? <span className={estaAtrasada(t, d.hoy) ? "bt2-vencida" : undefined}>{fechaRelativa(t.fecha, d.hoy)}</span>
+                  ? <span className={estaAtrasada(t, d.hoy) ? "bt2-vencida" : undefined}>{fechaRelativa(t.fecha, d.hoy)}{t.horaFin && <span className="bt2-hora">{t.horaFin}</span>}</span>
                   : <Vacio falta>Falta fecha</Vacio>}
               </button>
               {(duracion ?? 0) > 1 && <span className="bt2p-meta">{duracion} días</span>}
@@ -313,16 +313,18 @@ export function DetalleTarea({ id, onCerrar }: { id: ID; onCerrar: () => void })
           onCambiar={(responsables) => cambiar({ responsables })} onCerrar={cerrarEdit} />
       )}
       {(edit?.campo === "fecha" || edit?.campo === "inicio") && (
-        <Pop ancla={edit.ancla} ancho={edit.campo === "fecha" ? 480 : 300} alto={360} etiqueta={edit.campo === "fecha" ? "Fecha" : "Inicio"} onCerrar={cerrarEdit}>
+        <Pop ancla={edit.ancla} ancho={edit.campo === "fecha" ? 480 : 300} alto={410} etiqueta={edit.campo === "fecha" ? "Fecha" : "Inicio"} onCerrar={cerrarEdit}>
           {edit.campo === "fecha" ? (
             <SelectorFecha valor={t.fecha ?? null} hoy={d.hoy} recurrencia={(t.recurrencia as Recurrencia) ?? null}
+              hora={t.horaFin ?? null} onHora={(horaFin) => cambiar({ horaFin })}
               onElegir={(fecha) => { cambiar({ fecha, ...(t.inicio && t.inicio > fecha ? { inicio: fecha } : {}) }); cerrarEdit(); }}
-              onLimpiar={() => { cambiar({ fecha: null }); cerrarEdit(); }}
+              onLimpiar={() => { cambiar({ fecha: null, horaFin: null }); cerrarEdit(); }}
               onRecurrencia={(r) => cambiar({ recurrencia: r, ...(r && t.tipo === "tarea" ? { tipo: "recurrente" as TipoTarea } : !r && t.tipo === "recurrente" ? { tipo: "tarea" as TipoTarea } : {}) })} />
           ) : (
             <SelectorFecha valor={t.inicio ?? null} hoy={d.hoy}
+              hora={t.horaInicio ?? null} onHora={(horaInicio) => cambiar({ horaInicio })}
               onElegir={(inicio) => { cambiar({ inicio, ...(t.fecha && t.fecha < inicio ? { fecha: inicio } : {}) }); cerrarEdit(); }}
-              onLimpiar={() => { cambiar({ inicio: null }); cerrarEdit(); }} />
+              onLimpiar={() => { cambiar({ inicio: null, horaInicio: null }); cerrarEdit(); }} />
           )}
         </Pop>
       )}

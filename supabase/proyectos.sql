@@ -280,11 +280,11 @@ begin
   elsif new.estado <> 'completada' then
     new."cerradaEn" := null;
   end if;
-  -- Responsables sin repetidos, máximo 10.
+  -- Responsables sin repetidos, máximo 100 (era 10: ver tareas-horas.sql).
   if jsonb_typeof(new.responsables) = 'array' then
     select coalesce(jsonb_agg(r order by pos), '[]'::jsonb) into new.responsables
     from (select r, min(pos) pos from jsonb_array_elements_text(new.responsables) with ordinality x(r, pos)
-          where btrim(r) <> '' group by r order by min(pos) limit 10) s;
+          where btrim(r) <> '' group by r order by min(pos) limit 100) s;
   end if;
   return new;
 end;

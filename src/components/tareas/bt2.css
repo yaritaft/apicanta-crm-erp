@@ -1556,7 +1556,12 @@ body:has(.bt2-detalle) .chatx-emojis, body:has(.bt2-detalle) .chatx-visor { z-in
    color no se pega a la foto. */
 .bt2-pp-cara.sel { box-shadow: 0 0 0 2px var(--bg-3), 0 0 0 4px var(--accent); }
 
-.bt2-pop.bt2-pp .bt2-pp-nombre { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* Nombre y puesto en dos renglones: el renglón crece con lo que tiene (con 36 px fijos, el puesto se montaba sobre la
+   persona de abajo; Juan, 10/12). */
+.bt2-pop.bt2-pp .bt2-opt { height: auto; min-height: 36px; padding-top: 5px; padding-bottom: 5px; }
+.bt2-pop.bt2-pp .bt2-pp-nombre { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; line-height: 1.25; }
+.bt2-pp-linea, .bt2-pp-puesto { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.bt2-pp-puesto { font-size: var(--text-dense); color: var(--text-tertiary); font-weight: 400; }
 .bt2-pop.bt2-pp .bt2-opt.sel .bt2-pp-nombre { font-weight: 600; }
 /* Quien ya no está en el equipo sólo aparece si es el elegido, y en gris. */
 .bt2-pp-nombre.fuera { color: var(--text-tertiary); }
@@ -2895,3 +2900,25 @@ div.bt2o-nuevo { cursor: default; }
 .bt2g-fuera { background: var(--bg-2); padding: 1px 5px; margin-left: -5px; border-radius: 4px; }
 .bt2g-menu-tit { padding: 6px 10px 6px; font-size: 12px; color: var(--text-tertiary); line-height: 1.35; border-bottom: 1px solid var(--border-subtle); margin-bottom: 4px; }
 .bt2g-menu-flecha .bt2-opt { font: inherit; font-size: 13px; }
+
+/* ── La hora de una fecha (Juan, 10/12) ── Abajo del calendario: «Hora [hh:mm]». El estado va en el casillero: verde
+   cuando quedó guardada, rojo si lo escrito no es una hora. */
+.bt2-dp-hora { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding: 8px 4px 2px; border-top: 1px solid var(--border-subtle); }
+.bt2-dp-hora-lbl { font-size: var(--text-dense); color: var(--text-secondary); font-weight: 500; }
+.bt2-dp-hora-campo {
+  width: 74px; height: 30px; padding: 0 8px; border-radius: 8px; text-align: center;
+  border: 1px solid var(--bt2p-borde, var(--border-default)); background: none;
+  font-size: 13px; color: var(--text-primary); font-variant-numeric: tabular-nums;
+}
+.bt2-dp-hora-campo:focus { outline: none; border-color: var(--accent); box-shadow: var(--ring-focus); }
+.bt2-dp-hora-campo.lleno { border-color: var(--positive); background: color-mix(in srgb, var(--positive) 10%, transparent); }
+.bt2-dp-hora-campo.mal { border-color: var(--negative); background: color-mix(in srgb, var(--negative) 10%, transparent); }
+.bt2-dp-hora-pista { font-size: var(--text-dense); color: var(--text-tertiary); }
+.bt2-dp-hora-pista.mal { color: var(--negative); }
+.bt2-dp-hora-sacar { border: 0; background: none; padding: 0; cursor: pointer; font-size: var(--text-dense); color: var(--text-tertiary); }
+.bt2-dp-hora-sacar:hover { color: var(--negative); }
+/* La hora al lado de la fecha, en la lista y en el detalle. */
+.bt2-hora { margin-left: 4px; color: var(--text-tertiary); font-variant-numeric: tabular-nums; }
+/* En la celda de Fecha de la lista (64 px) «24 Dic 21:00» no entra en un renglón: la hora va abajo, más chica. */
+.bt2-celda-fecha > span:has(> .bt2-hora) { display: inline-flex; flex-direction: column; align-items: flex-start; line-height: 1.15; }
+.bt2-celda-fecha .bt2-hora { margin-left: 0; font-size: 11px; }

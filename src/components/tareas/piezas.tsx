@@ -17,7 +17,7 @@ import type { ID, MiembroEquipo } from "@/lib/types";
 import { armarRecurrencia, diaSemanaDe, opcionesDelMes, vueltasEntre } from "@/lib/tareas/recurrencia";
 import {
   ATAJOS_RECURRENCIA, DIAS_SEMANA_CORTO, DIAS_SEMANA_LARGO, ESTADOS, NOMBRE_SEMANA, PRIORIDADES, infoPrioridad, mismaRecurrencia,
-  sinTildes, textoRecurrencia,
+  normalizarHora, sinTildes, textoRecurrencia,
   type EstadoTarea, type Objetivo, type Prioridad, type Recurrencia, type TipoTarea,
 } from "@/lib/tareas/tipos";
 
@@ -388,9 +388,12 @@ function pistaAtajo(id: string, iso: string): string {
   return "";
 }
 
-export function SelectorFecha({ valor, hoy, onElegir, onLimpiar, recurrencia, onRecurrencia }: {
+export function SelectorFecha({ valor, hoy, onElegir, onLimpiar, recurrencia, onRecurrencia, hora, onHora }: {
   valor: string | null;
   hoy: string;
+  /** La hora (HH:MM) de esta fecha, si se puede poner (Juan, 10/12). Sin `onHora` no aparece el campo. */
+  hora?: string | null;
+  onHora?: (h: string | null) => void;
   onElegir: (iso: string) => void;
   onLimpiar: () => void;
   recurrencia?: Recurrencia | null;
@@ -623,7 +626,35 @@ export function SelectorFecha({ valor, hoy, onElegir, onLimpiar, recurrencia, on
             </button>
           ))}
         </div>
+        {onHora && <CampoHora valor={hora ?? null} onCambiar={onHora} />}
       </div>
+    </div>
+  );
+}
+
+/** «Hora»: se escribe como sale («21», «2130», «9.30», «21hs») y se guarda con Enter o al salir. Si no es una hora, el
+    casillero se pinta en rojo y no se guarda nada. Opcional: vacío = sin hora. */
+export function CampoHora({ valor, onCambiar }: { valor: string | null; onCambiar: (h: string | null) => void }) {
+  const [txt, setTxt] = useState(valor ?? "");
+  const [mal, setMal] = useState(false);
+  useEffect(() => { setTxt(valor ?? ""); setMal(false); }, [valor]);
+  const guardar = () => {
+    if (!txt.trim()) { setMal(false); if (valor) onCambiar(null); return; }
+    const h = normalizarHora(txt);
+    if (!h) { setMal(true); return; }
+    setMal(false); setTxt(h);
+    if (h !== valor) onCambiar(h);
+  };
+  return (
+    <div className="bt2-dp-hora">
+      <span className="bt2-dp-hora-lbl">Hora</span>
+      <input className={`bt2-dp-hora-campo${mal ? " mal" : valor ? " lleno" : ""}`} value={txt} placeholder="hh:mm" inputMode="numeric"
+        aria-label="Hora (opcional)" aria-invalid={mal} maxLength={7}
+        onChange={(e) => { setTxt(e.target.value); setMal(false); }} onBlur={guardar}
+        onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); guardar(); } }} />
+      {mal ? <span className="bt2-dp-hora-pista mal">Así: 21:30</span>
+        : valor ? <button type="button" className="bt2-dp-hora-sacar" onClick={() => { setTxt(""); onCambiar(null); }}>Sacar hora</button>
+        : <span className="bt2-dp-hora-pista">opcional</span>}
     </div>
   );
 }
@@ -707,12 +738,15 @@ export function PopPersonas({ ancla, equipo, fotos, elegidos, yo, uno, onCambiar
   const lista = q.trim() ? orden.filter((m) => sinTildes(`${m.nombre} ${m.puesto ?? ""}`).includes(sinTildes(q.trim()))) : orden;
   const alternar = (id: ID) => {
     if (uno) { onCambiar(elegidos.includes(id) ? [] : [id]); onCerrar(); return; }
-    onCambiar(elegidos.includes(id) ? elegidos.filter((x) => x !== id) : [...elegidos, id].slice(0, 10));
+    onCambiar(elegidos.includes(id) ? elegidos.filter((x) => x !== id) : [...elegidos, id]);
   };
   return (
     <Pop ancla={ancla} ancho={270} alto={380} etiqueta={etiqueta} onCerrar={onCerrar} clase="bt2-pp">
-      <div style={{ position: "sticky", top: 0, background: "var(--bg-2)", padding: 6, zIndex: 1 }}>
-        <input className="bt2-campo bt2-buscar" autoFocus value={q} placeholder="Buscar persona o puesto" aria-label="Buscar persona"
+      {/* La banda pegada arriba es `.bt2-buscar` (tapa lo que scrollea por debajo); el campo va adentro. Con la clase
+          puesta en el input, el campo mismo se corría 6 px y la lista asomaba por arriba (Juan, 10/12). */}
+      <div className="bt2-buscar">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+        <input autoFocus value={q} placeholder="Buscar persona o puesto" aria-label="Buscar persona"
           onChange={(e) => setQ(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && lista[0]) alternar(lista[0].id); }} style={{ width: "100%" }} />
       </div>
@@ -720,9 +754,9 @@ export function PopPersonas({ ancla, equipo, fotos, elegidos, yo, uno, onCambiar
       {lista.map((m) => (
         <OpcionPop key={m.id} sel={elegidos.includes(m.id)} onClick={() => alternar(m.id)}>
           <Avatar nombre={m.nombre} size={22} foto={fotos?.[m.id]} />
-          <span className="bt2-pp-nombre" style={{ flex: 1, minWidth: 0 }}>
-            {m.nombre}{m.id === yo ? " (yo)" : ""}
-            {m.puesto && <span style={{ display: "block", fontSize: "var(--text-dense)", color: "var(--text-tertiary)" }}>{m.puesto}</span>}
+          <span className="bt2-pp-nombre">
+            <span className="bt2-pp-linea">{m.nombre}{m.id === yo ? " (yo)" : ""}</span>
+            {m.puesto && <span className="bt2-pp-puesto">{m.puesto}</span>}
           </span>
         </OpcionPop>
       ))}

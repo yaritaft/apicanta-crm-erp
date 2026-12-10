@@ -89,6 +89,9 @@ export interface Tarea {
   /** Días del negocio (AAAA-MM-DD). */
   inicio?: string | null;
   fecha?: string | null;
+  /** La hora de inicio y la de fin (HH:MM), si la tarea la tiene (Juan, 10/12: una cena a las 21, una entrega a las 18). */
+  horaInicio?: string | null;
+  horaFin?: string | null;
   cerradaEn?: string | null;
   responsables: ID[];
   creadoPor?: ID | null;
@@ -315,7 +318,18 @@ export function desbloqueada(t: Tarea, porId: ReadonlyMap<ID, Tarea>): boolean {
 
 /* ---------- Responsables ---------- */
 
-export const TOPE_RESPONSABLES = 10;
+/* Era 10 y Julieta no pudo asignar una cena a los 17 del equipo (Juan, 10/12). El techo queda sólo contra un error. */
+export const TOPE_RESPONSABLES = 100;
+
+/** «21» · «2130» · «21:30» · «9.30» · «9hs» → «21:30» / «09:30»; null si no es una hora. */
+export function normalizarHora(txt: string): string | null {
+  const t = txt.trim().toLowerCase().replace(/\s*(hs?|horas?)\.?$/, "").replace(/[.,h]/g, ":");
+  const m = /^(\d{1,2})(?::?(\d{2}))?$/.exec(t);
+  if (!m) return null;
+  const h = Number(m[1]), mi = Number(m[2] ?? 0);
+  if (h > 23 || mi > 59) return null;
+  return `${String(h).padStart(2, "0")}:${String(mi).padStart(2, "0")}`;
+}
 export const esDe = (t: Pick<Tarea, "responsables">, miembro: ID | undefined | null) => !!miembro && t.responsables.includes(miembro);
 
 /* ---------- Visibilidad (la misma regla que la RLS) ---------- */
