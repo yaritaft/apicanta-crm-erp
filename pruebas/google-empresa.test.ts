@@ -26,10 +26,11 @@ test("con el cliente de la empresa cargado, se conecta con ése, pide todo y vue
     const G = "https://www.googleapis.com/auth/";
     /* Los documentos, para editar (Martina aplica lo que se aprueba). */
     for (const p of ["drive", "documents", "spreadsheets", "presentations"]) assert.ok(pedidos.includes(G + p), `falta ${p}`);
-    /* Correo, calendario, formularios y contactos: sólo lectura; nunca para mandar mails ni tocar la agenda. */
-    for (const p of ["calendar.readonly", "gmail.readonly", "forms.body.readonly", "contacts.readonly"]) assert.ok(pedidos.includes(G + p), `falta ${p}`);
-    assert.ok(!pedidos.some((x) => /\/(gmail\.(send|modify|compose)|calendar|calendar\.events|mail\.google\.com\/)$/.test(x)));
-    assert.ok(PERMISOS_EMPRESA.filter((x) => !x.endsWith(".readonly")).every((x) => ["openid", "email", G + "drive", G + "documents", G + "spreadsheets", G + "presentations"].includes(x)));
+    /* Correo, formularios y contactos: sólo lectura; nunca para mandar mails. El calendario: leerlo y, desde el 10/12
+       (Juan), crear y mover EVENTOS para que Julieta agende; nunca el permiso entero (calendarios, quién los ve). */
+    for (const p of ["calendar.readonly", "calendar.events", "gmail.readonly", "forms.body.readonly", "contacts.readonly"]) assert.ok(pedidos.includes(G + p), `falta ${p}`);
+    assert.ok(!pedidos.some((x) => /\/(gmail\.(send|modify|compose)|calendar|mail\.google\.com\/)$/.test(x)));
+    assert.ok(PERMISOS_EMPRESA.filter((x) => !x.endsWith(".readonly")).every((x) => ["openid", "email", G + "drive", G + "documents", G + "spreadsheets", G + "presentations", G + "calendar.events"].includes(x)));
   });
 });
 

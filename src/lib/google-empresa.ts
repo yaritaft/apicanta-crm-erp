@@ -53,7 +53,7 @@ export const PERMISO_EDITAR_DRIVE = `${G}drive`;
 export const PERMISOS_EMPRESA = [
   "openid", "email",
   PERMISO_EDITAR_DRIVE, `${G}documents`, `${G}spreadsheets`, `${G}presentations`,
-  `${G}calendar.readonly`, `${G}gmail.readonly`, `${G}forms.body.readonly`, `${G}forms.responses.readonly`, `${G}contacts.readonly`,
+  `${G}calendar.readonly`, `${G}calendar.events`, `${G}gmail.readonly`, `${G}forms.body.readonly`, `${G}forms.responses.readonly`, `${G}contacts.readonly`,
 ];
 
 /** La copia semanal del Drive (pedido de Yari, 09/12) usa un permiso aparte que SÓLO puede leer: si la copia o el
@@ -67,8 +67,12 @@ export function esSoloLectura(permisos: string | null | undefined): boolean {
   return dados.includes(`${G}drive.readonly`) && dados.every((p) => permitidos.has(p));
 }
 
-/** Lo que pide «Conectar mi calendario» (cada persona, 10/12): sólo leer su calendario y saber qué cuenta es. */
-export const PERMISOS_CALENDARIO = ["openid", "email", `${G}calendar.readonly`];
+/** Lo que pide «Conectar mi calendario» (cada persona, 10/12): leer su calendario y, desde el 10/12 a la tarde (Juan:
+    «que Julieta pueda agregar eventos»), crear, mover y borrar EVENTOS (no los calendarios ni quién los ve). */
+export const PERMISO_AGENDAR = `${G}calendar.events`;
+export const PERMISOS_CALENDARIO = ["openid", "email", `${G}calendar.readonly`, PERMISO_AGENDAR];
+/** ¿Con ese permiso se pueden crear y mover eventos? */
+export const puedeAgendar = (permisos: string | null | undefined): boolean => (permisos ?? "").split(/\s+/).includes(PERMISO_AGENDAR);
 /** El calendario tiene que ser de la cuenta de la empresa (Juan, 10/12). */
 export const DOMINIO_CALENDARIO = "apicanta.com";
 

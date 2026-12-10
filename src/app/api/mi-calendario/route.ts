@@ -2,10 +2,10 @@ import { NextResponse } from "next/server";
 import { baseDelPedido } from "@/lib/permisos-servidor";
 import { hayServidor, nubeServidor } from "@/lib/servidor";
 import { crearEstado } from "@/lib/youtube-analytics";
-import { clienteDe, PERMISOS_CALENDARIO, urlDePermiso } from "@/lib/google-empresa";
+import { clienteDe, PERMISOS_CALENDARIO, puedeAgendar, urlDePermiso } from "@/lib/google-empresa";
 
 /* «Conectar mi calendario» (Juan, 10/12: «que cada uno conecte su calendario»). Cada persona del equipo da permiso
-   de SÓLO LECTURA a su propio calendario de Google; el cron /api/cron/google-empresa lo trae cada 15 minutos y lo
+   para leer su propio calendario de Google y para que Julieta le agende eventos cuando se lo piden; el cron /api/cron/google-empresa lo trae cada 15 minutos y lo
    pasa al cerebro de Julieta, visible para esa persona y para los de google_privados.
 
    Todo se hace a nombre de la sesión verificada (auth.getUser), nunca de un mail que mande el navegador.
@@ -31,11 +31,11 @@ export async function GET(peticion: Request) {
   if (typeof email !== "string") return email;
   const db = nubeServidor();
   if (!db) return NextResponse.json({ configurado: false, conectado: false });
-  const r = await db.from("google_calendarios").select('cuenta, "conectadoEn", "ultimaPasada", "ultimoError"').eq("email", email).maybeSingle();
-  const c = r.data as { cuenta: string | null; conectadoEn: string; ultimaPasada: string | null; ultimoError: string | null } | null;
+  const r = await db.from("google_calendarios").select('cuenta, permisos, "conectadoEn", "ultimaPasada", "ultimoError"').eq("email", email).maybeSingle();
+  const c = r.data as { cuenta: string | null; permisos: string | null; conectadoEn: string; ultimaPasada: string | null; ultimoError: string | null } | null;
   return NextResponse.json({
     configurado: clienteDe("empresa")?.cual === "empresa",
-    conectado: Boolean(c), cuenta: c?.cuenta ?? null, conectadoEn: c?.conectadoEn ?? null,
+    conectado: Boolean(c), puedeAgendar: puedeAgendar(c?.permisos), cuenta: c?.cuenta ?? null, conectadoEn: c?.conectadoEn ?? null,
     ultimaPasada: c?.ultimaPasada ?? null, ultimoError: c?.ultimoError ?? null,
   });
 }

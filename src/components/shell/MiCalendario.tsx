@@ -31,7 +31,7 @@ function aplazadoHasta(email: string): number {
   try { return Number(localStorage.getItem(claveRecordar(email)) ?? 0) || 0; } catch { return 0; }
 }
 
-interface Estado { configurado: boolean; conectado: boolean; cuenta?: string | null; ultimaPasada?: string | null; ultimoError?: string | null }
+interface Estado { configurado: boolean; conectado: boolean; puedeAgendar?: boolean; cuenta?: string | null; ultimaPasada?: string | null; ultimoError?: string | null }
 
 const RESULTADOS: Record<string, [string, "ok" | "err" | "info"]> = {
   conectado: ["Listo: tu calendario quedó conectado. En unos minutos Julieta ya lo ve.", "ok"],
@@ -117,7 +117,9 @@ export function MiCalendario({ email, onPendiente }: { email: string; onPendient
 
   /* Obligatorio: sin conectar (o con el permiso vencido) y sin un «recordámelo» vigente. */
   const vencido = Boolean(estado?.ultimoError && /volver a conectar/i.test(estado.ultimoError));
-  const obligatorio = Boolean(estado?.configurado) && (!estado?.conectado || vencido) && hasta !== null && hasta <= Date.now();
+  /* Conectado antes del 10/12 a la tarde: sólo para leer. Para que Julieta pueda agendar, Google pide reconectarlo. */
+  const sinAgendar = Boolean(estado?.conectado) && estado?.puedeAgendar === false;
+  const obligatorio = Boolean(estado?.configurado) && (!estado?.conectado || vencido || sinAgendar) && hasta !== null && hasta <= Date.now();
   useEffect(() => { onPendiente?.(obligatorio); }, [obligatorio, onPendiente]);
 
   if (estado && !estado.configurado) return null;
@@ -128,9 +130,9 @@ export function MiCalendario({ email, onPendiente }: { email: string; onPendient
     <div className="fp-fondo" role="dialog" aria-modal="true" aria-labelledby="cal-tit" data-flotante-abierto>
       <div className="fp-caja">
         <span className="fp-foto" aria-hidden style={{ cursor: "default" }}><span className="fp-foto__vacia"><CalendarPlus size={34} /></span></span>
-        <h2 id="cal-tit" className="fp-tit">{vencido ? "Volvé a conectar tu calendario" : "Conectá tu calendario"}</h2>
+        <h2 id="cal-tit" className="fp-tit">{vencido || sinAgendar ? "Volvé a conectar tu calendario" : "Conectá tu calendario"}</h2>
         <p className="fp-texto">
-          {vencido ? "Google dejó de darnos permiso para leerlo. " : ""}Con tu cuenta de <strong>@{DOMINIO}</strong>. Así Julieta sabe con quién te reunís y cuándo,
+          {vencido ? "Google dejó de darnos permiso para leerlo. " : sinAgendar ? "Ahora Julieta también te puede agendar reuniones, y para eso Google pide que lo conectes de nuevo. " : ""}Con tu cuenta de <strong>@{DOMINIO}</strong>. Así Julieta sabe con quién te reunís y cuándo,
           para avisarte antes de una reunión y no pedirte cosas a contramano.
         </p>
         {error && <p className="fp-error" role="alert">{error}</p>}
@@ -140,7 +142,7 @@ export function MiCalendario({ email, onPendiente }: { email: string; onPendient
           </Button>
           <Button variante="ghost" icono={<Clock size={16} />} onClick={recordar} disabled={Boolean(trabajando)}>Recordámelo en {RECORDAR_HORAS} horas</Button>
         </div>
-        <p className="fp-ayuda">Sólo lectura: nadie crea, mueve ni borra eventos. Lo ven vos, Yari, Manu y Juan.</p>
+        <p className="fp-ayuda">Julieta crea o mueve un evento sólo cuando vos o la dirección se lo piden. Lo ven vos, Yari, Manu y Juan.</p>
       </div>
     </div>,
     document.body,
@@ -156,11 +158,12 @@ export function MiCalendario({ email, onPendiente }: { email: string; onPendient
         abierto={abierto}
         onCerrar={() => { if (!trabajando) setAbierto(false); }}
         titulo={conectado ? "Tu calendario" : "Conectar tu calendario"}
-        sub="Sólo lectura: nadie crea, mueve ni borra eventos desde acá."
+        sub="Julieta crea o mueve un evento sólo cuando vos o la dirección se lo piden."
         pie={conectado ? (
           <>
             <Button variante="ghost" onClick={() => setAbierto(false)} disabled={Boolean(trabajando)}>Cerrar</Button>
             <Button variante="danger" onClick={() => { void desconectar(); }} disabled={Boolean(trabajando)} cargando={trabajando === "desconectar"}>Desconectar</Button>
+            {sinAgendar && <Button variante="primary" icono={<CalendarPlus size={16} />} onClick={() => { void conectar(); }} disabled={Boolean(trabajando)} cargando={trabajando === "conectar"}>Volver a conectar</Button>}
           </>
         ) : (
           <>
@@ -173,6 +176,7 @@ export function MiCalendario({ email, onPendiente }: { email: string; onPendient
           {conectado ? (
             <>
               <p>Conectado con <strong>{estado?.cuenta ?? "tu cuenta de Google"}</strong>.</p>
+              {sinAgendar && <p className="t-sm" style={{ color: "var(--warning)", margin: 0 }}>Está conectado sólo para leer: volvé a conectarlo para que Julieta te pueda agendar reuniones.</p>}
               {estado?.ultimoError
                 ? <p className="t-sm" style={{ color: "var(--danger)", margin: 0 }} role="alert">{estado.ultimoError}</p>
                 : <p className="t-sm t-subtle">{cuando(estado?.ultimaPasada) ? `Última lectura: ${cuando(estado?.ultimaPasada)}. Se actualiza solo cada 15 minutos.` : "La primera lectura tarda unos minutos."}</p>}
