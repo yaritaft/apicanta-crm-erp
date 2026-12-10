@@ -209,8 +209,11 @@ const HERRAMIENTAS = [
         descripcion: { type: "string" },
         estado: { type: "string", enum: ["idea", "sin iniciar", "en progreso", "en revisión", "corregir", "completada"] },
         prioridad: { type: "string", enum: ["urgent", "high", "normal", "low"] },
+        inicio: { type: "string", description: "Fecha de inicio AAAA-MM-DD, o vacío para sacarla." },
         fecha: { type: "string", description: "AAAA-MM-DD, o vacío para sacarle la fecha." },
-        responsables: { type: "array", items: { type: "string" }, description: "Ids eq_… (reemplaza la lista entera)." },
+        horaInicio: { type: "string", description: "HH:MM de inicio, o vacío para sacarla." },
+        horaFin: { type: "string", description: "HH:MM de la fecha de fin (deadline, hora de un evento), o vacío para sacarla." },
+        responsables: { type: "array", items: { type: "string" }, description: "Ids eq_… (reemplaza la lista entera). Entran hasta 100." },
       },
     },
   },
@@ -227,14 +230,15 @@ const HERRAMIENTAS = [
 ];
 
 const TAREA_DIRECTA = {
-  type: "object", additionalProperties: false, required: ["nombre", "responsable", "inicio", "fecha", "horaLimite", "recursos", "prioridad", "prioridadConfirmada", "proyectoId"],
+  type: "object", additionalProperties: false, required: ["nombre", "responsables", "inicio", "fecha", "horaInicio", "horaFin", "recursos", "prioridad", "prioridadConfirmada", "proyectoId"],
   properties: {
     nombre: { type: "string", description: "Verbo + resultado, con mayúscula inicial." },
     descripcion: { type: "string" },
-    responsable: { type: "string", description: "Código corto de la persona del equipo de Slack (p1, p2…). Obligatorio: sin responsable no se crea." },
+    responsables: { type: "array", items: { type: "string" }, description: "Códigos cortos de las personas del equipo de Slack (p1, p2…). Al menos uno: sin responsable no se crea. Si es para todo el equipo (una cena, una capacitación), van todos los códigos." },
     inicio: { type: "string", description: "Fecha de inicio, AAAA-MM-DD. Obligatoria." },
     fecha: { type: "string", description: "Fecha de fin, AAAA-MM-DD. Obligatoria." },
-    horaLimite: { type: "string", description: "HH:MM si la tarea tiene un deadline con horario (una entrega, un envío, algo antes de una reunión); vacío si no." },
+    horaInicio: { type: "string", description: "HH:MM a la que empieza, si tiene hora (una reunión, una cena); vacío si no." },
+    horaFin: { type: "string", description: "HH:MM del deadline o de la fecha de fin si tiene horario (una entrega, un envío, algo antes de una reunión, un evento); vacío si no." },
     recursos: { type: "string", description: "Lo que hace falta para hacerla (accesos, presupuesto, material, a quién pedirle algo), si hace falta; vacío si no." },
     prioridad: { type: "string", enum: ["urgent", "high", "normal", "low"] },
     prioridadConfirmada: { type: "boolean", description: "true sólo si quien te la pidió dijo o confirmó la prioridad en esta charla. Si no, preguntásela antes de crear." },
@@ -242,24 +246,33 @@ const TAREA_DIRECTA = {
   },
 };
 
+/** Los códigos de responsables de una tarea (acepta el `responsable` suelto de antes). */
+export function codigosDe(t) {
+  const lista = Array.isArray(t.responsables) ? t.responsables : t.responsable ? [t.responsable] : [];
+  return [...new Set(lista.map((c) => String(c ?? "").trim().toLowerCase()).filter(Boolean))];
+}
+
+const HORA = /^([01]\d|2[0-3]):[0-5]\d$/;
+
 /** Lo que le falta a una tarea para poder crearse (Juan, 10/12: responsable, inicio, fin y prioridad preguntada). */
 export function faltaEnTarea(t, resolverResponsable = () => true) {
   const falta = [];
   if (!String(t.nombre ?? "").trim()) falta.push("título");
-  if (!String(t.responsable ?? "").trim() || !resolverResponsable(t.responsable)) falta.push("responsable");
+  const codigos = codigosDe(t);
+  if (!codigos.length) falta.push("responsable");
+  else { const malos = codigos.filter((c) => !resolverResponsable(c)); if (malos.length) falta.push(`responsable (no conozco ${malos.join(", ")})`); }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(t.inicio ?? "")) falta.push("fecha de inicio");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(t.fecha ?? "")) falta.push("fecha de fin");
   else if (/^\d{4}-\d{2}-\d{2}$/.test(t.inicio ?? "") && t.inicio > t.fecha) falta.push("inicio anterior al fin");
-  if (t.horaLimite && !/^([01]\d|2[0-3]):[0-5]\d$/.test(t.horaLimite)) falta.push("hora límite HH:MM");
+  for (const [campo, nombre] of [["horaInicio", "hora de inicio"], ["horaFin", "hora de fin"], ["horaLimite", "hora de fin"]])
+    if (t[campo] && !HORA.test(t[campo])) falta.push(`${nombre} HH:MM`);
   if (!t.prioridadConfirmada) falta.push("prioridad (preguntásela)");
   return falta;
 }
 
-/** La descripción con el deadline y los recursos a la vista (el ERP no tiene columnas para eso). */
+/** La descripción con los recursos a la vista (el ERP no tiene columna para eso; las horas sí: horaInicio/horaFin). */
 export function descripcionDeTarea(t) {
-  const fecha = /^\d{4}-(\d{2})-(\d{2})$/.exec(t.fecha ?? "");
   const lineas = [String(t.descripcion ?? "").trim()];
-  if (t.horaLimite && fecha) lineas.push(`Deadline: ${fecha[2]}/${fecha[1]} a las ${t.horaLimite} hs`);
   if (String(t.recursos ?? "").trim()) lineas.push(`Recursos: ${t.recursos.trim()}`);
   return lineas.filter(Boolean).join("\n");
 }
@@ -383,11 +396,10 @@ export async function ejecutar(nombre, entrada, ctx) {
     if (!yo) return { error: "Esta persona no tiene cuenta en el ERP." };
     const hechas = [];
     for (const t of entrada.tareas ?? []) {
-      const slackId = ctx.codigo.get(String(t.responsable ?? "").trim().toLowerCase());
-      const mail = slackId ? ctx.equipoSlack.find((p) => p.id === slackId)?.mail : "";
-      const falta = faltaEnTarea(t, () => Boolean(mail));
+      const mailDe = (c) => { const slackId = ctx.codigo.get(c); return slackId ? ctx.equipoSlack.find((p) => p.id === slackId)?.mail ?? "" : ""; };
+      const falta = faltaEnTarea(t, (c) => Boolean(mailDe(c)));
       if (falta.length) { hechas.push({ nombre: t.nombre, error: `no la creé, falta: ${falta.join(", ")}` }); continue; }
-      const r = await crearTarea(yo, { ...t, descripcion: descripcionDeTarea(t), responsableMails: [mail], origen: ctx.esAudio ? "audio" : "martina",
+      const r = await crearTarea(yo, { ...t, horaFin: t.horaFin || t.horaLimite || "", descripcion: descripcionDeTarea(t), responsableMails: codigosDe(t).map(mailDe), origen: ctx.esAudio ? "audio" : "martina",
         creadoPor: ctx.miembroId ?? null, propuestaDe: "Julieta", audios: ctx.audios, subidoPor: ctx.nombre });
       hechas.push({ nombre: t.nombre, ...r });
       if (r.ok) ctx.cambios.push(`creó ${r.id}`);
@@ -464,7 +476,8 @@ export async function ejecutar(nombre, entrada, ctx) {
   }
   if (nombre === "editar_tarea") {
     const { id, ...cambios } = entrada;
-    if (cambios.fecha === "") cambios.fecha = null;
+    for (const k of ["fecha", "inicio", "horaInicio", "horaFin"]) if (cambios[k] === "") cambios[k] = null;
+    for (const k of ["horaInicio", "horaFin"]) if (cambios[k] && !HORA.test(cambios[k])) return { error: `${k} tiene que ser HH:MM (ej. 21:00).` };
     const r = await yo.pedir("tareas", { method: "PATCH", query: `id=eq.${encodeURIComponent(id)}`, body: cambios, prefer: "return=representation" });
     const err = limpiarResultado(r);
     if (err) return err;
@@ -539,7 +552,7 @@ ${config.escribeERP ? "" : "Escribir en el ERP: todavía NO habilitado (sección
 ${lista}
 ${tablas ? `Tablas del ERP: ${tablas}` : ""}
 ${proyectos.length ? `Proyectos del ERP (id: nombre): ${proyectos.map((p) => `${p.id}: ${p.nombre}`).join(" · ")}` : ""}
-${directo ? `Esta persona es de dirección: lo que te pide se crea DIRECTO con crear_tareas, sin tarjetas para aprobar (no uses proponer_tareas). Una tarea se crea completa: título, responsable, fecha de inicio, fecha de fin y prioridad; si es una entrega o algo con hora (antes de una reunión, un envío), el deadline con horario; y si para hacerla hace falta algo (accesos, presupuesto, material, que otro pase algo), los recursos. La prioridad SIEMPRE se la preguntás a quien te la pide (salvo que ya la haya dicho), en castellano (urgente, alta, normal o baja), y podés sugerir una con el porqué: no la decidas vos. Antes de crear, en UN solo mensaje le proponés lo que falta (quién, de cuándo a cuándo, hora si aplica, recursos si aplica) y le preguntás la prioridad; cuando confirma, la creás. Después contestá con un resumen corto de lo que quedó cargado (quién con qué) y lo que falta.` : ""}
+${directo ? `Esta persona es de dirección: lo que te pide se crea DIRECTO con crear_tareas, sin tarjetas para aprobar (no uses proponer_tareas). Una tarea se crea completa: título, responsable, fecha de inicio, fecha de fin y prioridad; si es una entrega o algo con hora (antes de una reunión, un envío, una cena), la hora (horaFin para el deadline o el evento, horaInicio si arranca a una hora); si es para varias personas o todo el equipo, van todos en responsables; y si para hacerla hace falta algo (accesos, presupuesto, material, que otro pase algo), los recursos. La prioridad SIEMPRE se la preguntás a quien te la pide (salvo que ya la haya dicho), en castellano (urgente, alta, normal o baja), y podés sugerir una con el porqué: no la decidas vos. Antes de crear, en UN solo mensaje le proponés lo que falta (quién, de cuándo a cuándo, hora si aplica, recursos si aplica) y le preguntás la prioridad; cuando confirma, la creás. Después contestá con un resumen corto de lo que quedó cargado (quién con qué) y lo que falta.` : ""}
 ${memoria ? `Lo que tenés en tu memoria (privado, sólo para que te adaptes):\n${memoria}` : ""}
 ${config.nivel < 2 ? estiloManu() : ""}`;
 

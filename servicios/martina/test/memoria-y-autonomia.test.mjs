@@ -34,8 +34,8 @@ test("dirección: crear_tareas carga directo con el responsable del ERP y cae en
   const b = falsa();
   const c = ctx(b);
   const r = await ejecutar("crear_tareas", { tareas: [
-    { nombre: "Pasarle el documento a Yari", responsable: "p2", inicio: "2026-12-08", fecha: "2026-12-09", horaLimite: "18:00", recursos: "", prioridad: "high", prioridadConfirmada: true, proyectoId: "" },
-    { nombre: "Cerrar la llamada de venta", responsable: "p3", inicio: "2026-12-10", fecha: "2026-12-11", horaLimite: "", recursos: "Acceso al CRM", prioridad: "normal", prioridadConfirmada: true, proyectoId: "pry_ventas" },
+    { nombre: "Pasarle el documento a Yari", responsables: ["p2"], inicio: "2026-12-08", fecha: "2026-12-09", horaInicio: "", horaFin: "18:00", recursos: "", prioridad: "high", prioridadConfirmada: true, proyectoId: "" },
+    { nombre: "Cerrar la llamada de venta", responsables: ["p3"], inicio: "2026-12-10", fecha: "2026-12-11", horaInicio: "", horaFin: "", recursos: "Acceso al CRM", prioridad: "normal", prioridadConfirmada: true, proyectoId: "pry_ventas" },
   ] }, c);
   const altas = b.pedidos.filter((p) => p.ruta === "tareas" && p.method === "POST").map((p) => p.body);
   assert.equal(altas.length, 2);
@@ -44,7 +44,9 @@ test("dirección: crear_tareas carga directo con el responsable del ERP y cae en
   assert.equal(altas[0].origen, "audio");
   assert.equal(altas[0].creadoPor, "eq_yari");
   assert.equal(altas[0].inicio, "2026-12-08");
-  assert.match(altas[0].descripcion, /Deadline: 09\/12 a las 18:00 hs/);
+  assert.equal(altas[0].horaFin, "18:00", "la hora va en su columna, no en la descripción");
+  assert.equal(altas[0].horaInicio, null);
+  assert.doesNotMatch(altas[0].descripcion, /Deadline/);
   assert.equal(altas[1].proyectoId, "pry_ventas");
   assert.match(altas[1].descripcion, /Recursos: Acceso al CRM/);
   assert.equal(r.creadas.every((x) => x.ok), true);
@@ -53,12 +55,25 @@ test("dirección: crear_tareas carga directo con el responsable del ERP y cae en
 test("crear_tareas no crea una tarea sin responsable, sin fechas o con la prioridad sin preguntar", async () => {
   const b = falsa();
   const r = await ejecutar("crear_tareas", { tareas: [
-    { nombre: "Averiguar disponibilidad en Embajada", responsable: "", inicio: "2026-12-10", fecha: "2026-12-14", horaLimite: "", recursos: "", prioridad: "high", prioridadConfirmada: true, proyectoId: "" },
-    { nombre: "Armar la landing", responsable: "p2", inicio: "", fecha: "", horaLimite: "", recursos: "", prioridad: "high", prioridadConfirmada: false, proyectoId: "" },
+    { nombre: "Averiguar disponibilidad en Embajada", responsables: [], inicio: "2026-12-10", fecha: "2026-12-14", horaInicio: "", horaFin: "", recursos: "", prioridad: "high", prioridadConfirmada: true, proyectoId: "" },
+    { nombre: "Armar la landing", responsables: ["p2"], inicio: "", fecha: "", horaInicio: "", horaFin: "", recursos: "", prioridad: "high", prioridadConfirmada: false, proyectoId: "" },
   ] }, ctx(b));
   assert.equal(b.pedidos.filter((p) => p.ruta === "tareas" && p.method === "POST").length, 0);
   assert.match(r.creadas[0].error, /responsable/);
   assert.match(r.creadas[1].error, /fecha de inicio.*fecha de fin.*prioridad/);
+});
+
+test("una tarea para varias personas (la cena del equipo) los asigna a todos, con la hora en su columna", async () => {
+  const b = falsa();
+  const r = await ejecutar("crear_tareas", { tareas: [
+    { nombre: "Asistir a la cena de Navidad", responsables: ["p2", "p3", "P2"], inicio: "2026-12-24", fecha: "2026-12-24", horaInicio: "21:00", horaFin: "", recursos: "", prioridad: "normal", prioridadConfirmada: true, proyectoId: "" },
+    { nombre: "Otra", responsables: ["p2", "p9"], inicio: "2026-12-24", fecha: "2026-12-24", horaInicio: "25:00", horaFin: "", recursos: "", prioridad: "normal", prioridadConfirmada: true, proyectoId: "" },
+  ] }, ctx(b));
+  const altas = b.pedidos.filter((p) => p.ruta === "tareas" && p.method === "POST").map((p) => p.body);
+  assert.equal(altas.length, 1);
+  assert.deepEqual(altas[0].responsables, ["eq_manu", "eq_dante"]);
+  assert.equal(altas[0].horaInicio, "21:00");
+  assert.match(r.creadas[1].error, /no conozco p9.*hora de inicio HH:MM/);
 });
 
 test("sin ser de dirección, crear_tareas no carga nada", async () => {

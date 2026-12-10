@@ -91,7 +91,7 @@ export async function crearTarea(yo, t) {
   const responsables = [];
   for (const mail of t.responsableMails ?? []) {
     const id = await miembroPorMail(yo, mail);
-    if (id) responsables.push(id);
+    if (id && !responsables.includes(id)) responsables.push(id);
   }
   const id = nuevoIdTarea();
   const fila = {
@@ -102,6 +102,8 @@ export async function crearTarea(yo, t) {
     responsables,
     inicio: /^\d{4}-\d{2}-\d{2}$/.test(t.inicio ?? "") ? t.inicio : null,
     fecha: /^\d{4}-\d{2}-\d{2}$/.test(t.fecha ?? "") ? t.fecha : null,
+    horaInicio: /^([01]\d|2[0-3]):[0-5]\d$/.test(t.horaInicio ?? "") ? t.horaInicio : null,
+    horaFin: /^([01]\d|2[0-3]):[0-5]\d$/.test(t.horaFin ?? "") ? t.horaFin : null,
     prioridad: ["urgent", "high", "normal", "low"].includes(t.prioridad) ? t.prioridad : "normal",
     origen: ["audio", "reunion", "martina", "slack"].includes(t.origen) ? t.origen : "martina",
     creadoPor: t.creadoPor ?? null,
