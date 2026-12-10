@@ -81,8 +81,9 @@ export function SesionesZoomGeneral() {
     const productoDe = new Map(e.ventas.map((v) => [v.id, v.productoId] as const));
     /* La situación de verdad (lib/situacion-alumno.ts): «activos» acá son los mismos que en la lista de Alumnos. */
     const situacionDe = indiceDeSituaciones(e);
+    const otrosDe = new Map((e.seguimientos ?? []).map((s) => [s.alumnoId, s.otrosMails ?? []] as const));
     return resumenGeneralZoom(datos.clases, datos.asistencias, e.alumnos.filter((a) => a.email).map((a) => ({
-      id: a.id, nombre: a.nombre, email: a.email, estado: situacionDe(a), inicio: a.inicio,
+      id: a.id, nombre: a.nombre, email: a.email, otrosMails: otrosDe.get(a.id), estado: situacionDe(a), inicio: a.inicio,
       reuniones: programaDeProducto(programas, a.ventaId ? productoDe.get(a.ventaId) : undefined)?.zoom,
     })));
   }, [datos, e, programas]);

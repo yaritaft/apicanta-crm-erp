@@ -7,7 +7,7 @@ import { useToast } from "@/components/ui/Toast";
 import { nube } from "@/lib/supabase";
 import { cabeceras } from "@/components/webinars/useYoutube";
 import { formatoDia, hoyDelNegocio } from "@/lib/seguimiento";
-import { resumirAsistencia, type AsistenciaZoom, type ClaseZoom } from "@/lib/zoom-asistencia";
+import { mailsDelAlumno, resumirAsistencia, type AsistenciaZoom, type ClaseZoom } from "@/lib/zoom-asistencia";
 import { BloqueServicio, FilaServicio } from "@/components/ficha/FilaServicio";
 
 /* ==================================================================
@@ -17,25 +17,27 @@ import { BloqueServicio, FilaServicio } from "@/components/ficha/FilaServicio";
    haber ido al 70% de las clases).
 
    Lo trae lib/zoom-asistencia-servidor.ts cada hora; acá se lee de las dos
-   tablas (supabase/asistencias-zoom.sql) por el mail del alumno. «Traer
+   tablas (supabase/asistencias-zoom.sql) por todos los mails del alumno
+   (el principal y los «Otros mails» de la ficha). «Traer
    ahora» corre lo mismo sin esperar la hora.
    ================================================================== */
 
-export function SesionesZoom({ email, desde, reuniones }: { email: string; desde?: string; reuniones?: readonly string[] }) {
+export function SesionesZoom({ email, otrosMails = [], desde, reuniones }: { email: string; otrosMails?: readonly string[]; desde?: string; reuniones?: readonly string[] }) {
   const toast = useToast();
   const [datos, setDatos] = useState<{ clases: ClaseZoom[]; asistencias: AsistenciaZoom[] } | "sin-tablas" | null>(null);
   const [trayendo, setTrayendo] = useState(false);
-  const correo = email.trim().toLowerCase();
+  /* Como texto para que la lista no cambie de identidad en cada render (si no, se volvería a leer sin parar). */
+  const clave = mailsDelAlumno(email, otrosMails).join(",");
 
   const leer = useCallback(async () => {
     if (!nube) { setDatos("sin-tablas"); return; }
     const [c, a] = await Promise.all([
       nube.from("asistencias_zoom_clases").select("*").order("inicio", { ascending: false }).limit(300),
-      correo ? nube.from("asistencias_zoom").select("*").eq("email", correo).order("inicio", { ascending: false }).limit(300) : Promise.resolve({ data: [], error: null }),
+      clave ? nube.from("asistencias_zoom").select("*").in("email", clave.split(",")).order("inicio", { ascending: false }).limit(600) : Promise.resolve({ data: [], error: null }),
     ]);
     if (c.error || a.error) { setDatos("sin-tablas"); return; }
     setDatos({ clases: (c.data ?? []) as ClaseZoom[], asistencias: (a.data ?? []) as AsistenciaZoom[] });
-  }, [correo]);
+  }, [clave]);
   useEffect(() => { void leer(); }, [leer]);
 
   async function traerAhora() {

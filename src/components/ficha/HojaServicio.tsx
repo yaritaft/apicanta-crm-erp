@@ -31,6 +31,8 @@ import { BienvenidaAlumno } from "@/components/contratos/BienvenidaAlumno";
 import { esVentaDeBaja } from "@/lib/contratos-de-baja";
 import { AvisoAlumnoRepetido } from "./AvisoAlumnoRepetido";
 import { NotaDeCharla } from "./NotaDeCharla";
+import { notaDeSeguimiento } from "@/lib/nota-de-charla";
+import { diaDeNegocio } from "@/lib/dia-negocio";
 import { SimulacrosAlumno } from "@/components/simulacros/Simulacros";
 import { ConsultasAlumno } from "@/components/consultas/Consultas";
 import { textoDePausa } from "@/lib/pausas";
@@ -202,6 +204,9 @@ function HojaDeUnServicio({ e, p, f, venta, producto, conChat, reserva }: {
   const soloMira = nivelEn(acceso, "alumnos") < 1;
   const puedeAlumno = puedeEditar(acceso, "alumnos") && !soloMira;
   const hoy = hoyDelNegocio();
+  const notasDeSeguimiento = useMemo(() => p.comentarios
+    .flatMap((c) => { const n = notaDeSeguimiento(c.texto); return n ? [{ c, n }] : []; })
+    .sort((a, b) => b.c.creadoEn.localeCompare(a.c.creadoEn)), [p.comentarios]);
   const cfg = configSeguimiento(e.ajustes.seguimiento);
   const filas = useMemo(() => filasClientes(e, hoy), [e, hoy]);
   const { listas, opcionesDe, sugerenciasDe, guardar } = useEdicionCliente(filas, hoy);
@@ -528,7 +533,7 @@ function HojaDeUnServicio({ e, p, f, venta, producto, conChat, reserva }: {
         </>
       )}
       {solapa === "zoom" && (
-        <SesionesZoom email={alumno.email} desde={f.inicioReal} reuniones={programaDeProducto(programasDe(e.ajustes), venta?.productoId)?.zoom} />
+        <SesionesZoom email={alumno.email} otrosMails={f.otrosMails} desde={f.inicioReal} reuniones={programaDeProducto(programasDe(e.ajustes), venta?.productoId)?.zoom} />
       )}
 
       {solapa === "datos" && (
@@ -580,7 +585,20 @@ function HojaDeUnServicio({ e, p, f, venta, producto, conChat, reserva }: {
             {dato("reporte", false)}
             {dato("semanasSin", false)}
           </Bloque>
-          <Bloque titulo="Comentarios">
+          {/* Un comentario por cada seguimiento, con su día y quién lo escribió, para que quien la cubra tenga el contexto (Lili, 10/12).
+              Son las notas de «Anotar la charla»: viven en el chat de la ficha, con sus fotos y a quién se avisó. */}
+          <BloqueServicio titulo="Comentarios de cada seguimiento" extra={puede ? (
+            <Button sm variante="ghost" icono={<MessageSquareText size={14} />} onClick={() => setNota(true)}>Comentar el de hoy</Button>
+          ) : undefined}>
+            {notasDeSeguimiento.length === 0
+              ? <p className="hs-nada">Todavía no hay comentarios de seguimiento.{puede ? " Con «Comentar el de hoy» queda lo que hablaron, con fecha y fotos si hace falta." : ""}</p>
+              : notasDeSeguimiento.map(({ c, n }) => (
+                <FilaTexto key={c.id} icono={<MessageSquareText size={15} />}
+                  rotulo={`${formatoDia(diaDeNegocio(c.creadoEn), hoy)} · ${c.autor || "Sin autor"}${n.tipo === "Charla" ? "" : ` · ${n.tipo}`}`}
+                  texto={[n.texto, c.adjuntos?.length ? `📎 ${c.adjuntos.length} ${c.adjuntos.length === 1 ? "archivo" : "archivos"} en el chat` : "", n.avisados ? `Avisó a ${n.avisados.replace(/@/g, "").trim()}` : ""].filter(Boolean).join("\n") || "(sin texto)"} />
+              ))}
+          </BloqueServicio>
+          <Bloque titulo="Comentarios generales">
             {dato("comentarios", false)}
           </Bloque>
         </>

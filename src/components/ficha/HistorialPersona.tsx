@@ -2,17 +2,18 @@
 
 import React, { useMemo } from "react";
 import {
-  ArrowRightLeft, CalendarCheck, CalendarX, GraduationCap, HandCoins, PhoneCall, ShoppingBag, UserPlus,
+  ArrowRightLeft, CalendarCheck, CalendarX, GraduationCap, HandCoins, MessageSquareText, PhoneCall, ShoppingBag, UserPlus,
 } from "lucide-react";
 import { Empty } from "@/components/ui/ui";
 import { fechaHora, money } from "@/lib/format";
 import { actividadDe, type Persona } from "@/lib/persona";
+import { notaDeSeguimiento } from "@/lib/nota-de-charla";
 import type { EstadoApp } from "@/lib/types";
 
 /* ==================================================================
    Todo lo que pasó con la persona, del más nuevo al más viejo: cuándo
-   entró, las llamadas (y si vino), los cambios de etapa, las compras y
-   cada pago. Se arma con los datos mismos, no con un registro aparte:
+   entró, las llamadas (y si vino), los cambios de etapa, los comentarios
+   de cada seguimiento, las compras y cada pago. Se arma con los datos mismos, no con un registro aparte:
    así nunca dice algo distinto de lo que muestran las otras pantallas.
    ================================================================== */
 
@@ -62,6 +63,19 @@ export function HistorialPersona({ e, p }: { e: EstadoApp; p: Persona }) {
           detalle: s.motivoCancelacion || undefined, tono: "danger",
         });
       }
+    }
+
+    /* Los comentarios de cada seguimiento («Anotar la charla»): quien cubra a Lili ve qué se habló y cuándo (Lili, 10/12). */
+    for (const c of p.comentarios) {
+      const n = notaDeSeguimiento(c.texto);
+      if (!n) continue;
+      const archivos = c.adjuntos?.length ? `${c.adjuntos.length} ${c.adjuntos.length === 1 ? "archivo" : "archivos"} en el chat` : "";
+      out.push({
+        fecha: c.creadoEn, icono: <MessageSquareText size={15} />,
+        titulo: `${n.tipo === "Charla" ? "Seguimiento" : n.tipo}${n.texto ? `: ${n.texto.length > 160 ? `${n.texto.slice(0, 160)}…` : n.texto}` : ""}`,
+        detalle: [c.autor ? `por ${c.autor}` : "", archivos].filter(Boolean).join(" · ") || undefined,
+        tono: n.tipo === "Queja" ? "danger" : n.tipo === "Agradecimiento" ? "success" : "brand",
+      });
     }
 
     for (const v of p.ventas) {

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { alCambiarAvisos, avisarCambioDeAvisos, dondeEs, hace, idDeAvisoOrigen, marcarEnLista, mesDeAvisoOrigen, sinLeer, sumarAviso, type Aviso } from "@/lib/avisos";
 import { textoDelAvisoDeOrigen } from "@/lib/pendientes-conciliar";
-import { textoDeNota, TIPOS_DE_NOTA } from "@/lib/nota-de-charla";
+import { notaDeSeguimiento, textoDeNota, TIPOS_DE_NOTA } from "@/lib/nota-de-charla";
 import { partesConMenciones } from "@/lib/chat-equipo";
 import { etapaDelFollowUp, FIJADOS_POR_DEFECTO, mismoFollowUp, renglonesCartera, validarFijados, type FilaCartera } from "@/lib/panel-servicio";
 import { LISTAS_POR_DEFECTO } from "@/lib/clientes-cs";
@@ -24,6 +24,16 @@ test("la nota de la charla: qué fue, lo que hablaron y las menciones al final, 
   const marcadas = partesConMenciones(t, ["Yari", "Aldana Ytzcovich", "Liliana Riveros"]).filter((p) => p.mencion).map((p) => p.mencion);
   assert.deepEqual(marcadas, ["Yari", "Aldana Ytzcovich"]);
   assert.equal(textoDeNota("Queja", "", []), "📞 Queja de seguimiento", "sólo con una foto también vale");
+});
+
+test("la nota de la charla se vuelve a leer para mostrarla con su fecha en Seguimiento y en el Historial (Lili, 10/12)", () => {
+  assert.deepEqual(notaDeSeguimiento(textoDeNota("Agradecimiento", "le encantó\nla clase", ["Yari", "Aldana Ytzcovich"])),
+    { tipo: "Agradecimiento", texto: "le encantó\nla clase", avisados: "@Yari @Aldana Ytzcovich" });
+  assert.deepEqual(notaDeSeguimiento(textoDeNota("Charla", "anda bien con el CV", [])), { tipo: "Charla", texto: "anda bien con el CV", avisados: "" });
+  assert.deepEqual(notaDeSeguimiento(textoDeNota("Queja", "", [])), { tipo: "Queja", texto: "", avisados: "" }, "sólo con una foto");
+  assert.deepEqual(notaDeSeguimiento(textoDeNota("Otro", "", ["Manu"])), { tipo: "Otro", texto: "", avisados: "@Manu" }, "sólo con un aviso");
+  assert.equal(notaDeSeguimiento("hola, ¿cómo va?"), null, "un mensaje común del chat no es una nota");
+  assert.equal(notaDeSeguimiento("📞 Llamada de seguimiento: x"), null, "sólo los tipos que existen");
 });
 
 test("la campanita: cuántos sin leer, el más nuevo arriba sin repetir, y marcar leído", () => {

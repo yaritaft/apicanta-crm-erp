@@ -179,6 +179,12 @@ export interface ResumenAsistencia {
   lista: { id: string; tema: string; inicio: string; fue: boolean; minutos: number }[];
 }
 
+/** Todos los mails con los que puede entrar un alumno a Zoom, en minúsculas y sin repetir: el principal y los «Otros mails» de su
+ *  ficha (Lili, 10/12: un alumno que va a todas figuraba sin ingresos porque entraba a Zoom con su otro mail). */
+export function mailsDelAlumno(principal: string, otros: readonly string[] = []): string[] {
+  return [...new Set([principal, ...otros].map((m) => (m ?? "").trim().toLowerCase()).filter((m) => m.includes("@")))];
+}
+
 /** Lo que se ve de un alumno: a cuántas clases fue de las que hubo desde `desde` (el día que empezó el servicio, si se sabe). */
 export function resumirAsistencia(
   clases: readonly ClaseZoom[],
@@ -186,7 +192,9 @@ export function resumirAsistencia(
   { desde, hoy = Date.now(), reuniones }: { desde?: string; hoy?: number; reuniones?: readonly string[] } = {},
 ): ResumenAsistencia {
   const piso = desde && /^\d{4}-\d{2}-\d{2}/.test(desde) ? desde.slice(0, 10) : "";
-  const minutosDe = new Map(asistencias.map((a) => [a.instancia, a.minutos] as const));
+  /* Con dos mails puede tener dos filas de la misma sala (entró con uno y después con el otro): se suman. */
+  const minutosDe = new Map<string, number>();
+  for (const a of asistencias) minutosDe.set(a.instancia, (minutosDe.get(a.instancia) ?? 0) + a.minutos);
   /* Sólo cuentan las reuniones de su programa (a un alumno de AI no se le cuenta la clase de Hackear Biz), más cualquiera a la que
      haya entrado. Sin saber cuáles son, todas. */
   const suyas = reuniones?.length ? new Set(reuniones) : null;
@@ -211,7 +219,7 @@ export function resumirAsistencia(
 
 /* ---------- El general: Alumnos → Sesiones Zoom ---------- */
 
-export interface AlumnoParaZoom { id: string; nombre: string; email: string; estado: string; inicio: string; reuniones?: readonly string[] }
+export interface AlumnoParaZoom { id: string; nombre: string; email: string; otrosMails?: readonly string[]; estado: string; inicio: string; reuniones?: readonly string[] }
 
 export interface FilaAlumnoZoom extends ResumenAsistencia { alumnoId: string; nombre: string; estado: string; pct: number }
 
@@ -255,7 +263,8 @@ export function resumenGeneralZoom(
   for (const c of de30) { const s = asistentesPorClase.get(c.id); if (s) { suma += s.size; s.forEach((m) => personas.add(m)); } }
 
   const filas: FilaAlumnoZoom[] = alumnos.map((al) => {
-    const r = resumirAsistencia(clases, porMail.get(al.email.trim().toLowerCase()) ?? [], { desde: al.inicio, hoy, reuniones: al.reuniones });
+    const suyas = mailsDelAlumno(al.email, al.otrosMails).flatMap((m) => porMail.get(m) ?? []);
+    const r = resumirAsistencia(clases, suyas, { desde: al.inicio, hoy, reuniones: al.reuniones });
     return { ...r, alumnoId: al.id, nombre: al.nombre, estado: al.estado, pct: r.deClases ? Math.round((r.asistio / r.deClases) * 100) : 0 };
   });
   const activos = filas.filter((f) => f.estado === "activo");
