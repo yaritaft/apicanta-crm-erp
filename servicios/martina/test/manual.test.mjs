@@ -40,7 +40,7 @@ test("una habilidad sin hora o sin para quién no se guarda; dirección la guard
   const aDante = await ejecutar("aprender_habilidad", { ...REPORTE, nombre: "Aviso a Dante", para: "p3" }, ctx());
   assert.equal(aDante.modo, "revision");
   assert.equal(M.manual().length, 2);
-  assert.match(M.manualPara({ esDirector: true }), /Reporte diario para Yari .*sola, dom,lun,mar,mie,jue a las 19:00, le llega a Yari Taft/);
+  assert.match(M.manualPara({ esDirector: true }), /Reporte diario para Yari .*sola, dom,lun,mar,mie,jue a las 19:00; .*la próxima: .*, le llega a Yari Taft/);
   assert.equal(M.manualPara({ esDirector: false }), "", "las habilidades y el contexto de dirección no se le muestran a un closer");
 });
 
