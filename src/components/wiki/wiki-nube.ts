@@ -25,7 +25,8 @@ import {
    ================================================================== */
 
 const BUCKET = "wiki-archivos";
-const TOPE = 1000;
+const TOPE = 20_000;
+const PAGINA = 1000;
 
 export interface DatosWiki {
   secciones: SeccionWiki[];
@@ -101,14 +102,24 @@ export function useWiki(): DatosWiki & { releer: () => void; setDocumentos: (f: 
     }
     void (async () => {
       try {
-        const [s, docs] = await Promise.all([
+        /* La base devuelve hasta 1000 filas por pedido: con el Drive entero son miles, así que se piden de a PAGINA
+           hasta traer todo. Antes se cortaba en 1000 y el resto no aparecía ni se podía abrir por enlace. */
+        const pagina = (desde: number) => nube!.from("wiki_documentos").select(COLUMNAS_WIKI).order("orden").order("titulo").order("id").range(desde, desde + PAGINA - 1);
+        const [s, primera] = await Promise.all([
           nube!.from("wiki_secciones").select("id, nombre, descripcion, areas, orden").order("orden").order("nombre"),
-          nube!.from("wiki_documentos").select(COLUMNAS_WIKI).order("orden").order("titulo").order("id").range(0, TOPE),
+          pagina(0),
         ]);
         if (!vivo) return;
         if (s.error) throw new Error(mensajeDeLaBase(s.error.message));
-        if (docs.error) throw new Error(mensajeDeLaBase(docs.error.message));
-        const filas = (docs.data ?? []) as unknown as DocumentoWiki[];
+        if (primera.error) throw new Error(mensajeDeLaBase(primera.error.message));
+        const filas = [...(primera.data ?? [])] as unknown as DocumentoWiki[];
+        for (let ultima = filas.length; ultima === PAGINA && filas.length <= TOPE; ) {
+          const r = await pagina(filas.length);
+          if (!vivo) return;
+          if (r.error) throw new Error(mensajeDeLaBase(r.error.message));
+          filas.push(...((r.data ?? []) as unknown as DocumentoWiki[]));
+          ultima = (r.data ?? []).length;
+        }
         setD({ secciones: (s.data ?? []) as SeccionWiki[], documentos: filas.slice(0, TOPE), truncado: filas.length > TOPE, cargando: false, error: null, local: false });
       } catch (e) {
         if (vivo) setD((x) => ({ ...x, cargando: false, error: e instanceof Error ? e.message : String(e) }));

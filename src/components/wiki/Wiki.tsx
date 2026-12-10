@@ -411,7 +411,7 @@ export function Wiki() {
           )}
 
           {!d.cargando && !d.error && d.secciones.length === 0 && <p className="wiki-nota">Todavía no hay secciones.</p>}
-          {d.truncado && <p className="wiki-nota">Se muestran los primeros 1.000 documentos.</p>}
+          {d.truncado && <p className="wiki-nota">Se muestran los primeros 20.000 documentos.</p>}
         </nav>
       </aside>
 
