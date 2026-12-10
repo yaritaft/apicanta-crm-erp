@@ -219,6 +219,15 @@ export async function editarDestinatario(modo: ModoContrato, id: string, destina
 }
 
 /** El PDF. Con la clave de producción y el documento firmado, el «protegido» (con su certificado). */
+export interface DocumentoListado { id: string; name: string; status: string; date_modified?: string }
+
+/** Los documentos de PandaDoc cuyo nombre tiene ese texto (los contratos que se mandaron también desde afuera de la app). */
+export async function buscarDocumentos(modo: ModoContrato, texto: string): Promise<DocumentoListado[]> {
+  const q = new URLSearchParams({ q: texto.slice(0, 80), count: "50", order_by: "-date_modified" });
+  const j = await json<{ results?: DocumentoListado[] }>(await pd(modo, `/documents?${q}`), "buscar documentos");
+  return j.results ?? [];
+}
+
 export async function pdfDocumento(modo: ModoContrato, id: string, firmado: boolean): Promise<ArrayBuffer> {
   const ruta = modo === "produccion" && firmado ? "download-protected" : "download";
   const r = await pd(modo, `/documents/${encodeURIComponent(id)}/${ruta}`);
