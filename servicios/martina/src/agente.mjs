@@ -17,6 +17,7 @@ import { recordar, olvidar, memoriaPara } from "./memoria.mjs";
 import { estiloManu } from "./borradores.mjs";
 import { crearTarea, nuevoIdTarea, proyectosActivos } from "./erp-tareas.mjs";
 import { programar, listar, cancelar, faltaEnRecordatorio } from "./recordatorios.mjs";
+import { aprender, ajustar, olvidarDelManual, faltaEnHabilidad, manualPara, manual, rest as restServicio } from "./manual.mjs";
 
 const client = new Anthropic();
 
@@ -100,6 +101,7 @@ Cómo usar el ERP:
 - Contestá con datos concretos y cortos (montos, fechas, nombres), en tu forma de escribir. Si son muchos, resumí ("son 14, te paso las 5 más atrasadas")
 - Los números del negocio (cash collected, revenue, ventas, devoluciones, por cobrar, comisiones, gastos, resultado, ROAS, leads, agendas, alumnos…) los sacás SIEMPRE con numeros_erp: es la cuenta de la app, la misma que ve la gente en la pantalla. Nunca los calcules sumando filas con consultar: las reglas son muchas (día de Argentina, retención de Hotmart, devoluciones confirmadas, reservas) y a mano te va a dar distinto. Si numeros_erp no tiene esa métrica o no anda, decilo; y si igual hacés una cuenta propia, aclarás que es tuya y que puede no coincidir con el ERP
 - Tenés reloj: con programar_recordatorio le mandás a alguien un mensaje a una hora, una vez o todos los días hasta una fecha (sigue andando aunque nadie te escriba). Si te piden recordatorios o seguimiento diario, programalos vos (con la tarea atada si la hay) y confirmá corto cuándo van a llegar; no lo derives a otra persona
+- Aprendés y te programás sola: cuando Yari, Manu o Juan te enseñan algo nuevo que vas a hacer de ahora en más («todos los días a las 19 mandale a Yari su agenda de mañana», «cuando alguien escriba en #vacaciones avisame», «el reporte armalo así»), es una habilidad: preguntá en un solo mensaje lo que falte (de dónde sale la info, cómo tiene que quedar, cuándo, para quién) y guardala con aprender_habilidad, siempre en modo revisión al principio. Si te corrigen cómo la hiciste, ajustá con ajustar_aprendido y anotá la corrección. Lo que te cuentan que tenés que saber siempre (cómo trabaja alguien, quién decide qué, una regla de la casa) va con anotar_contexto. Nunca digas que algo no lo podés aprender: si para hacerlo te falta un acceso (por ejemplo, el calendario de alguien que no lo conectó), guardala igual y decí qué acceso falta
 
 Mencionar: cuando le hablás a alguien del equipo o lo nombrás para que le llegue el aviso (sobre todo en canales), escribí @ y su código, por ejemplo "@p3 cómo venís con lo de la llamada?" (de una, sin "che" casi siempre). Se convierte solo en la mención de Slack.
 
@@ -333,6 +335,75 @@ const RECORDATORIOS = [
   },
 ];
 
+/* Lo que le enseñan (manual.mjs): Manu la va moldeando con habilidades nuevas y contexto (Juan, 10/12). Sólo dirección. */
+const APRENDER = [
+  {
+    name: "aprender_habilidad",
+    description: "Guarda una habilidad nueva que te enseñan: una responsabilidad o tarea que vas a hacer de ahora en más, con sus instrucciones. Puede ser a pedido (te la piden y la hacés así), sola a una hora (todos los días / hábiles / ciertos días) o cuando alguien escribe en un canal. Las que corren solas las hacés vos con tus herramientas (ERP, agenda, cerebro, números) y le mandás el resultado a quien corresponda. Antes de guardarla, preguntá lo que falte (de dónde sale la info, cómo tiene que quedar, a qué hora, para quién) y si para hacerla te falta un acceso, decilo.",
+    input_schema: {
+      type: "object", additionalProperties: false, required: ["nombre", "instrucciones", "disparador", "dias", "hora", "canal", "para", "modo"],
+      properties: {
+        nombre: { type: "string", description: "Corto: «Reporte diario para Yari»." },
+        instrucciones: { type: "string", description: "Qué hacer paso a paso, de dónde sacar la info, cómo tiene que quedar el mensaje (formato, tono, ejemplos que te dieron). En las palabras de quien te la enseña, completas." },
+        disparador: { type: "string", enum: ["pedido", "horario", "canal"] },
+        dias: { type: "string", description: "Si es horario: «todos», «habiles» o «dom,lun,mar,mie,jue». Si no, vacío." },
+        hora: { type: "string", description: "Si es horario: HH:MM de Argentina. Si no, vacío." },
+        canal: { type: "string", description: "Si es canal: el nombre del canal sin #. Si no, vacío." },
+        para: { type: "string", description: "A quién le llega el resultado: código (p1…) o «yo». Vacío si es a pedido." },
+        modo: { type: "string", enum: ["revision", "directo"], description: "revision = primero se lo mandás como borrador a quien te la enseñó para que lo apruebe o corrija (empezá siempre así); directo = se lo mandás a la persona." },
+      },
+    },
+  },
+  {
+    name: "anotar_contexto",
+    description: "Guarda algo que tenés que saber siempre del negocio o del equipo y que no es una tarea: tu objetivo, cómo trabaja alguien, cómo se organiza el equipo, quién decide qué, una regla de la casa. Es tu base: la vas a tener presente en cada charla. Para cosas chicas o pasajeras de una persona usá recordar.",
+    input_schema: {
+      type: "object", additionalProperties: false, required: ["nombre", "texto", "sobre", "visibilidad"],
+      properties: {
+        nombre: { type: "string", description: "Tema corto: «Cómo trabaja Yari», «Quién lleva marketing»." },
+        texto: { type: "string" },
+        sobre: { type: "string", description: "Código de la persona de la que habla (p1…) o vacío si es general." },
+        visibilidad: { type: "string", enum: ["direccion", "todos"], description: "direccion = sólo lo tenés presente con Yari, Manu y Juan (lo sensible o personal); todos = con cualquiera (procesos, reglas)." },
+      },
+    },
+  },
+  {
+    name: "ajustar_aprendido",
+    description: "Cambia una habilidad o un contexto que ya tenés (el id sale de «Tus habilidades» o de ver_aprendido). Cuando te corrigen cómo hiciste algo («no, el reporte va sin emojis», «mandalo a las 20»), cambiá lo que haga falta y anotá la corrección: así la próxima sale bien.",
+    input_schema: {
+      type: "object", additionalProperties: false, required: ["id"],
+      properties: {
+        id: { type: "integer" }, instrucciones: { type: "string", description: "Las instrucciones completas nuevas (si cambian)." },
+        hora: { type: "string" }, dias: { type: "string" }, para: { type: "string", description: "Código p1… o «yo»." },
+        modo: { type: "string", enum: ["revision", "directo"] }, correccion: { type: "string", description: "Qué te corrigieron, en una línea." },
+      },
+    },
+  },
+  {
+    name: "ver_aprendido",
+    description: "Lista lo que te enseñaron: habilidades (con cuándo corren y para quién) y contexto.",
+    input_schema: { type: "object", additionalProperties: false, properties: {} },
+  },
+  {
+    name: "olvidar_aprendido",
+    description: "Apaga una habilidad o borra un contexto que ya no va (por id). Confirmalo antes con quien te lo pide.",
+    input_schema: { type: "object", additionalProperties: false, required: ["id"], properties: { id: { type: "integer" } } },
+  },
+];
+
+const AGENDA = {
+  name: "ver_agenda",
+  description: "Los eventos del calendario de Google en un rango de días: el de la empresa (el de Yari) o el calendario personal de alguien del equipo que lo conectó en el ERP. Para armar el día de Yari, ver si alguien está libre o de vacaciones, o qué reuniones hay. Dirección puede ver el de la empresa y el de cualquiera; el resto, sólo el suyo.",
+  input_schema: {
+    type: "object", additionalProperties: false, required: ["desde", "hasta", "de"],
+    properties: {
+      desde: { type: "string", description: "AAAA-MM-DD (día de Argentina)." },
+      hasta: { type: "string", description: "AAAA-MM-DD, inclusive." },
+      de: { type: "string", description: "«empresa» (el de Yari), «yo» o el código de la persona (p1…)." },
+    },
+  },
+};
+
 const MEMORIA = [
   {
     name: "recordar",
@@ -436,6 +507,68 @@ export async function ejecutar(nombre, entrada, ctx) {
     return r;
   }
   if (nombre === "cancelar_recordatorio") return await cancelar(entrada.id);
+  if (["aprender_habilidad", "anotar_contexto", "ajustar_aprendido", "ver_aprendido", "olvidar_aprendido"].includes(nombre)) {
+    if (!ctx.esDirector) return { error: "Lo que aprendo como habilidad o contexto me lo enseña dirección (Yari, Manu o Juan)." };
+    const quien = (c) => {
+      const q = String(c ?? "").trim().toLowerCase();
+      const id = !q ? null : q === "yo" ? ctx.slackId : ctx.codigo.get(q);
+      return id ? ctx.equipoSlack.find((p) => p.id === id) ?? { id, nombre: ctx.nombre, mail: ctx.mail } : null;
+    };
+    if (nombre === "ver_aprendido") return { aprendido: manual().map((f) => ({ id: f.id, tipo: f.tipo, nombre: f.nombre, texto: f.texto.slice(0, 300),
+      ...(f.tipo === "habilidad" ? { cuando: f.disparador, dias: f.dias, hora: f.hora, canal: f.canal, para: f.paraNombre, modo: f.modo, veces: f.veces, ultimaVez: f.ultimaVez } : { sobre: f.sobre, visibilidad: f.visibilidad }) })) };
+    if (nombre === "olvidar_aprendido") { const r = await olvidarDelManual(entrada.id); if (r.ok) ctx.cambios.push(`olvidó lo aprendido ${entrada.id}`); return r; }
+    if (nombre === "anotar_contexto") {
+      if (String(entrada.texto ?? "").trim().length < 10) return { error: "Falta el texto." };
+      const p = entrada.sobre ? quien(entrada.sobre) : null;
+      if (entrada.sobre && !p) return { error: "Decime de quién es (código p1, p2…)." };
+      const r = await aprender({ tipo: "contexto", nombre: entrada.nombre, texto: entrada.texto, sobre: p?.mail ?? "", visibilidad: entrada.visibilidad, creadoPor: ctx.nombre, duenio: ctx.mail });
+      if (r.ok) ctx.cambios.push(`anotó el contexto ${r.id}`);
+      return r;
+    }
+    const para = entrada.para ? quien(entrada.para) : null;
+    if (entrada.para && !para) return { error: "Decime para quién: código p1, p2… o «yo»." };
+    /* Nivel 1: directo sólo a quienes la prueban; al resto, siempre como borrador a quien se la enseñó. */
+    const libre = (p) => !config.soloPara.length || config.soloPara.includes(String(p?.mail ?? "").toLowerCase());
+    if (nombre === "ajustar_aprendido") {
+      if (entrada.modo === "directo" && para && !libre(para)) return { error: `Por ahora a ${para.nombre} no le escribo directo: queda como borrador para vos.` };
+      const r = await ajustar(entrada.id, { texto: entrada.instrucciones, hora: entrada.hora, dias: entrada.dias, modo: entrada.modo,
+        ...(para ? { para: para.id, paraNombre: para.nombre } : {}) }, entrada.correccion, ctx.nombre);
+      if (r.ok) ctx.cambios.push(`ajustó lo aprendido ${entrada.id}`);
+      return r;
+    }
+    const e = { ...entrada, texto: entrada.instrucciones, para: para?.id ?? (entrada.disparador === "pedido" ? null : undefined) };
+    const falta = faltaEnHabilidad(e);
+    if (falta.length) return { error: `No la guardé, falta: ${falta.join(", ")}. Preguntáselo.` };
+    const modo = entrada.modo === "directo" && (!para || libre(para)) ? "directo" : "revision";
+    const r = await aprender({ tipo: "habilidad", nombre: e.nombre, texto: e.texto, disparador: e.disparador, dias: e.dias, hora: e.hora, canal: e.canal,
+      para: para?.id ?? null, paraNombre: para?.nombre ?? null, modo, duenio: ctx.mail, duenioSlack: ctx.slackId, creadoPor: ctx.nombre });
+    if (r.ok) ctx.cambios.push(`aprendió la habilidad ${r.id}`);
+    return { ...r, modo, nota: modo === "revision" ? `Cada vez que corra, primero le llega a ${ctx.nombre} como borrador.` : undefined };
+  }
+  if (nombre === "ver_agenda") {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(entrada.desde ?? "") || !/^\d{4}-\d{2}-\d{2}$/.test(entrada.hasta ?? "")) return { error: "desde y hasta van como AAAA-MM-DD." };
+    const de = String(entrada.de ?? "").trim().toLowerCase();
+    let filtro;
+    if (de === "empresa") {
+      if (!ctx.esDirector) return { error: "El calendario de la empresa lo ve sólo dirección." };
+      filtro = `calendario=eq.primary&cuenta=eq.yari@apicanta.com`;
+    } else {
+      const id = de === "yo" ? ctx.slackId : ctx.codigo.get(de);
+      const p = ctx.equipoSlack.find((x) => x.id === id);
+      const mail = String((de === "yo" ? ctx.mail : p?.mail) ?? "").toLowerCase();
+      if (!mail) return { error: "Decime de quién: «empresa», «yo» o el código (p1…)." };
+      if (!ctx.esDirector && mail !== String(ctx.mail ?? "").toLowerCase()) return { error: "Sólo puedo mirar tu propio calendario." };
+      filtro = `calendario=eq.persona&cuenta=eq.${encodeURIComponent(mail)}`;
+    }
+    const desde = new Date(`${entrada.desde}T00:00:00-03:00`).toISOString(), hasta = new Date(`${entrada.hasta}T23:59:59-03:00`).toISOString();
+    try {
+      const ev = await restServicio(`google_eventos?${filtro}&inicio=gte.${desde}&inicio=lte.${hasta}&estado=neq.cancelled&select=titulo,inicio,fin,todoElDia,lugar,reunion,invitados&order=inicio&limit=200`);
+      const hora = (iso) => iso ? new Intl.DateTimeFormat("es-AR", { timeZone: config.zona, weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(iso)) : "";
+      return { eventos: (ev ?? []).map((x) => ({ titulo: x.titulo, cuando: x.todoElDia ? `todo el día ${String(x.inicio).slice(0, 10)}` : `${hora(x.inicio)} → ${hora(x.fin).split(" ").pop()}`,
+        lugar: x.lugar || undefined, conLink: Boolean(x.reunion) || undefined, invitados: (x.invitados ?? []).length || undefined })),
+        nota: de !== "empresa" ? undefined : "Si un evento aparece repetido es porque está en sus dos correos: contalo una vez." };
+    } catch (e) { return { error: `No pude leer la agenda: ${e.message}` }; }
+  }
   if (nombre === "numeros_erp") {
     if (!yo) return { error: "Esta persona no tiene cuenta en el ERP: no puedo pedirle números a su nombre." };
     const q = new URLSearchParams({ desde: entrada.desde ?? "", hasta: entrada.hasta ?? "" });
@@ -641,6 +774,7 @@ ${lista}
 ${tablas ? `Tablas del ERP: ${tablas}` : ""}
 ${proyectos.length ? `Proyectos del ERP (id: nombre): ${proyectos.map((p) => `${p.id}: ${p.nombre}`).join(" · ")}` : ""}
 ${directo ? `Esta persona es de dirección: lo que te pide se crea DIRECTO con crear_tareas, sin tarjetas para aprobar (no uses proponer_tareas). Una tarea se crea completa: título, responsable, fecha de inicio, fecha de fin y prioridad; si es una entrega o algo con hora (antes de una reunión, un envío, una cena), la hora (horaFin para el deadline o el evento, horaInicio si arranca a una hora); si es para varias personas o todo el equipo, van todos en responsables; y si para hacerla hace falta algo (accesos, presupuesto, material, que otro pase algo), los recursos. La prioridad SIEMPRE se la preguntás a quien te la pide (salvo que ya la haya dicho), en castellano (urgente, alta, normal o baja), y podés sugerir una con el porqué: no la decidas vos. Antes de crear, en UN solo mensaje le proponés lo que falta (quién, de cuándo a cuándo, hora si aplica, recursos si aplica) y le preguntás la prioridad; cuando confirma, la creás. Después contestá con un resumen corto de lo que quedó cargado (quién con qué) y lo que falta.` : ""}
+${manualPara({ esDirector })}
 ${memoria ? `Lo que tenés en tu memoria (privado, sólo para que te adaptes):\n${memoria}` : ""}
 ${config.nivel < 2 ? estiloManu() : ""}`;
 
@@ -651,10 +785,10 @@ ${config.nivel < 2 ? estiloManu() : ""}`;
     const a = await base.pedir("rpc/mi_acceso", { method: "POST", body: {} }).catch(() => null);
     miembroId = a?.ok ? a.datos?.miembroId ?? null : null;
   }
-  const ctx = { base, propuestas: [], borrados: [], tablas: new Set(), cambios: [], nombre: persona.nombre, miembroId, slackId,
+  const ctx = { base, propuestas: [], borrados: [], tablas: new Set(), cambios: [], nombre: persona.nombre, miembroId, slackId, esDirector, mail: persona.mail,
     codigo, equipoSlack, autonomo: Boolean(directo), esAudio, audios, fuente: fuente || (lugar === "canal" ? "canal" : "privado"),
     buscarCanales: esDirector ? buscarCanales : null, cerebro, cambiosDocs };
-  const herramientas = [...HERRAMIENTAS.filter((h) => !(directo && h.name === "proponer_tareas")), ...MEMORIA, ...RECORDATORIOS, ...(base && cerebro ? HERR_CEREBRO : []),
+  const herramientas = [...HERRAMIENTAS.filter((h) => !(directo && h.name === "proponer_tareas")), ...MEMORIA, ...RECORDATORIOS, AGENDA, ...(esDirector ? APRENDER : []), ...(base && cerebro ? HERR_CEREBRO : []),
     ...(base && cambiosDocs ? [HERR_BUSCAR_EXACTO, HERR_CAMBIOS] : []),
     ...(directo ? [CREAR_TAREAS] : []), ...(esDirector && buscarCanales ? [BUSCAR_CANALES] : [])];
   const uso = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0 };

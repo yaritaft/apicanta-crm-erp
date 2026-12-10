@@ -6,6 +6,7 @@ import { api, bajarArchivo, conectar, equipoDeSlack } from "./slack.mjs";
 import { iniciarMemoria } from "./memoria.mjs";
 import { iniciarBorradores, guardarBorradores, versionDeManu, extraerBorradores } from "./borradores.mjs";
 import { iniciarRecordatorios } from "./recordatorios.mjs";
+import { iniciarManual } from "./manual.mjs";
 import { esAudio, transcribir, prepararAudio } from "./audio.mjs";
 import { atender, TABLAS_DE_CANAL } from "./agente.mjs";
 import { cuentaDe, comoPersona, hayBase } from "./base.mjs";
@@ -48,11 +49,12 @@ log(`Soy ${yo.user} (${yo.user_id}) en ${yo.team}. Modelo: ${config.modelo}. Bas
 await iniciarMemoria({ elEquipo, log });
 await iniciarBorradores({ log });
 /* Recordatorios programados: cada minuto manda los que tocan, por privado y una línea por mensaje (como escribe ella). */
-iniciarRecordatorios({ log, enviar: async (slackId, texto) => {
-  const dm = await api("conversations.open", { users: slackId });
-  if (!dm.channel?.id) throw new Error(`no pude abrir el privado con ${slackId}`);
-  for (const parte of String(texto).split("\n").map((l) => l.trim()).filter(Boolean)) await api("chat.postMessage", { channel: dm.channel.id, text: parte });
-} });
+async function mandarPrivado(slackId, texto, canal = null) {
+  const destino = canal ?? (await api("conversations.open", { users: slackId })).channel?.id;
+  if (!destino) throw new Error(`no pude abrir el privado con ${slackId}`);
+  for (const parte of String(texto).split("\n").map((l) => l.trim()).filter(Boolean)) await api("chat.postMessage", { channel: destino, text: parte });
+}
+iniciarRecordatorios({ log, enviar: (slackId, texto) => mandarPrivado(slackId, texto) });
 
 const vistos = new Set();
 const rutinas = crearRutinas({ api, elEquipo, log });
@@ -63,6 +65,41 @@ const cerebro = crearCerebro({ log, canales });
 const cambiosDocs = crearCambios({ log });
 const qcAnalisis = crearQcAnalisis({ log, cerebro });
 const notasDeVoz = crearNotasDeVoz({ log });
+/* Las habilidades que le enseñan (manual.mjs): corren como quien se las enseñó y le llegan como borrador (o directo). */
+const manualVivo = iniciarManual({ log,
+  correr: async (h, disparo) => {
+    const gente = await elEquipo();
+    const duenio = gente.find((p) => (p.mail ?? "").toLowerCase() === String(h.duenio ?? "").toLowerCase());
+    if (!duenio) throw new Error(`no encuentro en Slack a ${h.duenio}`);
+    const cuenta = hayBase() ? await cuentaDe(h.duenio).catch(() => null) : null;
+    const correcciones = (h.correcciones ?? []).slice(-8).map((c) => `- ${c.texto}`).join("\n");
+    const texto = `[Habilidad programada: nadie te está escribiendo ahora] Toca tu habilidad «${h.nombre}», que te enseñó ${h.creadoPor ?? duenio.nombre}.
+Instrucciones: ${h.texto}${correcciones ? `\nCorrecciones que te hicieron (respetalas):\n${correcciones}` : ""}${disparo ? `\nLo que la disparó: ${disparo}` : ""}
+Hacela ahora con tus herramientas. Tu respuesta final es EXACTAMENTE el mensaje que le va a llegar a ${h.paraNombre ?? duenio.nombre}: sin contar lo que hiciste, sin preguntas, sin «avisale a». Si no hay nada que mandar, respondé sólo: NADA`;
+    const r = await atender({ clave: `habilidad:${h.id}:${Date.now()}`, texto, persona: { nombre: duenio.nombre, mail: duenio.mail, cuenta }, equipoSlack: gente,
+      hoy: hoyAR(), lugar: "privado", slackId: duenio.id, esDirector: true, autonomo: false, fuente: `habilidad ${h.id}`,
+      buscarCanales: (q) => canales.buscar(duenio.id, q), cerebro, cambiosDocs });
+    return r.texto;
+  },
+  entregar: async (h, texto) => {
+    if (h.modo === "directo" && h.para) return mandarPrivado(h.para, texto);
+    const gente = await elEquipo();
+    const duenio = gente.find((p) => (p.mail ?? "").toLowerCase() === String(h.duenio ?? "").toLowerCase());
+    const destino = h.duenioSlack ?? duenio?.id;
+    const canal = config.canalManu && (h.duenio ?? "").toLowerCase() === config.editorBorradores ? config.canalManu : null;
+    if (!h.para || h.para === destino) return mandarPrivado(destino, `${h.nombre}:\n${texto}`, canal);
+    /* Para otro: como borrador «avisale a X:», así si lo corrige y lo pega, aprende cómo lo manda él. */
+    const borrador = `tu habilidad «${h.nombre}» (si está bien, mandáselo; si lo cambiás, pegame cómo quedó)\navisale a ${String(h.paraNombre ?? "").split(" ")[0]}:\n${texto}`;
+    if (config.nivel < 2) await guardarBorradores(borrador, { origen: `habilidad ${h.id}` }).catch((e) => log(`Borradores: ${e.message}`));
+    return mandarPrivado(destino, borrador, canal);
+  },
+});
+const nombresDeCanal = new Map();
+async function nombreDeCanal(id) {
+  if (!nombresDeCanal.has(id)) nombresDeCanal.set(id, (await api("conversations.info", { channel: id }).catch(() => null))?.channel?.name ?? "");
+  return nombresDeCanal.get(id);
+}
+
 const archivo = crearArchivoFathom({ log, alGuardar: () => reuniones.correr().catch(() => {}) });
 
 async function atenderMensaje(ev) {
@@ -291,7 +328,13 @@ conectar(async (sobre) => {
   if (sobre.type === "events_api") {
     const ev = sobre.payload?.event;
     if (!ev) return;
-    if (ev.type === "message" && ["channel", "group"].includes(ev.channel_type)) await canales.anotar(ev).catch((e) => log(`Canales: ${e.message}`));
+    if (ev.type === "message" && ["channel", "group"].includes(ev.channel_type)) {
+      await canales.anotar(ev).catch((e) => log(`Canales: ${e.message}`));
+      if (!ev.bot_id && !ev.subtype && ev.user !== yo.user_id) {
+        const autor = (await elEquipo()).find((p) => p.id === ev.user)?.nombre;
+        manualVivo.alMensajeDeCanal(await nombreDeCanal(ev.channel), ev, autor).catch((e) => log(`Manual: ${e.message}`));
+      }
+    }
     const enCanalManu = Boolean(config.canalManu) && ev.channel === config.canalManu;
     if (ev.type === "app_mention" || (ev.type === "message" && (ev.channel_type === "im" || enCanalManu))) await atenderMensaje(ev);
   } else if (sobre.type === "interactive" && sobre.payload?.type === "block_actions") {

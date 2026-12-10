@@ -1,0 +1,187 @@
+/* El manual de Julieta: lo que le enseñan y no se olvida (Juan, 10/12: «que Manu la vaya moldeando en base a lo que a él
+   le sirva: que le enseñe nuevas responsabilidades y tareas y que ella las aprenda y se las programe sola»).
+
+   - contexto: lo que tiene que saber siempre (su objetivo, cómo trabaja Yari, cómo se organiza el equipo). Va al prompt.
+   - habilidad: algo que hace, con las instrucciones de quien se lo enseñó, que se dispara cuando se lo piden, sola a una
+     hora o cuando alguien escribe en un canal. Las que corren solas las mira un reloj de un minuto (iniciarManual).
+
+   Vive en martina_manual (sql/manual.sql); acá hay una copia para no leer la base en cada mensaje. */
+import { config } from "./config.mjs";
+
+const HORA = /^([01]\d|2[0-3]):[0-5]\d$/;
+const DIAS = ["dom", "lun", "mar", "mie", "jue", "vie", "sab"];
+const VENTANA_MS = 4 * 3600_000; // si el servicio estuvo caído, una habilidad horaria todavía corre hasta 4 horas tarde
+
+let filas = [];
+let log = () => {};
+
+export async function rest(ruta, { method = "GET", body, prefer } = {}) {
+  const r = await fetch(`${config.supabaseUrl.replace(/\/$/, "")}/rest/v1/${ruta}`, {
+    method,
+    headers: { apikey: config.supabaseServicio, Authorization: `Bearer ${config.supabaseServicio}`, "Content-Type": "application/json", ...(prefer ? { Prefer: prefer } : {}) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const t = await r.text();
+  if (!r.ok) throw new Error(`${ruta.split("?")[0]} ${r.status} ${t.slice(0, 160)}`);
+  return t ? JSON.parse(t) : null;
+}
+const hayBase = () => Boolean(config.supabaseUrl && config.supabaseServicio);
+const ensayo = () => process.env.MARTINA_ENSAYO === "1";
+
+export async function leerManual() {
+  if (!hayBase()) return filas;
+  filas = (await rest("martina_manual?activo=eq.true&order=id")) ?? [];
+  return filas;
+}
+/** Para las pruebas: reemplaza la copia en memoria. */
+export const usarFilas = (f) => { filas = f; };
+export const manual = () => filas;
+
+/** Normaliza los días: «todos», «habiles» o una lista «lun,mie,vie». Devuelve null si no se entiende. */
+export function normalizarDias(d) {
+  const s = String(d ?? "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, "");
+  if (!s || s === "todos" || s === "todoslosdias") return "todos";
+  if (["habiles", "diashabiles", "lunesaviernes", "lun-vie"].includes(s)) return "habiles";
+  const lista = s.split(",").map((x) => x.slice(0, 3)).filter(Boolean);
+  return lista.length && lista.every((x) => DIAS.includes(x)) ? [...new Set(lista)].join(",") : null;
+}
+
+/** Lo que falta para guardar una habilidad (vacío = está completa). */
+export function faltaEnHabilidad(h) {
+  const f = [];
+  if (!String(h.nombre ?? "").trim()) f.push("un nombre corto");
+  if (String(h.instrucciones ?? h.texto ?? "").trim().length < 15) f.push("las instrucciones (qué hacer, de dónde sacar la info y cómo tiene que quedar)");
+  if (!["pedido", "horario", "canal"].includes(h.disparador)) f.push("cuándo se hace (cuando te lo piden, a una hora o cuando escriben en un canal)");
+  if (h.disparador === "horario") {
+    if (!HORA.test(h.hora ?? "")) f.push("la hora (HH:MM)");
+    if (!normalizarDias(h.dias)) f.push("qué días (todos, hábiles o cuáles)");
+  }
+  if (h.disparador === "canal" && !String(h.canal ?? "").replace(/^#/, "").trim()) f.push("qué canal");
+  if (h.disparador !== "pedido" && !h.para) f.push("a quién le llega el resultado");
+  return f;
+}
+
+/** Día y hora de Argentina de un instante. */
+function enAR(d) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: config.zona, weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+    .formatToParts(d).map((x) => [x.type, x.value]));
+  const dow = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(p.weekday);
+  return { dow, hhmm: `${p.hour}:${p.minute}`, dia: new Intl.DateTimeFormat("en-CA", { timeZone: config.zona }).format(d) };
+}
+
+function tocaHoy(dias, dow) {
+  const d = normalizarDias(dias) ?? "todos";
+  if (d === "todos") return true;
+  if (d === "habiles") return dow >= 1 && dow <= 5;
+  return d.split(",").includes(DIAS[dow]);
+}
+
+/** Las habilidades horarias que tienen que correr ahora (y no corrieron hoy). */
+export function habilidadesQueTocan(ahora = new Date(), lista = filas) {
+  const a = enAR(ahora);
+  return lista.filter((h) => {
+    if (!h.activo || h.tipo !== "habilidad" || h.disparador !== "horario" || !HORA.test(h.hora ?? "")) return false;
+    if (!tocaHoy(h.dias, a.dow) || a.hhmm < h.hora) return false;
+    if (h.ultimaVez && enAR(new Date(h.ultimaVez)).dia === a.dia) return false;
+    const programada = new Date(`${a.dia}T${h.hora}:00-03:00`).getTime();
+    return ahora.getTime() - programada <= VENTANA_MS;
+  });
+}
+
+const nombreCanal = (c) => String(c ?? "").replace(/^#/, "").trim().toLowerCase();
+/** Las habilidades que miran un canal (por nombre, sin #). */
+export const vigilantesDe = (canal, lista = filas) =>
+  lista.filter((h) => h.activo && h.tipo === "habilidad" && h.disparador === "canal" && nombreCanal(h.canal) === nombreCanal(canal));
+
+/**
+ * El bloque para el prompt: el contexto que corresponde y las habilidades que sabe hacer.
+ * - esDirector: ve todo lo de visibilidad 'direccion'.
+ */
+export function manualPara({ esDirector = false } = {}, lista = filas) {
+  const ctx = lista.filter((f) => f.activo && f.tipo === "contexto" && (esDirector || f.visibilidad === "todos")
+    && (!f.sobre || esDirector));
+  const habs = esDirector ? lista.filter((f) => f.activo && f.tipo === "habilidad") : [];
+  const partes = [];
+  if (ctx.length) partes.push(`Lo que sabés del negocio y del equipo (te lo enseñaron; es tu base, usalo sin citarlo):\n${ctx.map((f) => `- ${f.nombre}: ${f.texto}`).join("\n")}`);
+  if (habs.length) partes.push(`Tus habilidades (cosas que te enseñaron a hacer; si te piden una, seguí sus instrucciones y sus correcciones al pie de la letra):\n${habs.map((h) => {
+    const cuando = h.disparador === "horario" ? `sola, ${normalizarDias(h.dias)} a las ${h.hora}` : h.disparador === "canal" ? `cuando escriben en #${nombreCanal(h.canal)}` : "cuando te la piden";
+    const corr = (h.correcciones ?? []).slice(-5).map((c) => `    · corrección (${String(c.en ?? "").slice(0, 10)}): ${c.texto}`).join("\n");
+    return `- [${h.id}] ${h.nombre} (${cuando}${h.paraNombre ? `, le llega a ${h.paraNombre}` : ""}${h.modo === "revision" ? ", primero como borrador a quien te la enseñó" : ""}): ${h.texto}${corr ? `\n${corr}` : ""}`;
+  }).join("\n")}`);
+  return partes.join("\n\n");
+}
+
+/** Guarda una habilidad o un contexto nuevo. */
+export async function aprender(e) {
+  const fila = {
+    tipo: e.tipo, nombre: String(e.nombre).trim().slice(0, 120), texto: String(e.texto).trim().slice(0, 4000),
+    visibilidad: e.visibilidad === "todos" ? "todos" : "direccion", sobre: String(e.sobre ?? "").toLowerCase().trim(),
+    disparador: e.tipo === "habilidad" ? e.disparador : null, dias: e.disparador === "horario" ? normalizarDias(e.dias) : null,
+    hora: e.disparador === "horario" ? e.hora : null, canal: e.disparador === "canal" ? nombreCanal(e.canal) : null,
+    para: e.para ?? null, paraNombre: e.paraNombre ?? null, modo: e.modo === "directo" ? "directo" : "revision",
+    duenio: e.duenio ?? null, duenioSlack: e.duenioSlack ?? null, creadoPor: e.creadoPor ?? null,
+  };
+  if (ensayo() || !hayBase()) { const f = { ...fila, id: -(filas.length + 1), activo: true, correcciones: [] }; filas.push(f); return { ok: true, id: f.id, ensayo: true }; }
+  const [f] = await rest("martina_manual", { method: "POST", body: fila, prefer: "return=representation" });
+  filas.push(f);
+  return { ok: true, id: f.id };
+}
+
+/** Cambia una habilidad o un contexto; con correccion, la suma a su historial (así aprende de lo que le corrigen). */
+export async function ajustar(id, cambios = {}, correccion = "", quien = "") {
+  const f = filas.find((x) => x.id === id);
+  if (!f) return { error: `No tengo nada guardado con el id ${id}.` };
+  const body = { editadoEn: new Date().toISOString() };
+  for (const k of ["nombre", "texto", "hora", "para", "paraNombre", "modo", "canal", "visibilidad", "disparador", "activo"]) if (cambios[k] !== undefined && cambios[k] !== "") body[k] = cambios[k];
+  if (cambios.dias) body.dias = normalizarDias(cambios.dias);
+  if (body.hora && !HORA.test(body.hora)) return { error: "La hora tiene que ser HH:MM." };
+  if (body.canal) body.canal = nombreCanal(body.canal);
+  if (correccion) body.correcciones = [...(f.correcciones ?? []), { texto: String(correccion).slice(0, 600), quien, en: new Date().toISOString() }].slice(-20);
+  if (!ensayo() && hayBase()) await rest(`martina_manual?id=eq.${id}`, { method: "PATCH", body });
+  Object.assign(f, body);
+  if (f.activo === false) filas = filas.filter((x) => x.id !== id);
+  return { ok: true, id, quedo: { nombre: f.nombre, texto: f.texto, dias: f.dias, hora: f.hora, modo: f.modo, correcciones: (f.correcciones ?? []).length } };
+}
+
+export const olvidarDelManual = (id) => ajustar(id, { activo: false });
+
+async function marcarCorrida(h) {
+  h.ultimaVez = new Date().toISOString();
+  h.veces = (h.veces ?? 0) + 1;
+  if (!ensayo() && hayBase()) await rest(`martina_manual?id=eq.${h.id}`, { method: "PATCH", body: { ultimaVez: h.ultimaVez, veces: h.veces } });
+}
+
+/**
+ * Corre una habilidad y entrega el resultado.
+ * - correr(h, disparo) → el texto que armó (atender con las instrucciones, como quien se la enseñó). «NADA» = no hay nada que mandar.
+ * - entregar(h, texto) → lo manda (a quien se la enseñó como borrador, o a 'para').
+ */
+export async function correrHabilidad(h, { correr, entregar, disparo = "" }) {
+  await marcarCorrida(h); // primero: si algo falla no se repite cada minuto
+  const texto = String(await correr(h, disparo) ?? "").trim();
+  if (!texto || /^nada\W*$/i.test(texto)) { log(`Habilidad ${h.id} (${h.nombre}): no había nada para mandar.`); return null; }
+  await entregar(h, texto);
+  log(`Habilidad ${h.id} (${h.nombre}) corrida${disparo ? " por un mensaje" : ""}.`);
+  return texto;
+}
+
+/** Arranca: lee el manual, lo refresca cada 5 minutos y cada minuto corre las habilidades horarias que tocan. */
+export function iniciarManual({ correr, entregar, log: l = () => {} }) {
+  log = l;
+  const leerYa = () => leerManual().catch((e) => log(`Manual: no pude leerlo (${e.message})`));
+  leerYa().then(() => log(`Manual: ${filas.filter((f) => f.tipo === "contexto").length} cosas de contexto y ${filas.filter((f) => f.tipo === "habilidad").length} habilidades.`));
+  setInterval(leerYa, 5 * 60_000);
+  setInterval(async () => {
+    for (const h of habilidadesQueTocan()) await correrHabilidad(h, { correr, entregar }).catch((e) => log(`Habilidad ${h.id}: ${e.message}`));
+  }, 60_000);
+  return {
+    /** Un mensaje en un canal: corre las habilidades que lo miran. */
+    async alMensajeDeCanal(nombre, ev, autor) {
+      for (const h of vigilantesDe(nombre)) {
+        const disparo = `Escribió ${autor ?? "alguien"} en #${nombreCanal(nombre)}: «${String(ev.text ?? "").slice(0, 1500)}»`;
+        await correrHabilidad(h, { correr, entregar, disparo }).catch((e) => log(`Habilidad ${h.id}: ${e.message}`));
+      }
+    },
+  };
+}
+
