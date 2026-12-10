@@ -123,7 +123,8 @@ export function manualPara({ esDirector = false } = {}, lista = filas) {
   const partes = [];
   if (ctx.length) partes.push(`Lo que sabés del negocio y del equipo (te lo enseñaron; es tu base, usalo sin citarlo):\n${ctx.map((f) => `- ${f.nombre}: ${f.texto}`).join("\n")}`);
   if (habs.length) partes.push(`Tus habilidades (cosas que te enseñaron a hacer; si te piden una, seguí sus instrucciones y sus correcciones al pie de la letra):\n${habs.map((h) => {
-    const cuando = h.disparador === "horario" ? `sola, ${normalizarDias(h.dias)} a las ${h.hora}` : h.disparador === "canal" ? `cuando escriben en #${nombreCanal(h.canal)}` : "cuando te la piden";
+    const c = cuandoCorre(h);
+    const cuando = h.disparador === "horario" ? `sola, ${normalizarDias(h.dias)} a las ${h.hora}; ${c?.yaCorrioHoy ? `HOY YA CORRIÓ (${c.ultimaVez})` : "hoy todavía no corrió"}, la próxima: ${c?.proxima ?? "—"}` : h.disparador === "canal" ? `cuando escriben en #${nombreCanal(h.canal)}` : "cuando te la piden";
     const corr = (h.correcciones ?? []).slice(-5).map((c) => `    · corrección (${String(c.en ?? "").slice(0, 10)}): ${c.texto}`).join("\n");
     return `- [${h.id}] ${h.nombre} (${cuando}${h.paraNombre ? `, le llega a ${h.paraNombre}` : ""}${h.modo === "revision" ? ", primero como borrador a quien te la enseñó" : ""}): ${h.texto}${corr ? `\n${corr}` : ""}`;
   }).join("\n")}`);

@@ -67,7 +67,7 @@ function transcribir(mensajes) {
 const PROTOCOLO = `
 
 ## Cómo contestás en esta conversación
-No tenés herramientas nativas: las usás pidiéndolas en tu respuesta, que es SIEMPRE un JSON con este formato:
+Tus herramientas (las de la lista de abajo) SÍ funcionan y son la única forma de ver datos reales (agenda, ERP, tareas, cerebro, canales). No son herramientas de este programa: las pedís escribiéndolas en tu respuesta y el sistema que te llama las ejecuta y te pone el resultado en la conversación en el próximo paso. Por eso, si para contestar necesitás un dato, tu respuesta es pedir la herramienta, nunca decir que no tenés acceso o que no te responden: eso sólo lo podés decir si ya la pediste y el RESULTADO de arriba trae un error. Tu respuesta es SIEMPRE un JSON con este formato:
 - Para usar herramientas: {"tipo":"herramientas","texto":"","herramientas":[{"nombre":"<nombre exacto>","entrada":"<objeto JSON con los parámetros, escrito como texto>"}]}. Podés pedir varias a la vez si no dependen una de otra. Después vas a ver su resultado en la conversación y seguís.
 - Para contestarle a la persona: {"tipo":"respuesta","texto":"<tu mensaje, tal cual lo mandarías por Slack>","herramientas":[]}.
 Usá sólo las herramientas de la lista, con su nombre exacto y parámetros que respeten su esquema. Nunca inventes el resultado de una herramienta: pedila y esperá.
