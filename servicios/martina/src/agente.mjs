@@ -4,7 +4,7 @@
    decide qué puede ver cada uno, lo decide la base con las mismas reglas que la app.
    La IA tampoco escribe SQL: sólo pide acciones acotadas (consultar una tabla con filtros,
    crear/editar/comentar una tarea, pedir borrar una tarea con confirmación). */
-import Anthropic from "@anthropic-ai/sdk";
+import { clienteCharla } from "./motor-charla.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { config, RAIZ } from "./config.mjs";
@@ -20,7 +20,8 @@ import { crearTarea, nuevoIdTarea, proyectosActivos } from "./erp-tareas.mjs";
 import { programar, listar, cancelar, faltaEnRecordatorio } from "./recordatorios.mjs";
 import { aprender, ajustar, olvidarDelManual, faltaEnHabilidad, manualPara, manual, rest as restServicio } from "./manual.mjs";
 
-const client = new Anthropic();
+/* Cada vuelta de la charla: con la suscripción de Claude si está, si no por la API (motor-charla.mjs). */
+const client = clienteCharla();
 
 /* Tablas que se pueden comentar en un canal: lo de proyectos y tareas lo ve todo el equipo.
    Si la respuesta usó cualquier otra tabla (alumnos, cobros, ventas…), en un canal va por privado. */
