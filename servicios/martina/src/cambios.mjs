@@ -46,6 +46,34 @@ export function idDeDrive(crudo) {
   return /^[A-Za-z0-9_-]{15,}$/.test(t) ? t : null;
 }
 
+/** Las frases a buscar: sin repetir, de 3 letras o más, hasta 6. */
+export function frasesDe(crudas) {
+  const lista = Array.isArray(crudas) ? crudas : [crudas];
+  return [...new Set(lista.map((f) => String(f ?? "").trim()).filter((f) => f.length >= 3))].slice(0, 6);
+}
+
+/** Lo que devuelve la base, ordenado para la IA: exactas (se pueden proponer tal cual) y con otras mayúsculas. */
+export function resumenDeBusqueda(filas) {
+  const documentos = filas.map((f) => ({
+    doc: `wiki:${f.id}`, titulo: f.titulo, tipo: TIPO[f.driveMime] ?? (f.driveMime ? "archivo" : "de la app"),
+    editable: EDITABLES.has(f.driveMime), exactas: Number(f.exactas) || 0, conOtrasMayusculas: Math.max(0, (Number(f.todas) || 0) - (Number(f.exactas) || 0)),
+    muestra: f.muestra ? String(f.muestra).replace(/\s+/g, " ").trim() : null,
+  }));
+  return { documentos, cuantos: documentos.length, vecesExactas: documentos.reduce((n, d) => n + d.exactas, 0) };
+}
+
+/** El mensaje de una copia semanal para el canal. */
+export function textoDeRespaldo(r) {
+  return `${r.ok ? "✅" : "❌"} *Copia semanal ${r.tipo === "base" ? "de la base" : "del Drive"}:* ${r.resumen}`;
+}
+
+/** Si la última copia buena es de hace más de 8 días (o nunca hubo), por qué avisar; si está al día, null. */
+export function atrasoDeCopia(ultimaBuena, ahora = Date.now()) {
+  if (!ultimaBuena) return "todavía no hay ninguna copia buena.";
+  const dias = Math.floor((ahora - Date.parse(ultimaBuena)) / 86_400_000);
+  return dias > 8 ? `la última copia buena es de hace ${dias} días.` : null;
+}
+
 /** Cuántas veces aparece un texto exacto (mayúsculas incluidas). */
 export function vecesEn(texto, buscar) {
   if (!texto || !buscar) return 0;
@@ -109,12 +137,34 @@ export function crearCambios({ log = console.log } = {}) {
     if (canal) return canal;
     let cursor = "";
     do {
-      const r = await api("conversations.list", { types: "private_channel", exclude_archived: true, limit: 200, ...(cursor ? { cursor } : {}) });
+      /* conversations.list no lee un cuerpo JSON (sin form, types queda en public_channel y nunca ve el canal privado). */
+      const r = await api("conversations.list", { types: "private_channel", exclude_archived: "true", limit: "200", ...(cursor ? { cursor } : {}) }, { form: true });
       const c = (r.channels ?? []).find((x) => x.name === NOMBRE_CANAL);
       if (c) { canal = c.id; return canal; }
       cursor = r.response_metadata?.next_cursor ?? "";
     } while (cursor);
     return null;
+  }
+
+  /** buscar_texto_exacto: TODOS los documentos donde aparece cada frase, con la sesión de quien pide. */
+  async function buscarExacto(yo, entrada) {
+    if (!yo) return { error: "Esta persona no tiene cuenta en el ERP." };
+    const frases = frasesDe(entrada.frases);
+    if (!frases.length) return { error: "Pasame al menos una frase de 3 letras o más." };
+    const resultados = [];
+    for (const frase of frases) {
+      const r = await yo.pedir("rpc/wiki_buscar_exacto", { method: "POST", body: { p_frase: frase, p_limite: 200 } });
+      if (!r.ok) return { error: `No pude buscar «${corto(frase, 60)}» (${r.status}).` };
+      resultados.push({ frase, ...resumenDeBusqueda(r.datos ?? []) });
+    }
+    const sinLeer = await yo.pedir("wiki_documentos", { query: "select=id&textoEn=is.null&driveId=not.is.null&quitadoDelDrive=eq.false&limit=1", prefer: "count=exact" });
+    const pendientes = Number(sinLeer.total ?? 0) || 0;
+    return {
+      resultados, documentosSinLeerTodavia: pendientes,
+      aviso: pendientes
+        ? `Hay ${pendientes} documentos del Drive que todavía no se leyeron (se leen de a poco cada 15 minutos): la lista puede estar incompleta, decíselo a la persona.`
+        : "Están leídos todos los documentos que esta persona puede ver: la lista es completa.",
+    };
   }
 
   /** proponer_cambio_documento: valida con la sesión de quien pide, guarda y publica. */
@@ -186,17 +236,54 @@ export function crearCambios({ log = console.log } = {}) {
     }
   }
 
+  /* Las copias semanales (servicios/respaldo, pedido de Yari): cada resultado se avisa una vez en el canal, y si
+     pasan más de 8 días sin una copia buena de la base o del Drive, se avisa una vez por día. */
+  const avisoDeAtraso = new Map();
+  async function avisarRespaldos() {
+    const ch = await elCanal();
+    if (!ch) return;
+    const nuevos = await servicio("respaldos", { query: 'select=id,tipo,ok,resumen&"avisadoEn"=is.null&order=id&limit=10' });
+    for (const r of nuevos.ok ? nuevos.datos ?? [] : []) {
+      /* Se marca antes de mandar: si dos vueltas se pisan, sólo una lo manda. */
+      const m = await servicio("respaldos", { method: "PATCH", query: `id=eq.${r.id}&"avisadoEn"=is.null`, body: { avisadoEn: new Date().toISOString() }, prefer: "return=representation" });
+      if (!m.ok || !m.datos?.length) continue;
+      await api("chat.postMessage", { channel: ch, text: textoDeRespaldo(r), unfurl_links: false });
+    }
+    const hoy = new Date().toISOString().slice(0, 10);
+    for (const tipo of ["base", "drive"]) {
+      const u = await servicio("respaldos", { query: `select=terminoEn&tipo=eq.${tipo}&ok=is.true&order=terminoEn.desc&limit=1` });
+      if (!u.ok) continue;
+      const atraso = atrasoDeCopia(u.datos?.[0]?.terminoEn ?? null);
+      if (atraso && avisoDeAtraso.get(tipo) !== hoy) {
+        avisoDeAtraso.set(tipo, hoy);
+        await api("chat.postMessage", { channel: ch, text: `⚠️ ${tipo === "base" ? "La base" : "El Drive"}: ${atraso}`, unfurl_links: false });
+      }
+    }
+  }
+
   function arrancar() {
     if (!config.supabaseServicio) return;
     setInterval(() => { vigilar().catch((e) => log(`Cambios: ${e.message}`)); }, 60_000);
+    setInterval(() => { avisarRespaldos().catch((e) => log(`Copias: ${e.message}`)); }, 10 * 60_000);
   }
 
-  return { proponer, boton, vigilar, arrancar, elCanal };
+  return { proponer, buscarExacto, boton, vigilar, arrancar, elCanal };
 }
+
+export const HERR_BUSCAR_EXACTO = {
+  name: "buscar_texto_exacto",
+  description: "Busca frases EXACTAS en el texto de todos los documentos de la Documentación (Drive, Notion y los de la app) que esta persona puede ver, y devuelve TODOS los documentos donde aparecen, con cuántas veces y un pedacito alrededor. Usala antes de proponer cambios en documentos («la garantía pasa a 30 días»: buscá «15 días», «quince días», «garantía de 15»…), para no dejarte ninguno: buscar_en_cerebro trae lo más parecido, no todo. No distingue mayúsculas al buscar, pero te dice cuántas son exactas (esas se proponen tal cual) y cuántas tienen otras mayúsculas (para esas, proponé con el texto como está escrito ahí). Si te avisa que hay documentos sin leer todavía, decíselo a la persona.",
+  input_schema: {
+    type: "object", additionalProperties: false, required: ["frases"],
+    properties: {
+      frases: { type: "array", items: { type: "string" }, minItems: 1, maxItems: 6, description: "Las frases a buscar, cortas y como estarían escritas (de 3 letras o más)." },
+    },
+  },
+};
 
 export const HERR_CAMBIOS = {
   name: "proponer_cambio_documento",
-  description: "Propone cambiar un texto en un documento del Drive de la empresa (Doc, Presentación o Planilla). NO lo cambia: lo publica en el canal privado #martina-cambios y recién se escribe en el Drive cuando Yari, Manu o Juan lo aprueban. Usala cuando cambia algo de la empresa (una garantía, un precio, una condición, un nombre) y hay que actualizar los documentos donde aparece: primero buscá con buscar_en_cerebro (fuente wiki) TODOS los documentos donde dice lo viejo, leé cada uno con leer_del_cerebro y proponé un cambio por documento, con el texto viejo copiado EXACTO (mayúsculas, acentos, espacios) y lo más corto que lo identifique sin ambigüedad. Si lo viejo aparece de varias formas, proponé un cambio por cada forma. Los PDF y Word subidos no se pueden editar: decí cuáles hay que cambiar a mano. Después contale a la persona qué propusiste y dónde, sin decir que ya está cambiado.",
+  description: "Propone cambiar un texto en un documento del Drive de la empresa (Doc, Presentación o Planilla). NO lo cambia: lo publica en el canal privado #martina-cambios y recién se escribe en el Drive cuando Yari, Manu o Juan lo aprueban. Usala cuando cambia algo de la empresa (una garantía, un precio, una condición, un nombre) y hay que actualizar los documentos donde aparece: primero buscá con buscar_texto_exacto TODOS los documentos donde dice lo viejo (y con buscar_en_cerebro las otras formas de decirlo, para después buscarlas exactas también), leé cada uno con leer_del_cerebro si hace falta y proponé un cambio por documento, con el texto viejo copiado EXACTO (mayúsculas, acentos, espacios) y lo más corto que lo identifique sin ambigüedad. Si lo viejo aparece de varias formas, proponé un cambio por cada forma. Los PDF y Word subidos no se pueden editar: decí cuáles hay que cambiar a mano. Después contale a la persona qué propusiste y dónde, sin decir que ya está cambiado.",
   input_schema: {
     type: "object", additionalProperties: false, required: ["documento", "buscar", "reemplazar", "motivo"],
     properties: {

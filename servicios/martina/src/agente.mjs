@@ -10,7 +10,7 @@ import path from "node:path";
 import { config, RAIZ } from "./config.mjs";
 import { PERSONALIDAD, EJEMPLO_ESTILO, humanizar } from "./personalidad.mjs";
 import { FUENTES } from "./cerebro.mjs";
-import { HERR_CAMBIOS } from "./cambios.mjs";
+import { HERR_CAMBIOS, HERR_BUSCAR_EXACTO } from "./cambios.mjs";
 import { comoPersona, catalogoDeTablas, hayBase } from "./base.mjs";
 import { alumnosPorSituacion } from "./situaciones.mjs";
 import { recordar, olvidar, memoriaPara } from "./memoria.mjs";
@@ -326,6 +326,11 @@ export async function ejecutar(nombre, entrada, ctx) {
     if (nombre === "leer_del_cerebro") return await ctx.cerebro.leer(yo, entrada);
     return await ctx.cerebro.buscar(yo, entrada);
   }
+  if (nombre === "buscar_texto_exacto") {
+    if (!ctx.cambiosDocs) return { error: "La búsqueda exacta no está disponible ahora." };
+    ctx.tablas.add("wiki_documentos");
+    return await ctx.cambiosDocs.buscarExacto(yo, entrada);
+  }
   if (nombre === "proponer_cambio_documento") {
     if (!ctx.cambiosDocs) return { error: "Los cambios de documentos no están disponibles ahora." };
     const r = await ctx.cambiosDocs.proponer(yo, entrada);
@@ -505,7 +510,7 @@ ${memoria ? `Lo que tenés en tu memoria (privado, sólo para que te adaptes):\n
     codigo, equipoSlack, autonomo: Boolean(directo), esAudio, audios, fuente: fuente || (lugar === "canal" ? "canal" : "privado"),
     buscarCanales: esDirector ? buscarCanales : null, cerebro, cambiosDocs };
   const herramientas = [...HERRAMIENTAS.filter((h) => !(directo && h.name === "proponer_tareas")), ...MEMORIA, ...(base && cerebro ? HERR_CEREBRO : []),
-    ...(base && cambiosDocs ? [HERR_CAMBIOS] : []),
+    ...(base && cambiosDocs ? [HERR_BUSCAR_EXACTO, HERR_CAMBIOS] : []),
     ...(directo ? [CREAR_TAREAS] : []), ...(esDirector && buscarCanales ? [BUSCAR_CANALES] : [])];
   const uso = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0 };
 
