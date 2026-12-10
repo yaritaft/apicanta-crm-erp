@@ -31,6 +31,11 @@ function ahoraAR() {
 const primerNombre = (n) => String(n ?? "").trim().split(/\s+/)[0] || "";
 
 /** Manda el texto como lo haría una persona: una línea por mensaje. En prueba, arriba va a quién le habría llegado. */
+/** Lo mismo, en el canal con Manu. */
+async function enviarACanal(api, canal, texto) {
+  for (const parte of String(texto).split("\n").map((l) => l.trim()).filter(Boolean)) await api("chat.postMessage", { channel: canal, text: parte });
+}
+
 async function enviar(api, slackId, texto, aviso) {
   const dm = await api("conversations.open", { users: slackId });
   const canal = dm.channel?.id;
@@ -115,10 +120,12 @@ export function crearRutinas({ api, elEquipo, log }) {
       const prueba = config.soloPara.length > 0;
       const probadores = gente.filter((g) => config.soloPara.includes(g.mail));
       const coo = gente.find((g) => config.cooMail && g.mail === config.cooMail) ?? gente.find((g) => /^manuel\b|^manu\b/i.test(g.nombre));
-      /* Nivel 1: todo le llega a Manu (lo de los demás, como recordatorio para que les hable él) y Juan recibe la copia. */
-      const nivel1 = config.nivel < 2 && Boolean(coo);
+      /* Nivel 1: todo va al canal con Manu (#test-julieta, donde Juan audita) o, sin canal, a Manu por privado con copia a Juan.
+         Lo de los demás es «avisale a X» con el mensaje exacto que ella le mandaría. */
+      const nivel1 = config.nivel < 2 && Boolean(coo || config.canalManu);
       const entregar = async (destino, nombre, texto) => {
-        if (nivel1) {
+        if (nivel1 && config.canalManu) await enviarACanal(api, config.canalManu, texto);
+        else if (nivel1) {
           await enviar(api, coo.id, texto);
           for (const p of probadores.filter((x) => x.id !== coo.id)) await enviar(api, p.id, texto, `(copia) le mandé esto a ${primerNombre(coo.nombre)}${destino?.id === coo.id ? "" : `, para que le hable a ${nombre}`}`);
         } else if (prueba) { for (const p of probadores) await enviar(api, p.id, texto, `(prueba) esto le llegaría a ${nombre}`); }
@@ -126,7 +133,7 @@ export function crearRutinas({ api, elEquipo, log }) {
       };
       /* Lo que en nivel 2 es un mensaje a la persona, en nivel 1 es un recordatorio para Manu. */
       const pedirA = (m, pedido) => nivel1
-        ? `Escribile a Manu un recordatorio corto para que él le hable a ${m.nombre} (vos todavía no le escribís a nadie más). Decile a quién, qué y por qué ahora, y dejale el mensaje listo para copiar entre comillas. Lo que habría que decirle: ${pedido}`
+        ? `Escribile a Manu «avisale a ${primerNombre(m.nombre)}:» y abajo, entre comillas, el mensaje EXACTO que le mandarías vos a ${m.nombre} (sin aclarar que no le podés escribir, Manu ya lo sabe; no lo escribas como si fuera de Manu). El mensaje: escribile ${pedido}`
         : `Escribile por privado a ${m.nombre} ${pedido}`;
       const hoy = ahora.fecha;
       const r = await relevar(yo, hoy);

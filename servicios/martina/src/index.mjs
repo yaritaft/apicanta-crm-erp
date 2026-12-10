@@ -66,6 +66,8 @@ async function atenderMensaje(ev) {
   const gente = await elEquipo();
   const autor = gente.find((p) => p.id === ev.user);
   if (config.soloPara.length && !config.soloPara.includes(autor?.mail ?? "")) {
+    /* En el canal con Manu puede haber otros mirando (Yari): ahí no les contesta, ni siquiera el «estoy en prueba». */
+    if (config.canalManu && ev.channel === config.canalManu) return;
     await api("chat.postMessage", { channel: ev.channel, thread_ts: ev.thread_ts ?? ev.ts,
       text: `hola${autor?.nombre ? ` ${autor.nombre.split(" ")[0]}` : ""}!\ntodavía estoy en prueba con Juan Cruz\nen unos días ya me vas a poder mandar audios y mensajes 🫶` });
     return;
@@ -104,7 +106,7 @@ async function atenderMensaje(ev) {
     return;
   }
 
-  const lugar = ev.channel_type === "im" ? "privado" : "canal";
+  const lugar = ev.channel_type === "im" || (config.canalManu && ev.channel === config.canalManu) ? "privado" : "canal";
   let cuenta = null;
   if (hayBase()) cuenta = await cuentaDe(autor?.mail).catch((e) => { log(`Cuenta de ${autor?.nombre}: ${e.message}`); return null; });
   const r = await atender({
@@ -266,7 +268,8 @@ conectar(async (sobre) => {
     const ev = sobre.payload?.event;
     if (!ev) return;
     if (ev.type === "message" && ["channel", "group"].includes(ev.channel_type)) await canales.anotar(ev).catch((e) => log(`Canales: ${e.message}`));
-    if (ev.type === "app_mention" || (ev.type === "message" && ev.channel_type === "im")) await atenderMensaje(ev);
+    const enCanalManu = Boolean(config.canalManu) && ev.channel === config.canalManu;
+    if (ev.type === "app_mention" || (ev.type === "message" && (ev.channel_type === "im" || enCanalManu))) await atenderMensaje(ev);
   } else if (sobre.type === "interactive" && sobre.payload?.type === "block_actions") {
     await atenderBoton(sobre.payload);
   } else if (sobre.type === "interactive" && sobre.payload?.type === "view_submission" && sobre.payload.view?.callback_id === "editar_tarea") {
