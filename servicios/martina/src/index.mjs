@@ -2,7 +2,7 @@
    audios y se los pasa al agente (agente.mjs), que contesta, lee el ERP con los permisos de
    quien escribe y propone tareas con botones. */
 import { config, enLista, faltantes, hoyAR } from "./config.mjs";
-import { api, bajarArchivo, conectar, equipoDeSlack } from "./slack.mjs";
+import { api, bajarArchivo, conectar, equipoDeSlack, idDeManu } from "./slack.mjs";
 import { iniciarMemoria } from "./memoria.mjs";
 import { iniciarBorradores, guardarBorradores, versionDeManu, extraerBorradores } from "./borradores.mjs";
 import { iniciarRecordatorios } from "./recordatorios.mjs";
@@ -111,6 +111,17 @@ const archivo = crearArchivoFathom({ log, alGuardar: () => reuniones.correr().ca
 async function atenderMensaje(ev) {
   if (ev.bot_id || ev.user === yo.user_id) return;
   if (ev.subtype && ev.subtype !== "file_share") return;
+  /* Manu le escribe por privado: la charla sigue en #test-julieta (copia de lo que escribió + la respuesta ahí), para
+     que Juan pueda auditar todo (Juan, 10/12). */
+  if (ev.channel_type === "im" && config.canalManu && ev.user === await idDeManu()) {
+    const clavePriv = `${ev.channel}:${ev.ts}`;
+    if (vistos.has(clavePriv)) return;
+    vistos.add(clavePriv);
+    const archivos = (ev.files ?? []).length ? ` _(con ${ev.files.length} archivo(s))_` : "";
+    const copia = await api("chat.postMessage", { channel: config.canalManu, text: `_Manu me escribió por privado:_\n>${String(ev.text ?? "").replace(/\n/g, "\n>")}${archivos}` });
+    await api("chat.postMessage", { channel: ev.channel, text: "te contesto en #test-julieta 🙌" }).catch(() => {});
+    ev = { ...ev, channel: config.canalManu, channel_type: "group", ts: copia.ts, thread_ts: undefined };
+  }
   const clave = `${ev.channel}:${ev.ts}`;
   if (vistos.has(clave)) return;
   vistos.add(clave);

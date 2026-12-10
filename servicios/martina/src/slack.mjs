@@ -5,7 +5,22 @@ import fs from "node:fs";
 import path from "node:path";
 import { config, RAIZ } from "./config.mjs";
 
-export async function api(metodo, datos = {}, { form = false } = {}) {
+/* Lo que Julieta le manda a Manu «por privado» va al canal de prueba con él (#test-julieta), para que Juan pueda
+   auditar todo (Juan, 10/12). Se resuelve acá, así vale para cualquier parte que abra un privado. */
+let manuId = null;
+export async function idDeManu() {
+  if (manuId !== null || !config.canalManu) return manuId;
+  const r = await fetch(`https://slack.com/api/users.lookupByEmail?${new URLSearchParams({ email: config.editorBorradores })}`, { headers: { Authorization: `Bearer ${config.slackBot}` } }).then((x) => x.json()).catch(() => null);
+  if (r?.ok) manuId = r.user.id;
+  return manuId;
+}
+
+export async function api(metodo, datos = {}, opciones = {}) {
+  if (metodo === "conversations.open" && config.canalManu && datos.users && datos.users === await idDeManu()) return { ok: true, channel: { id: config.canalManu } };
+  return apiSlack(metodo, datos, opciones);
+}
+
+async function apiSlack(metodo, datos = {}, { form = false } = {}) {
   const r = await fetch(`https://slack.com/api/${metodo}`, {
     method: "POST",
     headers: {
