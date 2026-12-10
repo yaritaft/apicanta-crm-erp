@@ -44,7 +44,7 @@ function firma(texto: string): string {
 }
 
 /* `para`: de qué es el permiso. El Drive de la wiki usa este mismo cliente y esta misma vuelta (lib/wiki-drive-servidor.ts). */
-export type ParaQue = "youtube" | "drive";
+export type ParaQue = "youtube" | "drive" | "calendario";
 
 export function crearEstado(volver: string, quien?: string, para: ParaQue = "youtube"): string {
   const cuerpo = Buffer.from(JSON.stringify({ n: randomUUID(), exp: Date.now() + 10 * 60_000, v: volver, q: quien, p: para })).toString("base64url");
@@ -63,7 +63,7 @@ export function leerEstado(estado: string | null): { volver: string; quien?: str
     if (Date.now() > d.exp) return null;
     /* Sólo rutas de la app: nada de volver a otro dominio. */
     const volver = typeof d.v === "string" && d.v.startsWith("/") && !d.v.startsWith("//") ? d.v : "/webinars";
-    return { volver, quien: d.q, para: d.p === "drive" ? "drive" : "youtube" };
+    return { volver, quien: d.q, para: d.p === "drive" ? "drive" : d.p === "calendario" ? "calendario" : "youtube" };
   } catch {
     return null;
   }

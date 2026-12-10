@@ -36,6 +36,7 @@ import { Tour } from "./Tour";
 import { ID_ACCIONES_TOPBAR } from "./AccionesTopbar";
 import { useChatEnVivo } from "@/components/ficha/useChatEnVivo";
 import { FotoDePerfil } from "./FotoDePerfil";
+import { MiCalendario } from "./MiCalendario";
 import { Campanita } from "@/components/avisos/Campanita";
 import { AvisoVersion } from "./AvisoVersion";
 import { useAvisoDeTope } from "@/components/avisos/useAvisoDeTope";
@@ -104,7 +105,9 @@ export function Shell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (quienYo) setAplazo({ quien: quienYo, aplazada: fotoAplazadaHoy(quienYo, hoyDelNegocio()) });
   }, [quienYo]);
-  const faltaFoto = datosListos && Boolean(quienYo) && !miFoto && !tablaSinCrear("fotos_perfil") && aplazo?.quien === quienYo && !aplazo.aplazada;
+  /* El calendario va primero (Juan, 10/12): mientras su cartel obligatorio está a la vista, el de la foto espera. */
+  const [calendarioPendiente, setCalendarioPendiente] = useState(false);
+  const faltaFoto = datosListos && Boolean(quienYo) && !miFoto && !tablaSinCrear("fotos_perfil") && aplazo?.quien === quienYo && !aplazo.aplazada && !calendarioPendiente;
   const [cambiarFoto, setCambiarFoto] = useState(false);
   /* Las ventas del embudo de webinar se atan solas a su webinar (por los UTMs de quien compró o por la fecha del último vivo): sin
      eso el embudo, el profit y el ROAS de cada webinar quedan en cero (lib/atar-webinars.ts). Sólo las atan quienes pueden
@@ -359,6 +362,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
               <div className="t-strong truncate" style={{ fontSize: 14 }}>{nombreYo}</div>
               <div className="t-sm t-subtle truncate">{sesion.email ?? estado.ajustes.negocio}</div>
             </div>
+            {!sesion.sinAuth && sesion.email && <MiCalendario email={sesion.email} onPendiente={setCalendarioPendiente} />}
             {!sesion.sinAuth && (
               <IconButton etiqueta="Cerrar sesión" onClick={() => { void salir(); }}>
                 <LogOut size={17} />

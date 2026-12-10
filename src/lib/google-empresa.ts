@@ -56,6 +56,19 @@ export const PERMISOS_EMPRESA = [
   `${G}calendar.readonly`, `${G}gmail.readonly`, `${G}forms.body.readonly`, `${G}forms.responses.readonly`, `${G}contacts.readonly`,
 ];
 
+/** Lo que pide «Conectar mi calendario» (cada persona, 10/12): sólo leer su calendario y saber qué cuenta es. */
+export const PERMISOS_CALENDARIO = ["openid", "email", `${G}calendar.readonly`];
+/** El calendario tiene que ser de la cuenta de la empresa (Juan, 10/12). */
+export const DOMINIO_CALENDARIO = "apicanta.com";
+
+/** El mail de la cuenta de Google que dio el permiso. */
+export async function cuentaDeGoogle(acceso: string): Promise<string | null> {
+  const r = await fetch("https://openidconnect.googleapis.com/v1/userinfo", { headers: { Authorization: `Bearer ${acceso}` }, cache: "no-store", signal: AbortSignal.timeout(ESPERA_MS) }).catch(() => null);
+  if (!r?.ok) return null;
+  const j = (await r.json().catch(() => ({}))) as { email?: string };
+  return j.email?.toLowerCase() ?? null;
+}
+
 /** ¿El permiso guardado deja editar los documentos? (los de antes del 08/12 eran de sólo lectura). */
 export function permiteEditar(permisos: string | null | undefined): boolean {
   return (permisos ?? "").split(/\s+/).includes(PERMISO_EDITAR_DRIVE);
@@ -77,6 +90,8 @@ export function urlDePermiso(cliente: ClienteGoogle, origen: string, permisos: s
   u.searchParams.set("include_granted_scopes", "true");
   u.searchParams.set("prompt", "consent select_account");
   u.searchParams.set("state", estado);
+  /* El de cada persona: Google ofrece primero las cuentas de la empresa (igual se controla a la vuelta). */
+  if (permisos === PERMISOS_CALENDARIO.join(" ")) u.searchParams.set("hd", DOMINIO_CALENDARIO);
   return u.toString();
 }
 

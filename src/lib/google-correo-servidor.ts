@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { conexionDrive, tokenDrive } from "./wiki-drive-servidor";
+import { clienteDe, renovarConCliente } from "./google-empresa";
 
 /* ==================================================================
    Gmail y Calendar de la cuenta de Google de la empresa → Supabase
@@ -161,11 +162,13 @@ interface EventoCalendar {
 
 const RESPUESTA: Record<string, string> = { accepted: "aceptó", declined: "no va", tentative: "tal vez", needsAction: "sin responder" };
 
-export function filaDeEvento(e: EventoCalendar, cuenta: string) {
+export function filaDeEvento(e: EventoCalendar, cuenta: string, persona?: string) {
   const todoElDia = Boolean(e.start?.date && !e.start?.dateTime);
   const fecha = (x?: { dateTime?: string; date?: string }) => x?.dateTime ?? (x?.date ? `${x.date}T00:00:00-03:00` : null);
   return {
-    id: e.id, calendario: "primary", cuenta, titulo: e.summary ?? null,
+    /* El calendario de una persona (lo conectó ella): el mismo evento puede estar en varios calendarios, así que
+       el id lleva de quién es, y cuenta = su mail del ERP (con ése lo ve en el cerebro). */
+    id: persona ? `p:${persona}:${e.id}` : e.id, calendario: persona ? "persona" : "primary", cuenta: persona ?? cuenta, titulo: e.summary ?? null,
     descripcion: e.description ? htmlATexto(e.description).slice(0, TOPE_TEXTO) : null,
     lugar: e.location ?? null, inicio: fecha(e.start), fin: fecha(e.end), todoElDia,
     organizador: e.organizer?.displayName ?? e.organizer?.email ?? null,
@@ -197,16 +200,61 @@ async function pasadaCalendario(db: SupabaseClient, acceso: string, cuenta: stri
     }
     pagina = j.nextPageToken;
   } while (pagina);
-  res.eventos = total;
+  res.eventos += total;
   await guardarEstado(db, "calendar", { desde: arranque });
+}
+
+/* ---------- El calendario de cada persona (Juan, 10/12: «que cada uno conecte su calendario») ---------- */
+
+export interface CalendarioPersonal { email: string; cuenta: string | null; refreshToken: string; desde: string | null }
+
+/** Una pasada por cada calendario conectado: lo que cambió desde la última (la primera, un año atrás y seis meses adelante).
+    Si Google dice que el permiso ya no vale (lo sacó desde su cuenta), queda anotado y la persona lo vuelve a conectar. */
+async function pasadaCalendariosPersonales(db: SupabaseClient, res: ResultadoGoogle) {
+  const cliente = clienteDe("empresa");
+  if (!cliente || cliente.cual !== "empresa") return;
+  const r = await db.from("google_calendarios").select('email, cuenta, "refreshToken", desde');
+  if (r.error) { if (!/does not exist|schema cache/i.test(r.error.message)) res.errores.push(`Calendarios: ${r.error.message}`); return; }
+  for (const c of (r.data ?? []) as CalendarioPersonal[]) {
+    const marcar = (campos: Record<string, unknown>) => db.from("google_calendarios").update({ ultimaPasada: new Date().toISOString(), ...campos }).eq("email", c.email);
+    const t = await renovarConCliente(cliente, c.refreshToken);
+    if ("error" in t) { await marcar({ ultimoError: t.vencido ? "Google ya no da el permiso: hay que volver a conectarlo." : t.error }); continue; }
+    const arranque = new Date().toISOString();
+    const base: Record<string, string> = {
+      singleEvents: "true", maxResults: "2500", showDeleted: "true",
+      timeMin: new Date(Date.now() - 365 * DIA).toISOString(), timeMax: new Date(Date.now() + 180 * DIA).toISOString(),
+      ...(c.desde ? { updatedMin: new Date(new Date(c.desde).getTime() - 3_600_000).toISOString() } : {}),
+    };
+    let pagina: string | undefined; let error: string | null = null;
+    do {
+      const q = new URLSearchParams({ ...base, ...(pagina ? { pageToken: pagina } : {}) });
+      const j = await pedir<{ items?: EventoCalendar[]; nextPageToken?: string }>(t.acceso, `${CALENDAR}/calendars/primary/events?${q}`);
+      if ("error" in j) { error = j.error; break; }
+      const filas = (j.items ?? []).filter((e) => e.id).map((e) => filaDeEvento(e, c.cuenta ?? c.email, c.email));
+      if (filas.length) {
+        const g = await db.from("google_eventos").upsert(filas);
+        if (g.error) { error = g.error.message; break; }
+        res.eventos += filas.length;
+      }
+      pagina = j.nextPageToken;
+    } while (pagina);
+    await marcar(error ? { ultimoError: error } : { ultimoError: null, desde: arranque });
+    if (error) res.errores.push(`Calendario de ${c.email}: ${error}`);
+  }
 }
 
 /* ---------- La pasada ---------- */
 
 export async function pasadaGoogle(db: SupabaseClient): Promise<ResultadoGoogle> {
   const res: ResultadoGoogle = { correos: 0, eventos: 0, buzonCompleto: false, cerebro: null, errores: [] };
+  /* Primero los calendarios de cada persona: no dependen de que esté conectado el Google de la empresa. */
+  await pasadaCalendariosPersonales(db, res);
   const c = await conexionDrive(db);
-  if (!c || c.cliente !== "empresa") { res.errores.push("No está conectado el Google de la empresa."); return res; }
+  if (!c || c.cliente !== "empresa") {
+    res.errores.push("No está conectado el Google de la empresa.");
+    if (res.eventos) { const cerebro = await db.rpc("google_al_cerebro", { p_limite: 400 }); res.cerebro = cerebro.error ? { error: cerebro.error.message } : cerebro.data; }
+    return res;
+  }
   const acceso = await tokenDrive(c.refreshToken, c.cliente);
   if (typeof acceso !== "string") { res.errores.push(acceso.error); return res; }
   const cuenta = c.cuenta ?? "desconocida";

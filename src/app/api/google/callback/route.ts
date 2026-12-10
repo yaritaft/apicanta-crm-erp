@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { nubeServidor } from "@/lib/servidor";
 import { leerEstado } from "@/lib/youtube-analytics";
-import { canjearConCliente, clienteDe } from "@/lib/google-empresa";
+import { canjearConCliente, clienteDe, cuentaDeGoogle, DOMINIO_CALENDARIO } from "@/lib/google-empresa";
 import { cuentaDeDrive } from "@/lib/wiki-drive-servidor";
 
 /* Vuelta de Google con el permiso de la cuenta de la empresa (cliente propio, lib/google-empresa.ts).
@@ -23,6 +23,7 @@ export async function GET(req: Request) {
 
   const cliente = clienteDe("empresa");
   if (!cliente || cliente.cual !== "empresa") return volver("sin-configurar");
+  if (estado?.para === "calendario") return calendarioPersonal(url, origen, estado);
   if (!estado || estado.para !== "drive") return volver("state-invalido");
   if (url.searchParams.get("error")) return volver("cancelado");
   const code = url.searchParams.get("code");
@@ -39,6 +40,37 @@ export async function GET(req: Request) {
   const r = await db.from("drive_conexion").upsert({
     id: "drive", refreshToken: t.refresh, cuenta, cliente: "empresa", permisos: t.permisos ?? null,
     conectadoPor: estado.quien ?? null, conectadoEn: new Date().toISOString(),
+  });
+  return volver(r.error ? "error-base" : "conectado");
+}
+
+/* «Conectar mi calendario» (10/12): cada persona da permiso de sólo lectura a SU calendario. El mail del ERP viaja en el
+   state firmado (lo puso /api/mi-calendario después de comprobar la sesión), así que no se puede conectar a nombre de otro. */
+async function calendarioPersonal(url: URL, origen: string, estado: { volver: string; quien?: string }) {
+  const volver = (resultado: string) => {
+    const destino = new URL(estado.volver || "/mi-panel", origen);
+    destino.searchParams.set("calendario", resultado);
+    return NextResponse.redirect(destino.toString());
+  };
+  const cliente = clienteDe("empresa");
+  if (!cliente || cliente.cual !== "empresa") return volver("sin-configurar");
+  const email = (estado.quien ?? "").toLowerCase();
+  if (!email.includes("@")) return volver("state-invalido");
+  if (url.searchParams.get("error")) return volver("cancelado");
+  const code = url.searchParams.get("code");
+  if (!code) return volver("sin-codigo");
+  const t = await canjearConCliente(cliente, code, origen);
+  if (t.error || !t.acceso) return volver("error-token");
+  if (!t.refresh) return volver("sin-permiso-largo");
+  if (!(t.permisos ?? "").split(/\s+/).some((p) => p.endsWith("/calendar.readonly"))) return volver("sin-calendario");
+  const db = nubeServidor();
+  if (!db) return volver("sin-base");
+  const cuenta = await cuentaDeGoogle(t.acceso);
+  /* Sólo la cuenta de la empresa: con otra no se guarda nada (y el permiso que dio se descarta). */
+  if (!cuenta || !cuenta.endsWith(`@${DOMINIO_CALENDARIO}`)) return volver("otra-cuenta");
+  const r = await db.from("google_calendarios").upsert({
+    email, cuenta, refreshToken: t.refresh, permisos: t.permisos ?? null, conectadoEn: new Date().toISOString(),
+    desde: null, ultimoError: null,
   });
   return volver(r.error ? "error-base" : "conectado");
 }
