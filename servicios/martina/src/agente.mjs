@@ -16,6 +16,7 @@ import { alumnosPorSituacion } from "./situaciones.mjs";
 import { recordar, olvidar, memoriaPara } from "./memoria.mjs";
 import { estiloManu } from "./borradores.mjs";
 import { crearTarea, nuevoIdTarea, proyectosActivos } from "./erp-tareas.mjs";
+import { programar, listar, cancelar, faltaEnRecordatorio } from "./recordatorios.mjs";
 
 const client = new Anthropic();
 
@@ -97,6 +98,8 @@ Cómo usar el ERP:
 - Para borrar: usá pedir_borrar_tarea, que le muestra un botón de confirmación a la persona. Nunca digas que ya se borró
 - Si algo no lo podés hacer (por ejemplo escribir en el ERP mientras no está habilitado), decilo corto y ofrecé la alternativa
 - Contestá con datos concretos y cortos (montos, fechas, nombres), en tu forma de escribir. Si son muchos, resumí ("son 14, te paso las 5 más atrasadas")
+- Los números del negocio (cash collected, revenue, ventas, devoluciones, por cobrar, comisiones, gastos, resultado, ROAS, leads, agendas, alumnos…) los sacás SIEMPRE con numeros_erp: es la cuenta de la app, la misma que ve la gente en la pantalla. Nunca los calcules sumando filas con consultar: las reglas son muchas (día de Argentina, retención de Hotmart, devoluciones confirmadas, reservas) y a mano te va a dar distinto. Si numeros_erp no tiene esa métrica o no anda, decilo; y si igual hacés una cuenta propia, aclarás que es tuya y que puede no coincidir con el ERP
+- Tenés reloj: con programar_recordatorio le mandás a alguien un mensaje a una hora, una vez o todos los días hasta una fecha (sigue andando aunque nadie te escriba). Si te piden recordatorios o seguimiento diario, programalos vos (con la tarea atada si la hay) y confirmá corto cuándo van a llegar; no lo derives a otra persona
 
 Mencionar: cuando le hablás a alguien del equipo o lo nombrás para que le llegue el aviso (sobre todo en canales), escribí @ y su código, por ejemplo "@p3 cómo venís con lo de la llamada?" (de una, sin "che" casi siempre). Se convierte solo en la mención de Slack.
 
@@ -120,6 +123,19 @@ const HERRAMIENTAS = [
     name: "alumnos_por_situacion",
     description: "Cuántos alumnos hay activos, en reserva, pausados, egresados y de baja, con LA regla de la app (la misma que las pantallas: cruza Follow Up, ventas y cuotas, sin límite de filas). Usala SIEMPRE para cualquier pregunta de alumnos activos, bajas, reservas o egresados, en vez de contar a mano con consultar. Con 'situacion' te lista hasta 50 de esa situación (y 'buscar' filtra por nombre, plan o cohorte).",
     input_schema: { type: "object", properties: { situacion: { type: "string", enum: ["activo", "reserva", "pausado", "egresado", "baja"] }, buscar: { type: "string" } }, additionalProperties: false },
+  },
+  {
+    name: "numeros_erp",
+    description: "LOS números del negocio tal cual los muestra el ERP (Dashboard): Cash Collected, devoluciones, Revenue, ventas, tasa de cobro, por cobrar, vencido, comisiones, gastos, resultado, ROAS, leads, agendas, alumnos… El ERP los calcula con su propia cuenta (hora de Argentina, retención de Hotmart, devoluciones confirmadas, reservas) y con los permisos de quien te escribe. Usala SIEMPRE para cualquier número que esté en el ERP, en vez de sumar filas con consultar. Sin 'ids' te devuelve todas las métricas del período; para Cash Collected trae además el detalle (lo que entró, lo devuelto y los cobros de antes que se acreditaron en el período).",
+    input_schema: {
+      type: "object", additionalProperties: false, required: ["desde", "hasta"],
+      properties: {
+        desde: { type: "string", description: "AAAA-MM-DD (día de Argentina)." },
+        hasta: { type: "string", description: "AAAA-MM-DD, inclusive. Para «este mes»: del 1 a hoy." },
+        programa: { type: "string", description: "Opcional: el programa (tipo de producto) para filtrar, como en el Dashboard." },
+        ids: { type: "array", items: { type: "string" }, description: "Opcional: ids de métricas (c_cc = Cash Collected, c_devoluciones, c_tasa, c_porcobrar, c_vencido…). Vacío = todas." },
+      },
+    },
   },
   {
     name: "mis_permisos",
@@ -187,13 +203,17 @@ const HERRAMIENTAS = [
     name: "crear_tarea",
     description: "Crea una tarea en el ERP directamente (cuando te lo piden explícito, no para lo que sale de un audio: eso va con proponer_tareas).",
     input_schema: {
-      type: "object", additionalProperties: false, required: ["nombre"],
+      type: "object", additionalProperties: false, required: ["nombre", "responsables", "inicio", "fecha", "prioridad", "prioridadConfirmada"],
       properties: {
         nombre: { type: "string" },
         descripcion: { type: "string" },
-        responsables: { type: "array", items: { type: "string" }, description: "Ids de la tabla equipo (eq_…)." },
-        fecha: { type: "string", description: "AAAA-MM-DD" },
+        responsables: { type: "array", items: { type: "string" }, description: "Ids de la tabla equipo (eq_…). Al menos uno." },
+        inicio: { type: "string", description: "Fecha de inicio AAAA-MM-DD. Obligatoria." },
+        fecha: { type: "string", description: "Fecha de fin AAAA-MM-DD. Obligatoria: si no te la dijeron, preguntala antes de crear." },
+        horaInicio: { type: "string", description: "HH:MM o vacío." },
+        horaFin: { type: "string", description: "HH:MM o vacío." },
         prioridad: { type: "string", enum: ["urgent", "high", "normal", "low"] },
+        prioridadConfirmada: { type: "boolean", description: "true sólo si quien te la pidió dijo o confirmó la prioridad." },
         proyectoId: { type: "string", description: "Id del proyecto; si no lo sabés, dejalo vacío y va al proyecto por defecto." },
       },
     },
@@ -284,6 +304,35 @@ const CREAR_TAREAS = {
   input_schema: { type: "object", additionalProperties: false, required: ["tareas"], properties: { tareas: { type: "array", items: TAREA_DIRECTA } } },
 };
 
+const RECORDATORIOS = [
+  {
+    name: "programar_recordatorio",
+    description: "Programa un recordatorio que le mandás vos por privado a una persona, a una hora (de Argentina), una vez o todos los días / días hábiles hasta una fecha. Tenés reloj: corre en el servidor aunque nadie te escriba. Si es el seguimiento de una tarea, pasá tareaId: cuando la tarea se completa, deja de sonar solo. El texto es el mensaje tal cual le va a llegar, con tu tono (ej. «che, cómo venís con el testeo de Julieta?»).",
+    input_schema: {
+      type: "object", additionalProperties: false, required: ["para", "texto", "dia", "hora", "repetir", "hasta", "tareaId"],
+      properties: {
+        para: { type: "string", description: "Código de la persona (p1, p2…) o «yo» para quien te escribe." },
+        texto: { type: "string" },
+        dia: { type: "string", description: "Día del primero, AAAA-MM-DD." },
+        hora: { type: "string", description: "HH:MM de Argentina." },
+        repetir: { type: "string", enum: ["no", "diario", "habiles"] },
+        hasta: { type: "string", description: "Último día, AAAA-MM-DD (obligatorio si se repite; vacío si no)." },
+        tareaId: { type: "string", description: "Id de la tarea del ERP que sigue, o vacío." },
+      },
+    },
+  },
+  {
+    name: "ver_recordatorios",
+    description: "Los recordatorios programados que siguen activos (de una persona o de todos).",
+    input_schema: { type: "object", additionalProperties: false, properties: { para: { type: "string", description: "Código (p1…), «yo» o vacío para todos." } } },
+  },
+  {
+    name: "cancelar_recordatorio",
+    description: "Apaga un recordatorio programado (el id sale de ver_recordatorios).",
+    input_schema: { type: "object", additionalProperties: false, required: ["id"], properties: { id: { type: "integer" } } },
+  },
+];
+
 const MEMORIA = [
   {
     name: "recordar",
@@ -368,6 +417,41 @@ export async function ejecutar(nombre, entrada, ctx) {
   if (nombre === "olvidar") {
     const slackId = ctx.codigo.get(String(entrada.persona ?? "").trim().toLowerCase()) ?? null;
     return { ok: olvidar({ slackId, texto: entrada.texto }) };
+  }
+  if (nombre === "programar_recordatorio" || nombre === "ver_recordatorios") {
+    const quien = String(entrada.para ?? "").trim().toLowerCase();
+    const slackId = !quien ? null : quien === "yo" ? ctx.slackId : ctx.codigo.get(quien);
+    if (quien && !slackId) return { error: "Decime a quién: código p1, p2… o «yo»." };
+    if (nombre === "ver_recordatorios") return { recordatorios: await listar(slackId) };
+    const p = ctx.equipoSlack.find((x) => x.id === slackId);
+    /* Nivel 1: sólo les escribís a quienes te prueban; al resto se lo pasa Manu. */
+    if (config.soloPara.length && !config.soloPara.includes(String(p?.mail ?? "").toLowerCase()))
+      return { error: `Por ahora no le escribo directo a ${p?.nombre ?? "esa persona"}: el recordatorio se lo puede programar a Manu para que le avise él.` };
+    const e = { ...entrada, repetir: entrada.repetir || "no", hasta: entrada.hasta || null };
+    const falta = faltaEnRecordatorio(e);
+    if (falta.length) return { error: `No lo programé, falta: ${falta.join(", ")}.` };
+    const r = await programar({ para: slackId, paraNombre: p?.nombre ?? ctx.nombre, texto: e.texto, dia: e.dia, hora: e.hora, repetir: e.repetir,
+      hasta: e.hasta, tareaId: entrada.tareaId || null, creadoPor: ctx.nombre });
+    if (r.ok) ctx.cambios.push(`programó el recordatorio ${r.id}`);
+    return r;
+  }
+  if (nombre === "cancelar_recordatorio") return await cancelar(entrada.id);
+  if (nombre === "numeros_erp") {
+    if (!yo) return { error: "Esta persona no tiene cuenta en el ERP: no puedo pedirle números a su nombre." };
+    const q = new URLSearchParams({ desde: entrada.desde ?? "", hasta: entrada.hasta ?? "" });
+    if (entrada.programa) q.set("programa", entrada.programa);
+    if (entrada.ids?.length) q.set("ids", entrada.ids.join(","));
+    try {
+      const r = await fetch(`${config.erpUrl}/api/martina/metricas?${q}`, {
+        headers: { Authorization: `Bearer ${config.supabaseServicio}`, "X-Sesion": await yo.token() },
+        signal: AbortSignal.timeout(55_000),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) return { error: d.error ?? `El ERP no contestó (HTTP ${r.status}).` };
+      /* Sin ids van todas: sin la explicación de cada una, para no llenarte de texto. */
+      if (!entrada.ids?.length) d.kpis = (d.kpis ?? []).map(({ ayuda: _a, ...k }) => k);
+      return { ...d, nota: "Estos son LOS números del ERP (los mismos de la pantalla). Dalos tal cual; si querés explicar, usá el detalle que trae, no los rehagas." };
+    } catch (e) { return { error: `No pude pedirle los números al ERP: ${e.message}` }; }
   }
   if (nombre === "buscar_en_canales") {
     if (!ctx.buscarCanales) return { error: "No tenés acceso a lo de los canales con esta persona." };
@@ -463,10 +547,14 @@ export async function ejecutar(nombre, entrada, ctx) {
 
   ctx.tablas.add("tareas");
   if (nombre === "crear_tarea") {
+    /* Las mismas reglas que crear_tareas (Juan, 10/12: Julieta creó «testearte» sin fecha por este camino). */
+    const falta = faltaEnTarea(entrada, (c) => /^eq_[a-z0-9_]+$/.test(c));
+    if (falta.length) return { error: `No la creé, falta: ${falta.join(", ")}. Preguntáselo y volvé a intentar.` };
     const proyectoId = entrada.proyectoId || config.proyectoPorDefecto;
     if (!proyectoId) return { error: "No sé en qué proyecto crearla. Buscá el proyecto en la tabla proyectos o preguntale a la persona." };
     const fila = { id: nuevoIdTarea(), proyectoId, nombre: entrada.nombre, descripcion: entrada.descripcion ?? "",
-      responsables: entrada.responsables ?? [], fecha: entrada.fecha || null, prioridad: entrada.prioridad ?? "normal",
+      responsables: [...new Set(entrada.responsables)], inicio: entrada.inicio, fecha: entrada.fecha,
+      horaInicio: entrada.horaInicio || null, horaFin: entrada.horaFin || null, prioridad: entrada.prioridad ?? "normal",
       origen: "martina", creadoPor: ctx.miembroId ?? null };
     const r = await yo.pedir("tareas", { method: "POST", body: fila, prefer: "return=representation" });
     const err = limpiarResultado(r);
@@ -563,10 +651,10 @@ ${config.nivel < 2 ? estiloManu() : ""}`;
     const a = await base.pedir("rpc/mi_acceso", { method: "POST", body: {} }).catch(() => null);
     miembroId = a?.ok ? a.datos?.miembroId ?? null : null;
   }
-  const ctx = { base, propuestas: [], borrados: [], tablas: new Set(), cambios: [], nombre: persona.nombre, miembroId,
+  const ctx = { base, propuestas: [], borrados: [], tablas: new Set(), cambios: [], nombre: persona.nombre, miembroId, slackId,
     codigo, equipoSlack, autonomo: Boolean(directo), esAudio, audios, fuente: fuente || (lugar === "canal" ? "canal" : "privado"),
     buscarCanales: esDirector ? buscarCanales : null, cerebro, cambiosDocs };
-  const herramientas = [...HERRAMIENTAS.filter((h) => !(directo && h.name === "proponer_tareas")), ...MEMORIA, ...(base && cerebro ? HERR_CEREBRO : []),
+  const herramientas = [...HERRAMIENTAS.filter((h) => !(directo && h.name === "proponer_tareas")), ...MEMORIA, ...RECORDATORIOS, ...(base && cerebro ? HERR_CEREBRO : []),
     ...(base && cambiosDocs ? [HERR_BUSCAR_EXACTO, HERR_CAMBIOS] : []),
     ...(directo ? [CREAR_TAREAS] : []), ...(esDirector && buscarCanales ? [BUSCAR_CANALES] : [])];
   const uso = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0 };

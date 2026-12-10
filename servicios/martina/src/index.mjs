@@ -5,6 +5,7 @@ import { config, enLista, faltantes, hoyAR } from "./config.mjs";
 import { api, bajarArchivo, conectar, equipoDeSlack } from "./slack.mjs";
 import { iniciarMemoria } from "./memoria.mjs";
 import { iniciarBorradores, guardarBorradores, versionDeManu, extraerBorradores } from "./borradores.mjs";
+import { iniciarRecordatorios } from "./recordatorios.mjs";
 import { esAudio, transcribir, prepararAudio } from "./audio.mjs";
 import { atender, TABLAS_DE_CANAL } from "./agente.mjs";
 import { cuentaDe, comoPersona, hayBase } from "./base.mjs";
@@ -46,6 +47,12 @@ log(`Soy ${yo.user} (${yo.user_id}) en ${yo.team}. Modelo: ${config.modelo}. Bas
 
 await iniciarMemoria({ elEquipo, log });
 await iniciarBorradores({ log });
+/* Recordatorios programados: cada minuto manda los que tocan, por privado y una línea por mensaje (como escribe ella). */
+iniciarRecordatorios({ log, enviar: async (slackId, texto) => {
+  const dm = await api("conversations.open", { users: slackId });
+  if (!dm.channel?.id) throw new Error(`no pude abrir el privado con ${slackId}`);
+  for (const parte of String(texto).split("\n").map((l) => l.trim()).filter(Boolean)) await api("chat.postMessage", { channel: dm.channel.id, text: parte });
+} });
 
 const vistos = new Set();
 const rutinas = crearRutinas({ api, elEquipo, log });

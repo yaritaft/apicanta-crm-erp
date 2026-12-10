@@ -103,7 +103,8 @@ export function comoPersona(email) {
     try { datos = texto ? JSON.parse(texto) : null; } catch { datos = texto; }
     return { ok: r.ok, status: r.status, datos, total: r.headers.get("content-range")?.split("/")[1] ?? null };
   }
-  return { email, pedir };
+  /* La sesión de la persona, para pedirle al ERP algo con sus permisos (/api/martina/metricas). */
+  return { email, pedir, token: () => tokenDe(email) };
 }
 
 /* ---------- el catálogo de tablas (nombres y columnas, no datos) ---------- */
