@@ -377,7 +377,7 @@ export function DetalleTarea({ id, onCerrar }: { id: ID; onCerrar: () => void })
             </OpcionPop>
           )}
           <OpcionPop onClick={() => { cambiar({ privada: !t.privada }); cerrarEdit(); }}>
-            <span>{t.privada ? "Que la vean también los del proyecto" : "Hacerla privada (sólo quienes participan)"}</span>
+            <span>{t.privada ? "Abrirla al proyecto" : "Hacerla privada"}</span>
           </OpcionPop>
           <span className="bt2-menu-sep" />
           <OpcionPop onClick={() => {
