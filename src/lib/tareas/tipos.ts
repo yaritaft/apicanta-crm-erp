@@ -332,12 +332,38 @@ export function normalizarHora(txt: string): string | null {
 }
 export const esDe = (t: Pick<Tarea, "responsables">, miembro: ID | undefined | null) => !!miembro && t.responsables.includes(miembro);
 
-/* ---------- Visibilidad (la misma regla que la RLS) ---------- */
+/* ---------- Visibilidad (la misma regla que la RLS: supabase/tareas-quien-ve.sql) ----------
+   Manu, 11/12: «las tareas que yo agrego y que son mías, ¿las puede ver todo el mundo? La del pony la ve
+   Aldana». Antes una tarea sin «privada» la veía TODO el equipo, y nadie la marcaba: ni la app ni Julieta.
+   Ahora nadie ve lo que no le toca por defecto:
+   - los dueños, todo;
+   - quien participa: la creó, es responsable, tiene acceso o la sigue;
+   - los miembros del proyecto (miembros o su dueño), salvo que la tarea sea privada.
+   Para que la vea alguien más, se lo suma como seguidor o al proyecto. */
 
-export function veLaTarea(t: Tarea, yo: ID | undefined | null, esDueno: boolean): boolean {
-  if (esDueno || !t.privada) return true;
+/** ¿Participa de la tarea? (la creó, es responsable, tiene acceso o la sigue) */
+export function participaDe(t: Pick<Tarea, "creadoPor" | "responsables" | "acceso" | "seguidores">, yo: ID | undefined | null): boolean {
   if (!yo) return false;
   return t.creadoPor === yo || t.responsables.includes(yo) || t.acceso.includes(yo) || t.seguidores.includes(yo);
+}
+
+/** ¿Es del proyecto? (miembro o su dueño) */
+export function esDelProyecto(p: Pick<Proyecto, "duenoId" | "miembros"> | null | undefined, yo: ID | undefined | null): boolean {
+  return !!yo && !!p && (p.duenoId === yo || (p.miembros ?? []).includes(yo));
+}
+
+export function veLaTarea(t: Tarea, yo: ID | undefined | null, esDueno: boolean, proyecto?: Pick<Proyecto, "duenoId" | "miembros"> | null): boolean {
+  if (esDueno) return true;
+  if (participaDe(t, yo)) return true;
+  return !t.privada && esDelProyecto(proyecto, yo);
+}
+
+/** En palabras, quiénes la ven (para el detalle de la tarea). */
+export function quienesLaVen(t: Pick<Tarea, "privada">, proyecto?: Pick<Proyecto, "duenoId" | "miembros" | "tipo"> | null): string {
+  const delProyecto = !t.privada && proyecto && proyecto.tipo !== "personal" && ((proyecto.miembros ?? []).length > 0);
+  return delProyecto
+    ? "La ven quienes participan, los miembros del proyecto y los dueños"
+    : "La ven sólo quienes participan (la creó, es responsable, tiene acceso o la sigue) y los dueños";
 }
 
 /* ---------- Objetivos: avance contra tiempo ---------- */
@@ -466,6 +492,14 @@ export function armarDesdePlantilla(
     id: proyectoId, slug, nombre, descripcion: p.descripcion, color: p.color, icono: "folder", tipo: "proyecto",
     areas: p.areas, plantillaId: p.id, inicio, fin, duenoId: creadoPor ?? null, miembros: [], estado: "activo", orden: Date.now(),
   };
+  /* Los miembros del proyecto son todos los que tienen una tarea en él: así cada uno ve el proyecto entero
+     (y no sólo lo suyo), sin abrirlo a todo el equipo. */
+  const miembros = new Set<ID>(creadoPor ? [creadoPor] : []);
+  for (const t of plantilla.tareas) {
+    const resp = t.responsable ? resolverResponsable(t.responsable) : undefined;
+    if (resp) miembros.add(resp);
+  }
+  proyecto.miembros = [...miembros];
   const tareas: Tarea[] = plantilla.tareas.map((t, i) => {
     const desde = sumarDiasA(fechaEvento, t.dia);
     const resp = t.responsable ? resolverResponsable(t.responsable) : undefined;

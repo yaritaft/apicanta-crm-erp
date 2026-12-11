@@ -56,7 +56,8 @@ export const config = {
   erpUrl: (env.MARTINA_ERP_URL || "https://apicanta-erp.vercel.app").replace(/\/$/, ""),
   /* Escribir tareas en el ERP (crear, editar, borrar, aprobar). Apagado hasta publicar /tareas:
      si no, las tareas y sus avisos de la campanita apuntan a una pantalla que la gente no tiene. */
-  escribeERP: env.MARTINA_ESCRIBE_ERP === "1",
+  /* En un ensayo (MARTINA_ENSAYO=1) nunca escribe en el ERP: las pruebas no dejan datos en las tablas reales. */
+  escribeERP: env.MARTINA_ESCRIBE_ERP === "1" && env.MARTINA_ENSAYO !== "1",
   /* Proyecto donde caen las tareas que no dicen de qué proyecto son. */
   proyectoPorDefecto: env.MARTINA_PROYECTO || "",
   mailsSlack: leerJson(path.join(RAIZ, "mails-slack.json")),

@@ -928,7 +928,11 @@ export async function ejecutar(nombre, entrada, ctx) {
   ctx.tablas.add("tareas");
   if (nombre === "crear_tarea") {
     /* Las mismas reglas que crear_tareas (Juan, 10/12: Julieta creó «testearte» sin fecha por este camino). */
-    const falta = faltaEnTarea(entrada, (c) => /^eq_[a-z0-9_]+$/.test(c));
+    /* El responsable tiene que existir en Equipo (11/12: con sólo mirar la forma del id entró «eq_manuel», que no es nadie,
+       y la tarea quedó sin dueño real). */
+    const eq = await yo.pedir("equipo", { query: "select=id&limit=500" });
+    const ids = new Set((Array.isArray(eq.datos) ? eq.datos : []).map((m) => m.id));
+    const falta = faltaEnTarea(entrada, (c) => ids.size ? ids.has(c) : /^eq_[a-z0-9_]+$/.test(c));
     if (falta.length) return { error: `No la creé, falta: ${falta.join(", ")}. Preguntáselo y volvé a intentar.` };
     const proyectoId = entrada.proyectoId || config.proyectoPorDefecto;
     if (!proyectoId) return { error: "No sé en qué proyecto crearla. Buscá el proyecto en la tabla proyectos o preguntale a la persona." };

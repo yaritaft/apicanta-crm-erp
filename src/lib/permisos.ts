@@ -430,7 +430,7 @@ const RUTAS: [string, AreaId | "equipo" | "comun"][] = [
   ["/ajustes", "ajustes"],
   ["/documentacion", "ajustes"],
   /* Proyectos y tareas (Julieta, 12/2026): de todo el equipo, no de un área. "comun" = la usa entera quien entra a la app con
-     alguna área; un tipo que no ve nada, tampoco ve esto. Qué tareas ve cada uno lo decide la tarea (privada, responsables). */
+     alguna área; un tipo que no ve nada, tampoco ve esto. Qué tareas ve cada uno lo decide la tarea: quien participa, los del proyecto y los dueños (lib/tareas/tipos.ts veLaTarea). */
   ["/tareas", "comun"],
 ];
 

@@ -12,7 +12,7 @@ import { relativo } from "@/lib/format";
 import { accionesTareas as A } from "@/lib/tareas/acciones";
 import {
   TIPOS, bloqueaA, bloqueos, calendarioDe, diasEntre, estaAtrasada, estaCerrada, fechaLarga, fechaRelativa, haceCiclo, infoEstado, infoPrioridad,
-  sinTildes, textoRecurrencia, type Tarea, type TipoTarea,
+  quienesLaVen, sinTildes, textoRecurrencia, type Tarea, type TipoTarea,
 } from "@/lib/tareas/tipos";
 import type { Recurrencia } from "@/lib/tareas/tipos";
 import type { Adjunto, Comentario, ID } from "@/lib/types";
@@ -171,6 +171,8 @@ export function DetalleTarea({ id, onCerrar }: { id: ID; onCerrar: () => void })
               <h2>{nombreVisible}{t.privada && <CandadoPrivada tam={17} />}</h2>
             </button>
           )}
+          {/* Quién la ve, dicho siempre (Manu, 11/12: no se sabía que la del pony la veía todo el equipo). */}
+          <p className="bt2-quien-ve"><CandadoPrivada tam={12} />{quienesLaVen(t, proyecto)}</p>
 
           <div className="bt2p-lista">
             <Propiedad icono={IcoProp.estado} etiqueta="Estado">
@@ -375,7 +377,7 @@ export function DetalleTarea({ id, onCerrar }: { id: ID; onCerrar: () => void })
             </OpcionPop>
           )}
           <OpcionPop onClick={() => { cambiar({ privada: !t.privada }); cerrarEdit(); }}>
-            <span>{t.privada ? "Hacerla visible para el equipo" : "Hacerla privada"}</span>
+            <span>{t.privada ? "Que la vean también los del proyecto" : "Hacerla privada (sólo quienes participan)"}</span>
           </OpcionPop>
           <span className="bt2-menu-sep" />
           <OpcionPop onClick={() => {

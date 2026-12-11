@@ -2,8 +2,8 @@
 
 /* Lo que leen todas las pantallas de tareas, sacado del store en un solo lugar:
    quién soy (mi id de Equipo), si soy dueño, el hoy del negocio, el equipo con sus
-   fotos y las tareas que me toca ver (las privadas ajenas no, salvo a un dueño; la base
-   ya las filtra con RLS, esto lo repite para la app sin nube). */
+   fotos y las tareas que me toca ver (las de los demás no, salvo que participe, sea del
+   proyecto o sea dueño; la base ya las filtra con RLS, esto lo repite para la app sin nube). */
 import { useMemo } from "react";
 import { useAcceso } from "@/lib/acceso";
 import { hoyDelNegocio } from "@/lib/seguimiento";
@@ -26,7 +26,10 @@ export function useDatosTareas() {
     return fuera;
   }, [e.fotosPerfil, e.equipo]);
 
-  const tareas = useMemo(() => (e.tareas ?? []).filter((t) => veLaTarea(t, yo, esDueno)), [e.tareas, yo, esDueno]);
+  const tareas = useMemo(() => {
+    const proy = new Map((e.proyectos ?? []).map((p) => [p.id, p] as const));
+    return (e.tareas ?? []).filter((t) => veLaTarea(t, yo, esDueno, proy.get(t.proyectoId)));
+  }, [e.tareas, e.proyectos, yo, esDueno]);
   const porId = useMemo(() => new Map(tareas.map((t) => [t.id, t] as const)), [tareas]);
   const proyectos = useMemo(() => [...(e.proyectos ?? [])]
     .filter((p) => p.estado !== "archivado" && (p.tipo !== "personal" || esDueno || p.duenoId === yo))

@@ -315,7 +315,9 @@ async function pasarAlERP(t, quien) {
   const yo = await erpDe(quien);
   if (!yo) return "sin cuenta";
   const resp = t.responsable ? await miembroDelERP(yo, t.responsable) : null;
-  const fila = { id: t.id, proyectoId: t.proyectoId || config.proyectoPorDefecto, nombre: t.titulo, descripcion: t.detalle ?? "",
+  /* Quien aprueba queda como creador: una tarea la ve quien participa (11/12), y sin creador no la vería ni él. */
+  const creadoPor = await miembroDelERP(yo, quien);
+  const fila = { id: t.id, creadoPor, proyectoId: t.proyectoId || config.proyectoPorDefecto, nombre: t.titulo, descripcion: t.detalle ?? "",
     responsables: resp ? [resp] : [], fecha: t.fecha || null, prioridad: t.prioridad ?? "normal",
     origen: t.origen === "audio" || t.origen === "reunion" ? t.origen : "martina", propuestaDe: t.propuestaDe ?? null, adjuntos: t.adjuntos ?? [] };
   const r = await yo.pedir("tareas", { method: "POST", body: fila, prefer: "return=minimal" });
