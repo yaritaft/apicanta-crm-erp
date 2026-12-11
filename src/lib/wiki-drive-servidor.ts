@@ -106,11 +106,14 @@ export async function carpetaDeDrive(acceso: string, id: string): Promise<{ id: 
 }
 
 /** «Todo el Drive» (la carpeta `root`): Mi unidad, más lo compartido con la cuenta y las unidades compartidas,
-    cada uno como una carpeta más. */
+    cada uno como una carpeta más. 11/12: lo de Mi unidad va adentro de «Mi unidad», como en Drive (antes quedaba
+    suelto arriba, mezclado con «Compartido conmigo» y «Unidades compartidas»). */
 export const TODO_EL_DRIVE = "root";
 export const COMPARTIDO = "Compartido conmigo";
 export const UNIDADES = "Unidades compartidas";
+export const MIA = "Mi unidad";
 /** Los ids de las carpetas que no existen en Drive y arma la wiki para agrupar. */
+export const ID_MIA = "__mia";
 export const ID_COMPARTIDO = "__compartido";
 export const ID_UNIDADES = "__unidades";
 
@@ -247,7 +250,7 @@ export async function recorrer(acceso: string, raiz: string): Promise<Recorrido 
   const caminoDe = (id: string, vistas = new Set<string>()): PasoCamino[] | null => {
     if (memo.has(id)) return memo.get(id)!;
     let out: PasoCamino[] | null;
-    if (id === raizId) out = [];
+    if (id === raizId) out = esTodo ? [{ id: ID_MIA, nombre: MIA }] : [];
     else if (vistas.has(id)) out = null; // un ciclo (no debería pasar): se corta
     else if (unidades.has(id)) out = esTodo ? [{ id: ID_UNIDADES, nombre: UNIDADES }, { id, nombre: unidades.get(id)! }] : null;
     else {

@@ -68,13 +68,13 @@ test("todo el Drive: Mi unidad, compartido conmigo y unidades compartidas, sin r
   assert.ok(!("error" in r));
   assert.equal(r.completo, true);
   const porId = new Map(r.encontrados.map((e) => [e.archivo.id, e.grupo]));
-  assert.equal(porId.get("raiz-doc"), null);                       // Mi unidad, suelto (y el atajo no lo repite)
-  assert.equal(porId.get("v1"), "Ventas");
+  assert.equal(porId.get("raiz-doc"), "Mi unidad");                // suelto en Mi unidad (y el atajo no lo repite)
+  assert.equal(porId.get("v1"), "Mi unidad / Ventas");
   assert.equal(porId.get("s1"), "Compartido conmigo / De Santi");
   assert.equal(porId.get("cmp-doc"), "Compartido conmigo");
   assert.equal(porId.get("oculto"), "Compartido conmigo / De Santi / Alumno X"); // sólo se ve recorriendo la compartida
   assert.equal(porId.get("d1"), "Unidades compartidas / Equipo / Contratos");
-  assert.equal(porId.get("lejano"), "Ventas");                     // un atajo a algo que no está en otro lado cuenta donde está el atajo
+  assert.equal(porId.get("lejano"), "Mi unidad / Ventas");                     // un atajo a algo que no está en otro lado cuenta donde está el atajo
   assert.ok(!porId.has("video"));
   assert.equal(r.encontrados.length, new Set(r.encontrados.map((e) => e.archivo.id)).size);
 }));
@@ -84,8 +84,8 @@ test("sin límite de profundidad y con el camino de carpetas entero (id y nombre
   const r = await recorrer("tok", TODO_EL_DRIVE);
   assert.ok(!("error" in r));
   const hondo = r.encontrados.find((e) => e.archivo.id === "hondo")!;
-  assert.deepEqual(hondo.camino.map((p) => p.id), ["n1", "n2", "n3", "n4", "n5", "n6"]);
-  assert.equal(hondo.grupo, "1. Uno / 2. Dos / 3. Tres / 4. Cuatro / 5. Cinco / 6. Seis");
+  assert.deepEqual(hondo.camino.map((p) => p.id), ["__mia", "n1", "n2", "n3", "n4", "n5", "n6"]);
+  assert.equal(hondo.grupo, "Mi unidad / 1. Uno / 2. Dos / 3. Tres / 4. Cuatro / 5. Cinco / 6. Seis");
   const d1 = r.encontrados.find((e) => e.archivo.id === "d1")!;
   assert.deepEqual(d1.camino.map((p) => p.id), ["__unidades", "drv1", "d-carpeta"]);
 }));
