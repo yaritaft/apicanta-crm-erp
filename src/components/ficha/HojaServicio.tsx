@@ -8,7 +8,7 @@ import { estaAfuera } from "@/lib/reanudar-accesos";
 import { SesionesZoom } from "@/components/contratos/SesionesZoom";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
-  BadgeCheck, Briefcase, Cake, CalendarCheck, CalendarClock, CalendarDays, CalendarPlus, Contact, CreditCard, FileSignature, Flag, GraduationCap,
+  BadgeCheck, Briefcase, Cake, CalendarCheck, CalendarClock, CalendarDays, CalendarPlus, Contact, CreditCard, FileClock, FileSignature, Flag, GraduationCap,
   Hash, HeartHandshake, Home, IdCard, KeyRound, Layers, Link2, Mail, MapPin, MessageSquareText, Phone, PhoneCall, PhoneMissed, Plus,
   Pencil, Repeat2, ShieldCheck, Signal, StickyNote, Timer, Trash2, UserRound, Users, Video,
 } from "lucide-react";
@@ -19,7 +19,9 @@ import { CeldaEditable } from "@/components/crm-tabla/CeldaEditable";
 import { DatosExtra } from "@/components/ui/CamposExtra";
 import { EditarAlumno, VentaDelAlumno } from "@/components/alumnos/Servicio";
 import { useGestos } from "@/components/alumnos/Seguimiento";
-import { contenidoCliente, useEdicionCliente } from "@/components/cs/edicionCliente";
+import { contenidoCliente, PastillaVigencia, useEdicionCliente } from "@/components/cs/edicionCliente";
+import { Adjuntos } from "@/components/adjuntos/Adjuntos";
+import { eleccionDeVigencia, VIGENCIAS_A_MANO, type VigenciaAMano } from "@/lib/vigencia-contrato";
 import { RespuestasDelReporte } from "@/components/cs/ReportesDelCliente";
 import { EnlaceDeReporte } from "@/components/cs/EnlaceDeReporte";
 import { useToast } from "@/components/ui/Toast";
@@ -31,7 +33,7 @@ import { BienvenidaAlumno } from "@/components/contratos/BienvenidaAlumno";
 import { esVentaDeBaja } from "@/lib/contratos-de-baja";
 import { AvisoAlumnoRepetido } from "./AvisoAlumnoRepetido";
 import { NotaDeCharla } from "./NotaDeCharla";
-import { notaDeSeguimiento } from "@/lib/nota-de-charla";
+import { comentariosDeSeguimiento } from "@/lib/nota-de-charla";
 import { diaDeNegocio } from "@/lib/dia-negocio";
 import { SimulacrosAlumno } from "@/components/simulacros/Simulacros";
 import { ConsultasAlumno } from "@/components/consultas/Consultas";
@@ -53,7 +55,7 @@ import {
   EDITOR_CLIENTE, estadosDeResell, filasClientes, filasResells, followUpDelTestimonio, MOTOR_CLIENTES, POR_QUE_NO_CLIENTE, testimonioDeBaja, valorEditableCliente, type ClaveCliente,
   type FilaCliente,
 } from "@/lib/clientes-cs";
-import { configSeguimiento, diasEntre, formatoDia, hoyDelNegocio, sumarDias, terminoElServicio, textoDeAtraso } from "@/lib/seguimiento";
+import { configSeguimiento, diasDeContactoDe, diasEntre, formatoDia, hoyDelNegocio, sumarDias, terminoElServicio, textoDeAtraso } from "@/lib/seguimiento";
 import { DIAS_PARA_RENOVAR, etapaDelFollowUp, ETAPAS_DEL_ALUMNO } from "@/lib/panel-servicio";
 import { sinTildes } from "@/lib/crm";
 import { INGRESOS_COMUNIDAD } from "@/lib/angelo";
@@ -204,9 +206,8 @@ function HojaDeUnServicio({ e, p, f, venta, producto, conChat, reserva }: {
   const soloMira = nivelEn(acceso, "alumnos") < 1;
   const puedeAlumno = puedeEditar(acceso, "alumnos") && !soloMira;
   const hoy = hoyDelNegocio();
-  const notasDeSeguimiento = useMemo(() => p.comentarios
-    .flatMap((c) => { const n = notaDeSeguimiento(c.texto); return n ? [{ c, n }] : []; })
-    .sort((a, b) => b.c.creadoEn.localeCompare(a.c.creadoEn)), [p.comentarios]);
+  /* Las notas de «Comentar el de hoy» y todo lo que Servicio dejó en el chat de la ficha, con sus capturas (Liliana, 11/12): una sola fuente. */
+  const notasDeSeguimiento = useMemo(() => comentariosDeSeguimiento(p.comentarios, e.equipo), [p.comentarios, e.equipo]);
   const cfg = configSeguimiento(e.ajustes.seguimiento);
   const filas = useMemo(() => filasClientes(e, hoy), [e, hoy]);
   const { listas, opcionesDe, sugerenciasDe, guardar } = useEdicionCliente(filas, hoy);
@@ -229,6 +230,14 @@ function HojaDeUnServicio({ e, p, f, venta, producto, conChat, reserva }: {
   const etapaPipeline = etapaDelAlumno(etapas, alumno);
 
   /* ---------- Un dato de Customer Success: se ve y, si se puede, se corrige ahí ---------- */
+  const diasContacto = useMemo(() => diasDeContactoDe(f.seg).slice().reverse(), [f.seg]);
+  /* Qué pasa con un contrato vencido: se guarda junto con el fin de contrato al que corresponde (si renueva, vuelve a «Vigente»). */
+  const elegirVigencia = (v: VigenciaAMano | null) => {
+    const cuando = new Date().toISOString();
+    acciones.guardarSeguimiento(f.id, (s, quien): SeguimientoAlumno => ({ ...s, ...eleccionDeVigencia(v, f.egreso), actualizadoEn: cuando, actualizadoPor: quien }),
+      () => `Estado del contrato: ${v ?? "sin definir"}.`);
+    toast(`Contrato de ${f.nombre}: ${v ?? "vencido, sin definir"}.`);
+  };
   const dato = (clave: ClaveCliente, cuenta = CUENTAN.includes(clave)) => {
     const col = MOTOR_CLIENTES.columna[clave];
     const editor = EDITOR_CLIENTE[clave];
@@ -561,9 +570,38 @@ function HojaDeUnServicio({ e, p, f, venta, producto, conChat, reserva }: {
           <Bloque>
             {dato("followUp")}
             {dato("estadoAlumno", false)}
+            {/* Liliana (11/12): entre el estado del alumno y el contacto inicial. Vigente y Finalizado salen solos; vencido, se elige qué pasa. */}
+            <Fila icono={<FileClock size={15} />} rotulo="Estado del contrato"
+              ayuda={f.vigencia.aMano ? "Venció: elegí si tiene garantía extendida o si está en seguimiento para agendar la llamada" : "Sale solo: vigente hasta el fin del acceso, finalizado con el outboarding"}>
+              <span className="hs-vigencia">
+                <PastillaVigencia v={f.vigencia} hoy={hoy} />
+                {puede && f.vigencia.aMano && (
+                  <span className="hs-progreso">
+                    {VIGENCIAS_A_MANO.map((v) => {
+                      const elegido = f.vigencia.texto === v;
+                      return (
+                        <button key={v} type="button" className="hs-progreso__paso" aria-pressed={elegido}
+                          onClick={() => elegirVigencia(elegido ? null : v)} title={elegido ? "Clic para dejarlo sin definir" : undefined}>
+                          {v}
+                        </button>
+                      );
+                    })}
+                  </span>
+                )}
+              </span>
+            </Fila>
             {dato("contactoInicial", false)}
             {dato("contactoSemana", false)}
             {dato("ultimoContacto", false)}
+            {/* Cada día que se lo contactó queda (Liliana, 11/12): contactarlo hoy no borra el de ayer. */}
+            <Fila icono={<CalendarCheck size={15} />} rotulo="Días de contacto" ayuda="Cada día que se lo contactó; el de hoy no borra los anteriores">
+              {diasContacto.length === 0 ? <span className="hs-guion">—</span> : (
+                <span className="hs-dias" title={diasContacto.map((d) => formatoDia(d, hoy)).join(", ")}>
+                  {diasContacto.slice(0, 8).map((d) => <span key={d} className="hs-dias__dia t-num">{formatoDia(d, hoy)}</span>)}
+                  {diasContacto.length > 8 && <span className="t-subtle t-sm">y {diasContacto.length - 8} más</span>}
+                </span>
+              )}
+            </Fila>
             <FilaServicio icono={ICONO.proximo} rotulo="Próximo contacto" detalle={sinSeguimiento ?? hastaQueArranque ?? desdeLaApp}>
               {sinSeguimiento ? <span className="hs-guion">No le toca</span>
                 : <span className="t-num">{formatoDia(f.proximo, hoy)}<span className="t-subtle"> · {textoDeAtraso(f.atraso).toLowerCase()}</span></span>}
@@ -593,9 +631,18 @@ function HojaDeUnServicio({ e, p, f, venta, producto, conChat, reserva }: {
             {notasDeSeguimiento.length === 0
               ? <p className="hs-nada">Todavía no hay comentarios de seguimiento.{puede ? " Con «Comentar el de hoy» queda lo que hablaron, con fecha y fotos si hace falta." : ""}</p>
               : notasDeSeguimiento.map(({ c, n }) => (
-                <FilaTexto key={c.id} icono={<MessageSquareText size={15} />}
-                  rotulo={`${formatoDia(diaDeNegocio(c.creadoEn), hoy)} · ${c.autor || "Sin autor"}${n.tipo === "Charla" ? "" : ` · ${n.tipo}`}`}
-                  texto={[n.texto, c.adjuntos?.length ? `📎 ${c.adjuntos.length} ${c.adjuntos.length === 1 ? "archivo" : "archivos"} en el chat` : "", n.avisados ? `Avisó a ${n.avisados.replace(/@/g, "").trim()}` : ""].filter(Boolean).join("\n") || "(sin texto)"} />
+                <div key={c.id} className="hs-fila hs-fila--texto">
+                  <span className="hs-fila__rot">
+                    <span className="hs-fila__ico" aria-hidden><MessageSquareText size={15} /></span>
+                    <span>{`${formatoDia(diaDeNegocio(c.creadoEn), hoy)} · ${c.autor || "Sin autor"}${!n ? " · en el chat" : n.tipo === "Charla" ? "" : ` · ${n.tipo}`}`}</span>
+                  </span>
+                  <div className="hs-fila__val">
+                    <div className="hs-nota">
+                      {[n ? n.texto : c.texto.trim(), n?.avisados ? `Avisó a ${n.avisados.replace(/@/g, "").trim()}` : ""].filter(Boolean).join("\n") || (c.adjuntos?.length ? null : "(sin texto)")}
+                      {c.adjuntos?.length ? <Adjuntos lista={c.adjuntos} /> : null}
+                    </div>
+                  </div>
+                </div>
               ))}
           </BloqueServicio>
           <Bloque titulo="Comentarios generales">

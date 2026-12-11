@@ -349,9 +349,12 @@ test("los números del servicio salen de los mismos datos", () => {
   assert.deepEqual(p.numeros.reportando, { si: 0, de: 1 }, "Atrasada es la única con el dato del reporte, y está inactiva");
   /* Contactos en los últimos 30 días: vence (15/10), termino (12/10), atrasada (25/09) y sinfirma (15/10). */
   assert.deepEqual(p.numeros.contactados30, { si: 4, de: 6 });
-  assert.equal(p.numeros.casosDeExito, 0);
+  /* Casos de éxito = los testimonios cargados (Liliana, 11/12: «son 219»), no los Follow Up «Caso de éxito». */
+  assert.equal(p.numeros.casosDeExito, (estado().testimonios ?? []).length);
   assert.equal(p.numeros.testimoniosConVideo, 0);
-  assert.equal(p.numeros.renovacionesMes, 1, "«Resuelta» renovó el 09/10, este mes; la cancelada y las abiertas no cuentan");
+  /* «Renovaron» sale de las compras (lib/renovaciones.ts, Liliana 11/12), no de las llamadas de resell: acá nadie compró dos veces. */
+  assert.equal(p.numeros.renovaron, 0);
+  assert.equal(p.numeros.renovacionesMes, 0, "las llamadas de resell solas ya no cuentan");
 });
 
 /* ---------- La Cartera como tabla (TablaCs, 21/10) ---------- */

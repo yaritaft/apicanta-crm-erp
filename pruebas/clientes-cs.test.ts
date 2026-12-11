@@ -278,7 +278,7 @@ test("las 29 columnas de Lili van en su orden y las claves no se repiten", () =>
   assert.deepEqual(titulos.slice(0, 29), [
     "N.º de alumno", "Nombre y apellido", "Fecha de inicio", "Fecha de egreso", "Edad", "Stack", "Teléfono", "DNI", "Domicilio", "Mail", "Programa",
     "Plan de pago", "Duración", "Sesión con el mentor", "Comentarios", "Contacto inicial", "Contacto semana", "Acceso", "Follow-up", "Reporte semanal",
-    "Último contacto", "Garantía", "Acceso WhatsApp", "Acceso Zoom", "Acceso Wibo", "Contrato firmado", "País", "Closer", "Estado del contrato",
+    "Último contacto", "Garantía", "Acceso WhatsApp", "Acceso Zoom", "Acceso Wibo", "Contrato firmado", "País", "Closer", "Firma del contrato",
   ]);
   assert.deepEqual(titulos.slice(29), ["CV", "LinkedIn", "Responsable del CV y LinkedIn"]);
   assert.equal(new Set(COLUMNAS_CLIENTES.map((c) => c.clave)).size, COLUMNAS_CLIENTES.length);

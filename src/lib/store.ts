@@ -9,7 +9,7 @@ import type {
 } from "./types";
 import type { CampoOpcionesCrm, ChatLectura, ConfigSeguimiento, FotoPerfil, GrupoWppResumen, Resell, RevisionCv, SeguimientoAlumno, Testimonio } from "./types";
 import { lecturaAlLeer, recibidosAlLlegar } from "./chat-equipo";
-import { configSeguimiento, seguimientoVacio } from "./seguimiento";
+import { configSeguimiento, conDiasDeContacto, seguimientoVacio } from "./seguimiento";
 import { resellNormal, retiroDelTestimonioAgendado, seguimientoCompleto, siguienteNumero, testimonioNormal } from "./clientes-cs";
 import { revisionCvNormal } from "./revision-cv";
 import type { PagadoPorFuera } from "./types";
@@ -2601,7 +2601,8 @@ export const acciones = {
     const base = existente ? seguimientoCompleto(existente, cfg) : seguimientoVacio(alumnoId, cfg);
     const antes = base.numero === null ? { ...base, numero: siguienteNumero(e.seguimientos ?? []) } : base;
     const quien = firma(e);
-    const despues = cambio(antes, quien);
+    /* Si el cambio trae un contacto, su día queda anotado para siempre (lib/seguimiento.ts → conDiasDeContacto; Liliana, 11/12). */
+    const despues = conDiasDeContacto(antes, cambio(antes, quien));
     const estado = estadoTrasFollowUp(e, alumno, existente?.followUp, despues.followUp);
     const { lista, nuevo } = registrar(e, "alumno", alumnoId, alumno.nombre, "actualizo", detalle(despues) + (estado?.texto ?? ""));
     guardar({ ...e, seguimientos: [...(e.seguimientos ?? []).filter((s) => s.alumnoId !== alumnoId), despues], actividad: lista, ...(estado ? { alumnos: estado.alumnos } : {}) });
@@ -2731,7 +2732,9 @@ export const acciones = {
       const ids = new Set(nuevas.map((x) => x.id));
       return [...nuevas, ...(actuales ?? []).filter((x) => !ids.has(x.id))];
     };
-    /* La ficha es una por alumno: la del alumno gana sobre la que ya había. */
+    /* La ficha es una por alumno: la del alumno gana sobre la que ya había. Los días de contacto de antes no se pierden. */
+    const segPrevio = new Map((e.seguimientos ?? []).map((s) => [s.alumnoId, s] as const));
+    lote = { ...lote, seguimientos: lote.seguimientos.map((s) => conDiasDeContacto(segPrevio.get(s.alumnoId), s)) };
     const porAlumno = new Set(lote.seguimientos.map((s) => s.alumnoId));
     const { lista, nuevo } = registrar(e, "config", "seguimiento", "Seguimiento de alumnos", "actualizo", lote.detalle);
     guardar({

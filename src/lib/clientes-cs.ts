@@ -15,6 +15,7 @@ import { esVentaDeBaja } from "./contratos-de-baja";
 import { SITUACION_ALUMNO, situacionDelAlumno, terminoElServicio, type SituacionAlumno } from "./situacion-alumno";
 import { alumnoDeResell, indiceDeAlumnos } from "./resell-alumno";
 import { estadosDeResell, resellNoSePresento, resellResuelto } from "./resell-estado";
+import { eleccionDeVigencia, estadoDelContrato, GARANTIA_EXTENDIDA, SEGUIMIENTO_PARA_LLAMADA, vigenciaAMano, type EstadoDelContrato } from "./vigencia-contrato";
 import type {
   Alumno, ConfigSeguimiento, Contacto, Cuota, EstadoApp, ID, ListasCs, PausaServicio, Resell, SeguimientoAlumno, SesionUnoAUno, Testimonio, Venta,
 } from "./types";
@@ -511,6 +512,8 @@ export interface FilaCliente {
   estadoAlumno: string;
   /* En qué está de verdad (lib/situacion-alumno.ts): la regla única con la que se cuentan los activos en toda la app. */
   situacionAlumno: SituacionAlumno;
+  /* El estado del contrato hoy: vigente, garantía extendida, en seguimiento para agendar llamada, vencido o finalizado (lib/vigencia-contrato.ts). */
+  vigencia: EstadoDelContrato;
   etapa: string;
   /* Cómo viene su testimonio: el estado del video, o dónde va la llamada, o «Sin testimonio». */
   testimonio: string;
@@ -641,6 +644,7 @@ export function filasClientes(e: EstadoApp, hoy: string): FilaCliente[] {
       /* Lo que se ve y se filtra es la situación de verdad (Outboarding o la venta de baja dicen «Baja», la reserva dice «Reserva»):
          así el atajo «Activos» trae lo mismo que cuenta. Elegir un estado en la celda sigue escribiendo el campo del alumno. */
       estadoAlumno: SITUACION_ALUMNO[situacionAlumno].texto, situacionAlumno,
+      vigencia: estadoDelContrato({ situacion: situacionAlumno, egreso: enReserva ? null : egreso, seg }, hoy),
       etapa: (a.etapaServicioId ? etapas.get(a.etapaServicioId) : undefined) ?? primeraEtapa,
       testimonio: testimonio ? testimonio.estadoVideo || followUpDelTestimonio(testimonio, situacionAlumno === "baja") || SIN_TESTIMONIO : SIN_TESTIMONIO,
     };
@@ -654,7 +658,7 @@ export type ClaveCliente =
   | "programa" | "plan" | "duracion" | "mentor" | "comentarios" | "contactoInicial" | "contactoSemana" | "acceso"
   | "followUp" | "reporte" | "ultimoContacto" | "garantia" | "wpp" | "zoom" | "wibo" | "contrato" | "pais" | "closer"
   | "estadoContrato" | "cv" | "linkedin" | "responsableCv" | "semanasSin" | "proximo" | "cadencia" | "estadoAlumno"
-  | "etapa" | "testimonio";
+  | "etapa" | "testimonio" | "vigencia";
 
 const meses = (n: number | null) => (n === null ? "" : `${n} ${n === 1 ? "mes" : "meses"}`);
 const sesiones = (n: number | null) => (n === null ? "" : `${n} ${n === 1 ? "sesión" : "sesiones"}`);
@@ -698,7 +702,9 @@ export const COLUMNAS_CLIENTES: ColumnaCs<FilaCliente, ClaveCliente>[] = [
   { clave: "pais", titulo: "País", grupo: "Datos", valores: (f) => uno(f.pais), ancho: 130 },
   { clave: "closer", titulo: "Closer", grupo: "Programa", valores: (f) => uno(f.closer), ancho: 140,
     ayuda: "Quién lo cerró: sale de la venta del alumno." },
-  { clave: "estadoContrato", titulo: "Estado del contrato", grupo: "Contrato", valores: (f) => uno(f.estadoContrato), ancho: 170 },
+  /* «Estado del contrato» es el de su vigencia (abajo, Liliana 11/12); este es dónde quedó la firma (enviado, Drive, PandaDoc). */
+  { clave: "estadoContrato", titulo: "Firma del contrato", grupo: "Contrato", valores: (f) => uno(f.estadoContrato), ancho: 170,
+    ayuda: "Dónde quedó el contrato firmado: enviado, subido a Drive, firmado en PandaDoc." },
   { clave: "cv", titulo: "CV", grupo: "CV y LinkedIn", valores: (f) => [f.cv ? "Corregido" : "Pendiente"], ancho: 100 },
   { clave: "linkedin", titulo: "LinkedIn", grupo: "CV y LinkedIn", valores: (f) => [f.linkedin ? "Corregido" : "Pendiente"], ancho: 100 },
   { clave: "responsableCv", titulo: "Responsable del CV y LinkedIn", grupo: "CV y LinkedIn", valores: (f) => uno(f.responsableCv), ancho: 150 },
@@ -710,6 +716,8 @@ export const COLUMNAS_CLIENTES: ColumnaCs<FilaCliente, ClaveCliente>[] = [
   { clave: "estadoAlumno", titulo: "Estado del alumno", grupo: "Seguimiento", valores: (f) => [f.estadoAlumno], ancho: 120 },
   { clave: "etapa", titulo: "Etapa del servicio", grupo: "Seguimiento", valores: (f) => uno(f.etapa), ancho: 150 },
   { clave: "testimonio", titulo: "Testimonio", grupo: "Seguimiento", valores: (f) => [f.testimonio], ancho: 150 },
+  { clave: "vigencia", titulo: "Estado del contrato", grupo: "Contrato", valores: (f) => [f.vigencia.texto], orden: (f) => `${f.vigencia.id} ${f.vigencia.hasta ?? ""}`, ancho: 210,
+    ayuda: "Vigente hasta el fin del programa; ya vencido: garantía extendida, en seguimiento para agendar llamada o sin definir; Finalizado cuando se hizo el outboarding." },
 ];
 
 /* Las que se ven de entrada: las 29 de Lili, en su orden, y al final el CV y el LinkedIn. */
@@ -721,7 +729,7 @@ export const VISIBLES_CLIENTES: ClaveCliente[] = [
 /* Las columnas de a una tarea: se ve lo de cada cosa sin correr la tabla. «Todas» son las 32 de la planilla de Lili. */
 export const JUEGOS_CLIENTES: { id: string; nombre: string; claves: readonly ClaveCliente[] }[] = [
   { id: "seguimiento", nombre: "Seguimiento", claves: ["numero", "nombre", "programa", "followUp", "ultimoContacto", "proximo", "reporte", "telefono"] },
-  { id: "accesos", nombre: "Accesos y contrato", claves: ["numero", "nombre", "programa", "acceso", "wpp", "zoom", "wibo", "contrato", "estadoContrato"] },
+  { id: "accesos", nombre: "Accesos y contrato", claves: ["numero", "nombre", "programa", "vigencia", "acceso", "wpp", "zoom", "wibo", "contrato", "estadoContrato"] },
   { id: "datos", nombre: "Datos", claves: ["numero", "nombre", "pais", "edad", "stack", "dni", "domicilio", "email", "telefono"] },
   { id: "todas", nombre: "Todas", claves: VISIBLES_CLIENTES },
 ];
@@ -747,7 +755,7 @@ export const EDITOR_CLIENTE: Partial<Record<ClaveCliente, EditorCliente>> = {
   domicilio: "texto", email: "texto", otrosMails: "texto", programa: "ficha", plan: "sugerencias", duracion: "texto", mentor: "opciones", comentarios: "largo",
   contactoInicial: "fecha", contactoSemana: "fecha", acceso: "opciones", followUp: "opciones", reporte: "ficha", ultimoContacto: "fecha",
   garantia: "sugerencias", wpp: "si-no", zoom: "si-no", wibo: "si-no", contrato: "opciones", pais: "sugerencias", closer: "sugerencias",
-  estadoContrato: "opciones", cv: "si-no", linkedin: "si-no", responsableCv: "sugerencias", estadoAlumno: "opciones",
+  estadoContrato: "opciones", cv: "si-no", linkedin: "si-no", responsableCv: "sugerencias", estadoAlumno: "opciones", vigencia: "opciones",
 };
 
 /* Por qué una columna no se corrige a mano: lo dice al pasar el mouse. */
@@ -875,6 +883,13 @@ export function escrituraCliente(f: FilaCliente, clave: ClaveCliente, valor: str
       return !v || CONTRATOS.includes(c) ? seg({ contratoFirmado: c }) : { tipo: "no", motivo: "El contrato está «Firmado», «Pendiente» o «No se realizaba contrato»." };
     }
     case "estadoContrato": return seg({ estadoContrato: valorDeLista(v, listas.estadosContrato) });
+    case "vigencia": {
+      /* Vigente y Finalizado salen solos (fechas y outboarding): a mano se elige sólo qué pasa con uno ya vencido (lib/vigencia-contrato.ts). */
+      if (!f.vigencia.aMano) return { tipo: "no", motivo: f.vigencia.id === "finalizado" ? "Finalizado sale solo del outboarding (o de la baja)." : f.vigencia.id === "vigente" ? `Está vigente hasta el ${f.vigencia.hasta}: se elige qué pasa recién cuando vence.` : "Se elige cuando el contrato ya venció." };
+      const elegido = vigenciaAMano(v);
+      if (v && !elegido) return { tipo: "no", motivo: `Elegí «${GARANTIA_EXTENDIDA}» o «${SEGUIMIENTO_PARA_LLAMADA}».` };
+      return seg(eleccionDeVigencia(elegido, f.egreso), elegido ?? "sin definir");
+    }
     case "responsableCv": return seg({ responsableCv: v });
     case "wpp": return seg({ accesoWhatsapp: v === SI }, v === SI ? "Sí" : "No");
     case "zoom": return seg({ accesoZoom: v === SI }, v === SI ? "Sí" : "No");
@@ -907,6 +922,7 @@ export function valorEditableCliente(f: FilaCliente, clave: ClaveCliente): strin
     case "pais": return f.pais;
     case "closer": return f.closer;
     case "estadoAlumno": return f.estadoAlumno;
+    case "vigencia": return f.vigencia.id === "garantia" || f.vigencia.id === "seguimiento" ? f.vigencia.texto : "";
     case "wpp": return f.wpp ? SI : NO;
     case "zoom": return f.zoom ? SI : NO;
     case "wibo": return f.wibo ? SI : NO;

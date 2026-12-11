@@ -17,9 +17,11 @@ import { useAcceso } from "@/lib/acceso";
 import { useParamsURL } from "@/lib/useParamsURL";
 import { nivelDeRuta } from "@/lib/permisos";
 import { formatoDia, hoyDelNegocio, sumarDias } from "@/lib/seguimiento";
+import { CampoFecha } from "@/components/ui/Campos";
+import { PastillaVigencia } from "@/components/cs/edicionCliente";
 import {
   COLUMNAS_CARTERA, coincideCartera, ETAPAS_DEL_ALUMNO, MOTOR_CARTERA, ORDEN_CARTERA, ORDEN_ETAPAS_CARTERA, ORDEN_LISTA, panelDeServicio,
-  renglonesCartera, VISIBLES_CARTERA, VISIBLES_LISTA, type ClaveCartera, type ContratoPendiente,
+  contactadosElDia, renglonesCartera, VISIBLES_CARTERA, VISIBLES_LISTA, type ClaveCartera, type ContratoPendiente,
   FIJADOS_POR_DEFECTO, mismoFollowUp, validarFijados, type EtapaAlumnoId, type RenglonCartera, type SeccionServicio,
 } from "@/lib/panel-servicio";
 import type { ColumnaCs } from "@/lib/tabla-cs";
@@ -88,7 +90,7 @@ export function PanelServicio({ miembro, viendoOtro }: { miembro: MiembroEquipo;
   const { acceso } = useAcceso();
   const gestos = useGestos();
   const abrirFicha = useAbrirFicha();
-  const [v, cambiar] = useParamsURL({ lista: "", etapa: "", base: "", fu: "", contacto: "", prog: "" });
+  const [v, cambiar] = useParamsURL({ lista: "", etapa: "", base: "", fu: "", contacto: "", prog: "", vig: "", ren: "" });
   const sinAlumno = useSinAlumno();
   const [ahora, setAhora] = useState(() => Date.now());
   useEffect(() => { const t = window.setInterval(() => setAhora(Date.now()), 60000); return () => window.clearInterval(t); }, []);
@@ -118,10 +120,20 @@ export function PanelServicio({ miembro, viendoOtro }: { miembro: MiembroEquipo;
   const fijadosPref = usePreferencia("panel-servicio:fijados", validarFijados);
   const fijados = fijadosPref.valor ?? FIJADOS_POR_DEFECTO;
   const fijado = !lista && !etapa && v.fu ? v.fu : undefined;
-  /* «Contactados hoy / ayer»: a quién le habló, para volver a cargar la charla y el Follow Up. */
+  /* «Contactados hoy / ayer / el día…»: a quién le habló, para volver a cargar la charla y el Follow Up. Cada día cuenta por separado:
+     volver a contactar hoy a alguien no lo saca de ayer (lib/panel-servicio.ts → contactadosElDia; Liliana, 11/12). */
   const ayer = sumarDias(hoy, -1);
-  const contactadoEl = !lista && !etapa && !fijado ? (v.contacto === "hoy" ? hoy : v.contacto === "ayer" ? ayer : undefined) : undefined;
-  const contactadosEl = (dia: string) => panel.cartera.filter((f) => (f.ultimoContacto ?? "").slice(0, 10) === dia).length;
+  const diaElegido = /^\d{4}-\d{2}-\d{2}$/.test(v.contacto) && v.contacto <= hoy ? v.contacto : undefined;
+  const contactadoEl = !lista && !etapa && !fijado ? (v.contacto === "hoy" ? hoy : v.contacto === "ayer" ? ayer : diaElegido) : undefined;
+  const contactadosEl = (dia: string) => contactadosElDia(panel.cartera, dia);
+  /* Un día del calendario que es hoy o ayer prende su atajo. */
+  const elegirDia = (d: string) => {
+    const contacto = !d ? null : d === hoy ? "hoy" : d === ayer ? "ayer" : d;
+    cambiar({ contacto, fu: null, lista: null, etapa: null, ren: null }, lista ? TABLA_LIMPIA : PRIMERA_HOJA);
+    if (contacto) irACartera();
+  };
+  /* «Renovaron»: los alumnos con más de una compra de un programa (lib/renovaciones.ts). */
+  const soloRenovaron = !lista && !etapa && !fijado && !contactadoEl && v.ren === "1";
   const opcionesFollowUp = useMemo(() => {
     const deLaLista = listasCs(e.ajustes.seguimiento).followUps;
     const cargados = panel.cartera.map((f) => f.followUp).filter((x) => x && !deLaLista.some((o) => mismoFollowUp(o, x)));
@@ -134,11 +146,14 @@ export function PanelServicio({ miembro, viendoOtro }: { miembro: MiembroEquipo;
   };
   /* Un Follow Up fijado trae a TODOS los que lo tienen, estén o no en servicio: «Agendar para resell» casi siempre es de alguien
      que ya terminó, y con la base «en servicio» no aparecía (Lili, 24/10: «no se me actualiza el filtro»). */
-  const renglonesTodos = useMemo(() => renglonesCartera(lista || fijado || contactadoEl ? panel.cartera : base, lista, etapa, fijado, contactadoEl),
-    [panel, base, lista, etapa, fijado, contactadoEl]);
+  const renglonesTodos = useMemo(() => renglonesCartera(lista || fijado || contactadoEl || soloRenovaron ? panel.cartera : base, lista, etapa, fijado, contactadoEl, soloRenovaron),
+    [panel, base, lista, etapa, fijado, contactadoEl, soloRenovaron]);
   /* «Se les termina el contrato» por programa (Lili, 19/11): el viejo, el Downsell y el nuevo no se tratan igual. Sólo vale dentro de esa lista. */
   const prog = lista?.id === "renovar" ? v.prog : "";
-  const renglones = useMemo(() => (prog ? renglonesTodos.filter((r) => familiasParaFiltrar(r.programa).includes(prog)) : renglonesTodos), [renglonesTodos, prog]);
+  /* Y los vencidos, por lo que se está haciendo con cada uno (Liliana, 11/12): garantía extendida, en seguimiento o sin definir. */
+  const vig = lista?.id === "renovar" ? lista.porVigencia?.find((x) => x.id === v.vig)?.id : undefined;
+  const renglones = useMemo(() => renglonesTodos.filter((r) => (!prog || familiasParaFiltrar(r.programa).includes(prog))
+    && (!vig || ((r.item?.dias ?? 0) < 0 && r.item?.vigencia === vig))), [renglonesTodos, prog, vig]);
   const irACartera = () => window.setTimeout(() => document.getElementById("ps-cartera")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
 
   /* Alumnos con dos fichas (el mismo teléfono, otro mail; Lili, 22/10). Se abre la ficha que tiene más historia: ahí está
@@ -194,6 +209,8 @@ export function PanelServicio({ miembro, viendoOtro }: { miembro: MiembroEquipo;
       case "ultimoContacto": return dia(f?.ultimoContacto, false, <span className="t-subtle">Sin registro</span>);
       case "proximo": return dia(f?.proximo, Boolean(f?.proximo && f.proximo < hoy));
       case "reporte": return <Recorte texto={f?.reporte ?? ""} />;
+      case "vigencia": return f ? <PastillaVigencia v={f.vigencia} hoy={hoy} /> : NADA;
+      case "compras": return f && f.compras ? <span className="t-num" title={f.renovaciones ? `Renovó ${f.renovaciones === 1 ? "una vez" : `${f.renovaciones} veces`}` : "Una sola compra"}>{f.compras}</span> : NADA;
       case "email": return <Recorte texto={f?.email || r.item?.email || ""} />;
       case "telefono":
         return (
@@ -218,6 +235,8 @@ export function PanelServicio({ miembro, viendoOtro }: { miembro: MiembroEquipo;
       case "ultimoContacto": return f?.ultimoContacto || null;
       case "proximo": return f?.proximo || null;
       case "reporte": return f?.reporte ?? "";
+      case "vigencia": return f ? `${f.vigencia.texto}${f.vigencia.hasta ? ` (${f.vigencia.hasta})` : ""}` : "";
+      case "compras": return f ? f.compras : null;
       case "telefono": return f?.telefono || r.item?.telefono || "";
       case "email": return f?.email || r.item?.email || "";
     }
@@ -266,7 +285,7 @@ export function PanelServicio({ miembro, viendoOtro }: { miembro: MiembroEquipo;
                   <React.Fragment key={s.id}>
                   <button
                     type="button" className={`ps-tarea${activa ? " ps-tarea--on" : ""}`} aria-pressed={activa} title={s.regla}
-                    onClick={() => { cambiar({ lista: activa ? null : s.id, etapa: null, fu: null, prog: null }, TABLA_LIMPIA); if (!activa) irACartera(); }}
+                    onClick={() => { cambiar({ lista: activa ? null : s.id, etapa: null, fu: null, prog: null, vig: null, ren: null }, TABLA_LIMPIA); if (!activa) irACartera(); }}
                   >
                     <span className="ps-ico" style={{ "--tono": t.tono } as React.CSSProperties}>{t.icono}</span>
                     <span className="ps-tarea__txt">
@@ -292,6 +311,21 @@ export function PanelServicio({ miembro, viendoOtro }: { miembro: MiembroEquipo;
                       })}
                     </div>
                   )}
+                  {s.porVigencia && s.porVigencia.length > 0 && (
+                    <div className="ps-tarea__progs" role="group" aria-label={`${s.titulo}: los vencidos, por estado del contrato`}>
+                      <span className="ps-tarea__rot" aria-hidden>Vencidos</span>
+                      {s.porVigencia.map((x) => {
+                        const on = activa && vig === x.id;
+                        return (
+                          <button key={x.id} type="button" className={`ps-rs__chip ps-tes__chip ps-vig ps-vig--${x.id}`} aria-pressed={on}
+                            title={`${x.texto}: ${x.n} ${x.n === 1 ? "alumno" : "alumnos"} con el contrato vencido. Tocá para ver sólo esos.`}
+                            onClick={() => { cambiar({ lista: s.id, etapa: null, fu: null, vig: on ? null : x.id }, TABLA_LIMPIA); if (!on) irACartera(); }}>
+                            <span className="ps-vig__punto" aria-hidden />{x.id === "vencido" ? "Sin definir" : x.texto} <b>{x.n}</b>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                   </React.Fragment>
                 );
               })}
@@ -310,11 +344,16 @@ export function PanelServicio({ miembro, viendoOtro }: { miembro: MiembroEquipo;
             <Avance tono="brand" hecho={num.reportando.si} total={num.reportando.de} izquierda="Mandan el reporte" derecha={pct(num.reportando.si, num.reportando.de)} />
           </div>
           <div className="ps-nums__chicos">
-            <button type="button" className="ps-nums__chico" title="Con el Follow Up en caso de éxito" onClick={() => { cambiar({ lista: null, etapa: "exito", base: "todos", fu: null }); irACartera(); }}>
+            <Link href="/alumnos?seccion=testimonios" className="ps-nums__chico"
+              title={`Uno por cada testimonio cargado: consiguieron el trabajo (${num.casosDeExito} testimonios de ${num.casosDeExitoAlumnos} alumnos). Tocá para verlos.`}>
               <b className="t-num">{num.casosDeExito}</b>Casos de éxito
-            </button>
+            </Link>
             <Link href="/alumnos?seccion=testimonios" className="ps-nums__chico" title="Testimonios con el video cargado"><b className="t-num">{num.testimoniosConVideo}</b>Testimonios</Link>
-            <Link href="/alumnos?seccion=resells" className="ps-nums__chico" title="Resells que renovaron este mes"><b className="t-num">{num.renovacionesMes}</b>Renovaron</Link>
+            <button type="button" className="ps-nums__chico" aria-pressed={soloRenovaron}
+              title={`Alumnos con más de una compra de un programa: renovaron o hicieron un upgrade${num.renovacionesMes ? ` (${num.renovacionesMes} este mes)` : ""}. Tocá para verlos.`}
+              onClick={() => { cambiar({ lista: null, etapa: null, fu: null, contacto: null, base: "todos", ren: soloRenovaron ? null : "1" }, lista ? TABLA_LIMPIA : PRIMERA_HOJA); if (!soloRenovaron) irACartera(); }}>
+              <b className="t-num">{num.renovaron}</b>Renovaron
+            </button>
           </div>
         </section>
       </div>
@@ -349,7 +388,7 @@ export function PanelServicio({ miembro, viendoOtro }: { miembro: MiembroEquipo;
             return (
               <span key={fu} className={`ps-fijado${on ? " ps-fijado--on" : ""}`}>
                 <button type="button" aria-pressed={on} title={`Los alumnos con el Follow Up «${fu}»`}
-                  onClick={() => { cambiar({ fu: on ? null : fu, lista: null, etapa: null, contacto: null }, lista ? TABLA_LIMPIA : PRIMERA_HOJA); if (!on) irACartera(); }}>
+                  onClick={() => { cambiar({ fu: on ? null : fu, lista: null, etapa: null, contacto: null, ren: null }, lista ? TABLA_LIMPIA : PRIMERA_HOJA); if (!on) irACartera(); }}>
                   <b className={cuenta === 0 ? "ps-fijado__cero" : undefined}>{cuenta}</b>{fu}
                 </button>
                 <button type="button" className="ps-fijado__sacar" aria-label={`Desfijar «${fu}»`} title="Desfijar" onClick={() => desfijar(fu)}><X size={12} /></button>
@@ -362,12 +401,25 @@ export function PanelServicio({ miembro, viendoOtro }: { miembro: MiembroEquipo;
             return (
               <span key={cual} className={`ps-fijado ps-fijado--contacto${on ? " ps-fijado--on" : ""}`}>
                 <button type="button" aria-pressed={on} title={`Los alumnos que marcaste «Lo contacté» ${cual}: para cargar cómo fue cada charla y su Follow Up`}
-                  onClick={() => { cambiar({ contacto: on ? null : cual, fu: null, lista: null, etapa: null }, lista ? TABLA_LIMPIA : PRIMERA_HOJA); if (!on) irACartera(); }}>
+                  onClick={() => { cambiar({ contacto: on ? null : cual, fu: null, lista: null, etapa: null, ren: null }, lista ? TABLA_LIMPIA : PRIMERA_HOJA); if (!on) irACartera(); }}>
                   <CalendarCheck size={12} aria-hidden /><b className={cuenta === 0 ? "ps-fijado__cero" : undefined}>{cuenta}</b>{cual === "hoy" ? "Contactados hoy" : "Ayer"}
                 </button>
               </span>
             );
           })}
+          {/* Cualquier otro día, con el calendario (Liliana, 11/12: «cuántos alumnos contacté en cualquier día»). */}
+          <span className={`ps-fijado ps-fijado--contacto ps-fijado--dia${diaElegido && contactadoEl ? " ps-fijado--on" : ""}`}>
+            {diaElegido && (
+              <span className="ps-fijado__cuenta" aria-live="polite">
+                <CalendarCheck size={12} aria-hidden /><b className={contactadosEl(diaElegido) === 0 ? "ps-fijado__cero" : undefined}>{contactadosEl(diaElegido)}</b>Contactados el
+              </span>
+            )}
+            <CampoFecha className="ps-dia" value={diaElegido ?? ""} max={hoy} required={false} placeholder="Otro día"
+              aria-label="Ver los contactados de un día" onChange={(ev) => elegirDia(String(ev.target.value || ""))} />
+            {diaElegido && (
+              <button type="button" className="ps-fijado__sacar" aria-label="Quitar el día" title="Quitar el día" onClick={() => elegirDia("")}><X size={12} /></button>
+            )}
+          </span>
           {opcionesFollowUp.length > 0 && (
             <select className="ps-fijar" value="" aria-label="Fijar otro Follow Up" onChange={(ev) => fijar(ev.target.value)}>
               <option value="">+ Fijar un Follow Up</option>
@@ -390,15 +442,15 @@ export function PanelServicio({ miembro, viendoOtro }: { miembro: MiembroEquipo;
                 <button type="button" role="tab" aria-selected={!todos} onClick={() => cambiar({ base: null }, PRIMERA_HOJA)}>En servicio <span className="ps-seg-n">{panel.activos}</span></button>
                 <button type="button" role="tab" aria-selected={todos} onClick={() => cambiar({ base: "todos" }, PRIMERA_HOJA)}>Todos <span className="ps-seg-n">{panel.cartera.length}</span></button>
               </div>
-              {(lista || etapa || fijado) && (
+              {(lista || etapa || fijado || soloRenovaron) && (
                 <span className="ps-filtro">
-                  {lista ? `${lista.titulo}${prog ? ` · ${prog}` : ""}` : etapa ? ETAPAS_DEL_ALUMNO.find((x) => x.id === etapa)?.label : `Follow Up: ${fijado}`}
-                  <button type="button" aria-label="Quitar el filtro" onClick={() => cambiar({ lista: null, etapa: null, fu: null, prog: null }, lista ? TABLA_LIMPIA : PRIMERA_HOJA)}><X size={13} /></button>
+                  {lista ? `${lista.titulo}${prog ? ` · ${prog}` : ""}${vig ? ` · ${lista.porVigencia?.find((x) => x.id === vig)?.texto}` : ""}` : etapa ? ETAPAS_DEL_ALUMNO.find((x) => x.id === etapa)?.label : fijado ? `Follow Up: ${fijado}` : "Renovaron"}
+                  <button type="button" aria-label="Quitar el filtro" onClick={() => cambiar({ lista: null, etapa: null, fu: null, prog: null, vig: null, ren: null }, lista ? TABLA_LIMPIA : PRIMERA_HOJA)}><X size={13} /></button>
                 </span>
               )}
             </>
           )}
-          excel={{ nombre: lista ? `${lista.titulo}${prog ? ` - ${prog}` : ""}` : "Cartera", hoy, valor: valorExcel }}
+          excel={{ nombre: lista ? `${lista.titulo}${prog ? ` - ${prog}` : ""}` : soloRenovaron ? "Renovaron" : "Cartera", hoy, valor: valorExcel }}
           vacio={lista
             ? { titulo: "Nadie en esta lista", texto: lista.vacio }
             : { titulo: etapa ? "Nadie en esta etapa" : "No hay alumnos", texto: todos ? "Probá con otra etapa." : "Probá con «Todos»: hay alumnos que ya no están en servicio.",

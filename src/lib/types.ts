@@ -419,6 +419,16 @@ export interface SeguimientoAlumno {
   sesionesUnoAUno?: SesionUnoAUno[];
   /* La demora de inicio y las pausas del programa (Lili, 22/10; lib/pausas.ts): corren el fin. Columna `pausas` (jsonb), supabase/pausas.sql. */
   pausas?: PausaServicio[];
+  /* Cada día en que se lo contactó, sin repetir y de más viejo a más nuevo (aaaa-mm-dd). `ultimoContacto` guarda sólo el último y cada
+     contacto nuevo lo pisaba: los «Contactados ayer» de Lili se vaciaban si hoy los volvía a contactar (Liliana, 11/12). Esta lista no se
+     pisa nunca: cada contacto suma su día (lib/seguimiento.ts → conDiasDeContacto). Columna `diasDeContacto` (jsonb),
+     supabase/contactos-y-vigencia-11-12.sql. */
+  diasDeContacto?: string[];
+  /* Qué pasa con un contrato ya vencido (Liliana, 11/12): «Garantía extendida» o «En seguimiento para agendar llamada». «Vigente» y
+     «Finalizado» no se guardan: salen de las fechas y del outboarding (lib/vigencia-contrato.ts). Vale sólo para el fin de contrato en que
+     se eligió (`vigenciaDelEgreso`): si renueva y vuelve a vencer, arranca sin definir. Columnas `vigenciaContrato` y `vigenciaDelEgreso`. */
+  vigenciaContrato?: string;
+  vigenciaDelEgreso?: string | null;
   contactoInicial: string | null;
   contactoSemana: string | null;
   /* completos, downsell o sin acceso. */

@@ -1,6 +1,6 @@
 import type { Cuota, EstadoApp, ID, Pago } from "./types";
 import { DIAS_PARA_CERRAR_RESELL, DURACION_POR_DEFECTO, esDeTestimonio, estadosDeResell, faltaDeLaLlamada, faltaDelTestimonio, familiasParaFiltrar, filasClientes, filasResells, filasTestimonios, NO_SE_HACIA_CONTRATO, opcionesDePrograma, resellAbierto, sumarMeses, testimonioNoSeGraba } from "./clientes-cs";
-import { contactosDeIngreso, DIA_CONTACTO_SEMANAL, DIAS_DEL_INGRESO, diasEntre, formatoDia, sumarDias } from "./seguimiento";
+import { contactosDeIngreso, DIA_CONTACTO_SEMANAL, DIAS_DEL_INGRESO, diasDeContactoDe, diasEntre, formatoDia, sumarDias } from "./seguimiento";
 import { diasDe } from "./pausas";
 import { alumnoDeVenta, ventaPendienteDe } from "./alumnos";
 import { bajaResuelta, pedidosDeBaja, queFaltaDeLaBaja } from "./bajas-falta-de-pago";
@@ -10,6 +10,8 @@ import { money } from "./format";
 import { diaDeNegocio } from "./dia-negocio";
 import { diaQueCompletoLaReserva } from "./reservas";
 import { crearMotor, uno, varios, type ColumnaCs, type OrdenCs } from "./tabla-cs";
+import { TEXTO_ESTADO_CONTRATO, VENCIDOS_POR_ESTADO, type EstadoDelContrato, type IdEstadoContrato } from "./vigencia-contrato";
+import { numerosDeRenovacion, renovacionesPorAlumno } from "./renovaciones";
 
 /* ==================================================================
    «Mi panel» de Customer Success (reunión del 19/10 con Lili, Aldana y Yari).
@@ -68,6 +70,8 @@ export interface ItemServicio {
   /* Cuántos días hace (o faltan, si es negativo) del hecho que lo trae acá; sirve para ordenar y para el color. */
   dias: number | null;
   tono: TonoServicio;
+  /* En «Se les termina el contrato»: el estado del contrato (vigente, garantía extendida, en seguimiento…), para repartir los vencidos. */
+  vigencia?: IdEstadoContrato;
 }
 
 export interface SeccionServicio {
@@ -85,6 +89,9 @@ export interface SeccionServicio {
   /* Cuántos hay de cada programa (con su nombre de siempre) y cuántos de esos están en rojo. Sólo donde el programa cambia qué hay que hacer:
      «Se les termina el contrato» (Lili, 19/11: los viejos tienen contemplación y garantía extendida; el Downsell y los nuevos, no). */
   porPrograma?: { programa: string; n: number; rojos: number }[];
+  /* Los vencidos de «Se les termina el contrato», según qué se está haciendo con cada uno (Liliana, 11/12): garantía extendida, en
+     seguimiento para agendar la llamada o sin definir. */
+  porVigencia?: { id: IdEstadoContrato; texto: string; n: number }[];
   /* Qué decir cuando no hay nadie. */
   vacio: string;
   /* A dónde se va a ver la lista entera. */
@@ -158,6 +165,14 @@ export interface FilaCartera {
   inicio: string;
   egreso: string | null;
   ultimoContacto: string | null;
+  /* Todos los días en que se lo contactó (lib/seguimiento.ts → diasDeContactoDe): los «Contactados el día…» cuentan de acá, no del último,
+     que el contacto de hoy pisa (Liliana, 11/12). */
+  diasDeContacto: string[];
+  /* El estado del contrato hoy (lib/vigencia-contrato.ts). */
+  vigencia: EstadoDelContrato;
+  /* Cuántas compras de un programa tiene y cuántas veces renovó (lib/renovaciones.ts). */
+  compras: number;
+  renovaciones: number;
   /* Vacío si no le toca seguimiento (no está activo o ya cerró). */
   proximo: string;
   atraso: number;
@@ -173,9 +188,15 @@ export interface NumerosDeServicio {
   reportando: { si: number; de: number };
   /* De los que están en servicio, cuántos tuvieron un contacto en los últimos 30 días. */
   contactados30: { si: number; de: number };
+  /* Los casos de éxito: un testimonio cargado es un alumno que consiguió el trabajo (Liliana, 11/12: «son 219», los del registro de
+     testimonios; antes salía del Follow Up «Caso de éxito», que casi nadie tiene puesto, y daba 19). */
   casosDeExito: number;
+  /* De cuántos alumnos son (uno puede tener dos testimonios: dos trabajos). */
+  casosDeExitoAlumnos: number;
   testimoniosConVideo: number;
-  /* Resells de este mes que renovaron (renueva o upgrade). */
+  /* Los que renovaron o hicieron un upgrade: más de una compra de un programa (lib/renovaciones.ts). Antes eran los resells de este mes
+     con el estado «renueva», y daba 0. */
+  renovaron: number;
   renovacionesMes: number;
 }
 
@@ -193,6 +214,12 @@ export function partesPorPrograma(items: readonly Pick<ItemServicio, "programa" 
   const rojos = new Map<string, number>();
   for (const i of items) if (i.tono === "rojo") for (const f of familiasParaFiltrar(i.programa)) rojos.set(f, (rojos.get(f) ?? 0) + 1);
   return opcionesDePrograma(items.map((i) => i.programa)).map((o) => ({ programa: o.programa, n: o.n, rojos: rojos.get(o.programa) ?? 0 }));
+}
+
+/** Los vencidos de una lista, por lo que se está haciendo con cada uno (sólo los que tienen alguno). */
+export function partesPorVigencia(items: readonly Pick<ItemServicio, "vigencia" | "dias">[]): { id: IdEstadoContrato; texto: string; n: number }[] {
+  const vencidos = items.filter((i) => (i.dias ?? 0) < 0 && i.vigencia && VENCIDOS_POR_ESTADO.includes(i.vigencia));
+  return VENCIDOS_POR_ESTADO.map((id) => ({ id, texto: TEXTO_ESTADO_CONTRATO[id], n: vencidos.filter((i) => i.vigencia === id).length })).filter((x) => x.n > 0);
 }
 
 /** Lo más viejo (más días) primero, y a igual cantidad por nombre. */
@@ -368,22 +395,26 @@ export function panelDeServicio(e: EstadoApp, hoy: string, ahora: Date = new Dat
 
   /* ---------- El contrato por vencer (renovar o dar de baja) ---------- */
   /* La reserva no arrancó: no hay contrato que renovar (aunque tenga un egreso cargado a mano). */
+  /* Lo que se está haciendo con un vencido, en la línea de la lista (Liliana, 11/12). */
+  const queSeHace = (v: EstadoDelContrato) => (v.id === "garantia" ? " · garantía extendida" : v.id === "seguimiento" ? " · en seguimiento para agendar llamada" : "");
   const renovar = activos.filter((c) => !c.enReserva && c.egreso && diasEntre(hoy, c.egreso) <= DIAS_PARA_RENOVAR).map((c): ItemServicio => {
     const quedan = diasEntre(hoy, c.egreso as string);
     return {
       clave: c.id, alumnoId: c.id, nombre: c.nombre, ...contactoDe(c),
       /* Para ordenar: lo ya vencido arriba. */
-      dias: quedan, cuando: cuandoEs(-quedan),
-      detalle: quedan < 0 ? `Terminó el ${formatoDia(c.egreso, hoy)} y sigue activo: ¿renueva o baja?` : `Termina el ${formatoDia(c.egreso, hoy)}: hay que hablar para renovar`,
-      tono: quedan < 0 ? "rojo" : quedan <= 7 ? "ambar" : "neutro",
+      dias: quedan, cuando: cuandoEs(-quedan), vigencia: c.vigencia.id,
+      detalle: quedan < 0 ? `Terminó el ${formatoDia(c.egreso, hoy)}${queSeHace(c.vigencia) || " y sigue activo: ¿renueva o baja?"}` : `Termina el ${formatoDia(c.egreso, hoy)}: hay que hablar para renovar`,
+      /* La garantía extendida y el seguimiento ya están resueltos por ahora: no son urgentes. */
+      tono: quedan < 0 ? (c.vigencia.id === "vencido" ? "rojo" : "ambar") : quedan <= 7 ? "ambar" : "neutro",
     };
   });
   for (const c of vencidosHaceRato) {
     const fin = c.egreso ?? sumarMeses(c.inicio as string, DURACION_POR_DEFECTO);
     const quedan = diasEntre(hoy, fin);
     renovar.push({
-      clave: c.id, alumnoId: c.id, nombre: c.nombre, ...contactoDe(c), dias: quedan, cuando: cuandoEs(-quedan), tono: "rojo",
-      detalle: `${c.egreso ? `Terminó el ${formatoDia(fin, hoy)}` : `Sin fecha de egreso: arrancó el ${formatoDia(c.inicio, hoy)}`} y sigue activo, con acceso: ¿renueva o baja?`,
+      clave: c.id, alumnoId: c.id, nombre: c.nombre, ...contactoDe(c), dias: quedan, cuando: cuandoEs(-quedan),
+      vigencia: c.vigencia.id === "sinFecha" ? "vencido" : c.vigencia.id, tono: c.vigencia.id === "garantia" || c.vigencia.id === "seguimiento" ? "ambar" : "rojo",
+      detalle: `${c.egreso ? `Terminó el ${formatoDia(fin, hoy)}` : `Sin fecha de egreso: arrancó el ${formatoDia(c.inicio, hoy)}`}${queSeHace(c.vigencia) || " y sigue activo, con acceso: ¿renueva o baja?"}`,
     });
   }
 
@@ -483,7 +514,7 @@ export function panelDeServicio(e: EstadoApp, hoy: string, ahora: Date = new Dat
     seccion({ id: "contactar", titulo: "Seguimiento 20D", corto: "20D", regla: "Después del día 1 y del día 7, se los contacta cada 20 días desde el último contacto: su próximo seguimiento ya venció o toca hoy.", vacio: "Nadie para el seguimiento de hoy. La lista se llena a medida que vencen los 20 días de cada alumno.", verTodos: { texto: "Ver la lista completa", href: "/alumnos?seccion=hoy" } }, contactar, masViejoPrimero),
     seccion({ id: "vuelven", titulo: "Arrancan o retoman", corto: "Retoman", regla: "Termina su demora de inicio o su pausa, o llega la fecha de inicio de su contrato: hablale para que arranque.", vacio: "Nadie arranca ni retoma en estos días.", verTodos: { texto: "Ver Clientes del programa", href: "/alumnos?seccion=clientes" } }, vuelven, masViejoPrimero),
     seccion({ id: "esperanVenta", titulo: "Esperan la venta del closer", corto: "Sin venta", regla: "Los diste de alta antes de que el closer cargara la venta: se unen solos cuando la carga. A los 3 días queda en rojo: avisale al closer.", vacio: "Todos los alumnos tienen su venta cargada.", verTodos: { texto: "Ver Clientes del programa", href: "/alumnos?seccion=clientes" } }, esperanVenta, masViejoPrimero),
-    seccion({ id: "renovar", titulo: "Se les termina el contrato", corto: "Renovar", vacio: "Ningún contrato por vencer en los próximos 30 días.", regla: `Les quedan ${DIAS_PARA_RENOVAR} días o menos, o ya terminó y siguen activos (aunque haya sido hace meses: siguen con acceso y cuentan como en servicio): renovar o dar de baja.`, porPrograma: partesPorPrograma(renovar), verTodos: { texto: "Ver Clientes del programa", href: "/alumnos?seccion=clientes" } }, renovar, masCercanoPrimero),
+    seccion({ id: "renovar", titulo: "Se les termina el contrato", corto: "Renovar", vacio: "Ningún contrato por vencer en los próximos 30 días.", regla: `Les quedan ${DIAS_PARA_RENOVAR} días o menos, o ya terminó y siguen activos (aunque haya sido hace meses: siguen con acceso y cuentan como en servicio): renovar o dar de baja.`, porPrograma: partesPorPrograma(renovar), porVigencia: partesPorVigencia(renovar), verTodos: { texto: "Ver Clientes del programa", href: "/alumnos?seccion=clientes" } }, renovar, masCercanoPrimero),
     seccion({ id: "resells", titulo: "Resells y testimonios sin cierre", corto: "Resells", vacio: "Todos los resells y testimonios ya tienen su resultado.", regla: `La llamada ya pasó y quien la tomó no cargó cómo salió (si grabó el testimonio y el link, si compró). Le aparece en su panel hasta que lo cargue; a los ${DIAS_PARA_CERRAR_RESELL} días queda en rojo.`, verTodos: { texto: "Ver la agenda de resells", href: "/alumnos?seccion=resells" } }, sinCierre, masViejoPrimero),
     seccion({ id: "testimonios", titulo: "Testimonios", corto: "Testimonios", vacio: "No hay testimonios pendientes.", regla: "Grabaron y les falta algo (el link del video, el resultado del resell, su situación previa y actual o el follow-up), o falta agendar la llamada de grabación. Quedan acá hasta que estén completos. El que quedó sin agendar de un alumno dado de baja no cuenta: ya no se graba.", verTodos: { texto: "Ver testimonios", href: "/alumnos?seccion=testimonios" } }, [...sinLink, ...porAgendar], masViejoPrimero),
     seccion({ id: "reportes", titulo: "Dejaron de reportar", corto: "Reportes", vacio: "Todos al día con su reporte semanal.", regla: "Tres semanas o más sin mandar el reporte semanal.", verTodos: { texto: "Ver los formularios", href: "/reportes" } }, reportes, masViejoPrimero),
@@ -498,20 +529,25 @@ export function panelDeServicio(e: EstadoApp, hoy: string, ahora: Date = new Dat
 
   const urgentes = secciones.reduce((n, s) => n + s.rojos, 0);
   /* ---------- La cartera y los números ---------- */
+  const renov = renovacionesPorAlumno(e);
   const cartera = clientes.map((c): FilaCartera => ({
     id: c.id, nombre: c.nombre, programa: c.programas.join(" · "), followUp: c.followUp, etapa: etapaDelFollowUp(c.followUp),
     estadoAlumno: c.estadoAlumno, enServicio: enServicio.has(c.id), inicio: c.inicio, egreso: c.egreso, ultimoContacto: c.ultimoContacto,
+    diasDeContacto: diasDeContactoDe(c.seg), vigencia: c.vigencia,
+    compras: renov.get(c.id)?.compras.length ?? 0, renovaciones: renov.get(c.id)?.renovaciones.length ?? 0,
     proximo: c.situacion === "fuera" || c.situacion === "reserva" ? "" : c.proximo, atraso: c.atraso, reporte: c.reporte.estado, telefono: c.telefono, email: c.email, pais: c.pais,
   }));
   const conReporte = activos.filter((c) => c.reporte.estado !== "Sin datos");
-  const mes = hoy.slice(0, 7);
+  const renovadas = numerosDeRenovacion(renov, hoy);
   const numeros: NumerosDeServicio = {
     enServicio: enServicio.size,
     reportando: { si: conReporte.filter((c) => c.reporte.estado !== "Inactivo").length, de: conReporte.length },
     contactados30: { si: activos.filter((c) => c.ultimoContacto && diasEntre(c.ultimoContacto, hoy) <= 30).length, de: activos.length },
-    casosDeExito: clientes.filter((c) => etapaDelFollowUp(c.followUp) === "exito").length,
+    casosDeExito: (e.testimonios ?? []).length,
+    casosDeExitoAlumnos: new Set((e.testimonios ?? []).map((t) => t.alumnoId)).size,
     testimoniosConVideo: (e.testimonios ?? []).filter((t) => String((t as { link?: string }).link ?? "").trim()).length,
-    renovacionesMes: resells.filter((f) => f.dia.startsWith(mes) && estadosDeResell(f.resell.estado).some((x) => /renueva|upgrade/.test(sinTildes(x)) && !/no renueva|no quiere/.test(sinTildes(x)))).length,
+    renovaron: renovadas.alumnos,
+    renovacionesMes: renovadas.esteMes,
   };
 
   return {
@@ -537,7 +573,7 @@ export interface RenglonCartera {
 
 export type ClaveCartera =
   | "nombre" | "programa" | "detalle" | "cuando" | "followUp" | "etapa" | "estado" | "inicio" | "egreso" | "ultimoContacto" | "proximo"
-  | "reporte" | "telefono" | "email";
+  | "reporte" | "telefono" | "email" | "vigencia" | "compras";
 
 const etapaDe = (r: RenglonCartera) => ETAPAS_DEL_ALUMNO.find((x) => x.id === r.fila?.etapa);
 
@@ -555,12 +591,16 @@ export const COLUMNAS_CARTERA: ColumnaCs<RenglonCartera, ClaveCartera>[] = [
   { clave: "ultimoContacto", titulo: "Último contacto", grupo: "Fechas", valores: (r) => uno(r.fila?.ultimoContacto), fecha: true, ancho: 130 },
   { clave: "proximo", titulo: "Próximo", grupo: "Fechas", ayuda: "Cuándo le toca el próximo contacto de seguimiento", valores: (r) => uno(r.fila?.proximo), fecha: true, ancho: 104 },
   { clave: "reporte", titulo: "Reporte", grupo: "Seguimiento", valores: (r) => uno(r.fila?.reporte), ancho: 130 },
+  { clave: "vigencia", titulo: "Estado del contrato", grupo: "Seguimiento", ayuda: "Vigente, garantía extendida, en seguimiento para agendar llamada, vencido sin definir o finalizado",
+    valores: (r) => uno(r.fila?.vigencia.texto), ancho: 230 },
+  { clave: "compras", titulo: "Compras", grupo: "Alumno", ayuda: "Compras de un programa: con más de una, renovó o hizo un upgrade",
+    valores: (r) => uno(r.fila ? String(r.fila.compras) : ""), orden: (r) => r.fila?.compras ?? "", numerica: true, ancho: 100 },
   { clave: "telefono", titulo: "Teléfono", grupo: "Contacto", valores: (r) => uno(r.fila?.telefono || r.item?.telefono), ancho: 190 },
   { clave: "email", titulo: "Mail", grupo: "Contacto", valores: (r) => uno(r.fila?.email || r.item?.email), ancho: 220 },
 ];
 
 export const MOTOR_CARTERA = crearMotor(COLUMNAS_CARTERA, "car");
-export const VISIBLES_CARTERA: ClaveCartera[] = ["nombre", "programa", "followUp", "inicio", "egreso", "ultimoContacto", "proximo", "telefono"];
+export const VISIBLES_CARTERA: ClaveCartera[] = ["nombre", "programa", "followUp", "inicio", "egreso", "vigencia", "ultimoContacto", "proximo", "telefono"];
 export const VISIBLES_LISTA: ClaveCartera[] = ["nombre", "programa", "detalle", "cuando", "telefono"];
 /* Sin orden elegido: la cartera por fecha de ingreso, del más nuevo al más viejo (Lili, 22/10); una lista, en el suyo (lo más
    atrasado primero). */
@@ -593,8 +633,11 @@ export function validarFijados(x: unknown): string[] | null {
 }
 
 /** `contactadoEl` (aaaa-mm-dd): sólo los que se contactaron ese día (Lili, 24/10: contacta a diez, y después vuelve a cargar
-    cómo fue cada charla y su Follow Up sin tener que anotarse a quién le habló). */
-export function renglonesCartera(cartera: readonly FilaCartera[], lista?: SeccionServicio, etapa?: EtapaAlumnoId, followUp?: string, contactadoEl?: string): RenglonCartera[] {
+    cómo fue cada charla y su Follow Up sin tener que anotarse a quién le habló). Cada día cuenta por separado: contactar hoy a alguien
+    que también se contactó ayer no lo saca de ayer (Liliana, 11/12). */
+export const contactadosElDia = (cartera: readonly FilaCartera[], dia: string): number => cartera.filter((f) => f.diasDeContacto.includes(dia)).length;
+
+export function renglonesCartera(cartera: readonly FilaCartera[], lista?: SeccionServicio, etapa?: EtapaAlumnoId, followUp?: string, contactadoEl?: string, soloRenovaron = false): RenglonCartera[] {
   if (lista) {
     const porId = new Map(cartera.map((f) => [f.id, f] as const));
     return lista.items.map((i) => {
@@ -603,6 +646,6 @@ export function renglonesCartera(cartera: readonly FilaCartera[], lista?: Seccio
     });
   }
   return cartera.filter((f) => (!etapa || f.etapa === etapa) && (!followUp || mismoFollowUp(f.followUp, followUp))
-    && (!contactadoEl || (f.ultimoContacto ?? "").slice(0, 10) === contactadoEl))
+    && (!contactadoEl || f.diasDeContacto.includes(contactadoEl)) && (!soloRenovaron || f.renovaciones > 0))
     .map((f) => ({ id: f.id, alumnoId: f.id, nombre: f.nombre, programa: f.programa, fila: f }));
 }

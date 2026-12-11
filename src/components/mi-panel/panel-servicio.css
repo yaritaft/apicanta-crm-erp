@@ -202,12 +202,12 @@ button.ps-dato:hover, a.ps-dato:hover, button.ps-dato:hover b, a.ps-dato:hover b
 .ps-tarea__urg { flex: none; font-size: 12px; color: var(--danger); white-space: nowrap; }
 .ps-tarea__n { flex: none; min-width: 32px; display: block; text-align: right; font-size: 16px; line-height: 22px; font-weight: 650; color: var(--ink); }
 
-.ps-nums__base { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; width: 100%; border: 0; background: none; padding: 0; margin-top: 8px; font: inherit; color: inherit; text-align: left; cursor: pointer; border-radius: 8px; }
+.ps-nums__base { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; width: 100%; border: 0; background: none; padding: 0; margin-top: 8px; font: inherit; color: inherit; text-align: left; cursor: pointer; border-radius: 8px; padding: 4px 8px; margin: -4px -8px; }
 .ps-nums__base:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .ps-nums__base .fz-hero__sub { margin: 0; }
 .ps-nums__avances { display: flex; flex-direction: column; gap: 12px; margin-top: 14px; }
 .ps-nums__chicos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 14px 0 8px; padding-top: 12px; border-top: 1px solid var(--mp-linea); }
-.ps-nums__chico { display: flex; flex-direction: column; gap: 1px; min-width: 0; border: 0; background: none; padding: 2px 4px; margin: -2px -4px; font: inherit; font-size: 12px; line-height: 16px; color: var(--ink-subtle); text-align: left; text-decoration: none; cursor: pointer; border-radius: 8px; }
+.ps-nums__chico { display: flex; flex-direction: column; gap: 1px; min-width: 0; border: 0; background: none; font: inherit; font-size: 12px; line-height: 16px; color: var(--ink-subtle); text-align: left; text-decoration: none; cursor: pointer; border-radius: 8px; padding: 4px 8px; margin: -4px -8px; }
 .ps-nums__chico b { font-size: 18px; line-height: 24px; font-weight: 650; color: var(--ink); }
 .ps-nums__chico:hover { background: var(--mp-bloque-alto); }
 .ps-nums__chico:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
@@ -260,3 +260,29 @@ button.ps-dato:hover, a.ps-dato:hover, button.ps-dato:hover b, a.ps-dato:hover b
 /* «Se les termina el contrato» por programa: una fila de botones bajo la tarea, con su rótulo. */
 .ps-tarea__rot { font-size: 12px; font-weight: 600; color: var(--ink-subtle); margin-right: 2px; }
 .ps-tarea__venc { color: var(--danger); font-weight: 600; font-size: 12px; padding-left: 8px; margin-left: 2px; border-left: 1px solid var(--mp-linea); }
+
+/* ---------- Contactados de cualquier día (Liliana, 11/12) ----------
+   El calendario de la app (CampoFecha) vestido de pastilla, al lado de «Contactados hoy» y «Ayer». */
+.ps-fijado--dia { gap: 0; }
+.ps-fijado__cuenta { display: inline-flex; align-items: center; gap: 7px; padding: 0 0 0 12px; font-size: 13px; color: var(--ink); white-space: nowrap; }
+.ps-fijado__cuenta b { font-variant-numeric: tabular-nums; color: var(--warning); }
+.ps-fijado__cuenta b.ps-fijado__cero { color: var(--ink-subtle); opacity: 0.6; }
+.ps-dia.sel-caja { width: auto; }
+.ps-dia .hk-input.fecha {
+  height: 32px; min-height: 32px; width: auto; gap: 7px; padding: 0 12px; border: 0; border-radius: 999px; background: none; box-shadow: none;
+  font-size: 13px; color: var(--ink); cursor: pointer;
+}
+.ps-fijado--dia:has(.ps-fijado__cuenta) .ps-dia .hk-input.fecha { padding-left: 5px; padding-right: 4px; }
+.ps-dia .hk-input.fecha svg { order: -1; width: 13px; height: 13px; color: var(--ink-muted); }
+.ps-fijado--dia:has(.ps-fijado__cuenta) .ps-dia .hk-input.fecha svg { display: none; }
+.ps-dia .sel__valor--vacio { color: var(--ink-muted); }
+.ps-dia .hk-input.fecha:focus:not(:focus-visible) { outline: none; box-shadow: none; }
+.ps-dia .hk-input.fecha:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+/* ---------- Los vencidos por estado del contrato (Liliana, 11/12) ---------- */
+.ps-vig { display: inline-flex; align-items: center; gap: 6px; }
+.ps-vig__punto { width: 7px; height: 7px; border-radius: 50%; background: var(--ink-subtle); flex: none; }
+.ps-vig--garantia .ps-vig__punto { background: var(--info); }
+.ps-vig--seguimiento .ps-vig__punto { background: var(--warning); }
+.ps-vig--vencido .ps-vig__punto { background: var(--danger); }
+.ps-nums__chico[aria-pressed="true"] { background: color-mix(in srgb, var(--brand) 22%, transparent); color: var(--ink); }

@@ -24,3 +24,32 @@ export function notaDeSeguimiento(texto: string): NotaDeSeguimiento | null {
   const avisados = lineas.length > 1 && lineas[lineas.length - 1].trim().startsWith("@") ? lineas.pop()!.trim() : "";
   return { tipo: m[1] as TipoDeNota, texto: lineas.join("\n").trim(), avisados };
 }
+
+/* ---------- Los comentarios de cada seguimiento: las notas y lo que Servicio dejó en el chat (Liliana, 11/12) ----------
+   «Antes de esta modificación yo dejaba las capturas y los comentarios directamente en el chat del equipo. ¿Es posible fusionar ese
+   historial con los nuevos comentarios de seguimiento?» No hay nada que copiar: los dos viven en el mismo chat de la ficha. La sección
+   mostraba sólo las notas de «Comentar el de hoy» (las que empiezan con 📞); ahora muestra también todo lo que escribió alguien de
+   Servicio (Customer Success) en ese chat, con sus capturas. Una sola fuente: lo que se escriba en el chat aparece acá, y al revés. */
+
+export interface ComentarioDeSeguimiento<C> {
+  c: C;
+  /* La nota de «Comentar el de hoy», o null si es un mensaje común del chat. */
+  n: NotaDeSeguimiento | null;
+}
+
+interface MensajeDelChat { texto: string; autor: string; autorEmail?: string; creadoEn: string }
+interface MiembroDelEquipo { nombre: string; email?: string | null; puesto?: string | null }
+
+const deServicio = (m: MiembroDelEquipo) => /customer success|servicio|csm/i.test(m.puesto ?? "");
+const clave = (s: string | null | undefined) => (s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").trim().toLowerCase();
+
+/** Las notas de seguimiento (de quien sea) y los mensajes que escribió Servicio en el chat de la ficha, del más nuevo al más viejo. */
+export function comentariosDeSeguimiento<C extends MensajeDelChat>(comentarios: readonly C[], equipo: readonly MiembroDelEquipo[]): ComentarioDeSeguimiento<C>[] {
+  const servicio = equipo.filter(deServicio);
+  const mails = new Set(servicio.map((m) => clave(m.email)).filter(Boolean));
+  const nombres = new Set(servicio.map((m) => clave(m.nombre)).filter(Boolean));
+  const esDeServicio = (c: C) => (c.autorEmail ? mails.has(clave(c.autorEmail)) : false) || nombres.has(clave(c.autor));
+  return comentarios
+    .flatMap((c) => { const n = notaDeSeguimiento(c.texto); return n || esDeServicio(c) ? [{ c, n }] : []; })
+    .sort((a, b) => b.c.creadoEn.localeCompare(a.c.creadoEn));
+}

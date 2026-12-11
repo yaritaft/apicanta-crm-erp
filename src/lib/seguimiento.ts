@@ -239,6 +239,37 @@ export function aplicarContacto(s: SeguimientoAlumno, hoy: string, quien = "", c
   };
 }
 
+/* ---------- Cada contacto queda en su día (Liliana, 11/12) ----------
+   «Si ayer contacté a 30 alumnos y hoy vuelvo a contactar a algunos, el sistema los suma hoy pero los descuenta de ayer.» Pasaba porque
+   el único dato era `ultimoContacto`, que cada contacto pisa. Ahora cada contacto suma su día a `diasDeContacto` y nada lo borra; los
+   «Contactados el día…» del panel y el historial cuentan de ahí. */
+
+const esDiaValido = (x: unknown): x is string => typeof x === "string" && /^\d{4}-\d{2}-\d{2}$/.test(x.slice(0, 10));
+
+/** Todos los días en que se contactó a un alumno: los anotados, más el último, el inicial y el semanal (que son contactos también, y en
+ *  las filas de antes de la lista son lo único que hay). Sin repetir, de más viejo a más nuevo. */
+export function diasDeContactoDe(s: Partial<Pick<SeguimientoAlumno, "diasDeContacto" | "ultimoContacto" | "contactoInicial" | "contactoSemana">> | null | undefined): string[] {
+  if (!s) return [];
+  const todos = [...(Array.isArray(s.diasDeContacto) ? s.diasDeContacto : []), s.ultimoContacto, s.contactoInicial, s.contactoSemana];
+  return [...new Set(todos.filter(esDiaValido).map((d) => d.slice(0, 10)))].sort();
+}
+
+/** ¿Se lo contactó ese día? */
+export const contactadoElDia = (s: Parameters<typeof diasDeContactoDe>[0], dia: string): boolean => diasDeContactoDe(s).includes(dia);
+
+/** Después de un cambio en el seguimiento: si el cambio trae un contacto nuevo (el último, el inicial o el semanal cambiaron), su día
+ *  queda anotado. Lo que ya estaba anotado no se borra nunca: corregir la fecha del último contacto no saca el día de antes. Lo llama
+ *  el store en TODO guardado del seguimiento, venga de «Lo contacté», de la ficha o de la tabla de Clientes. */
+export function conDiasDeContacto(antes: Partial<SeguimientoAlumno> | null | undefined, despues: SeguimientoAlumno): SeguimientoAlumno {
+  const lista = [...new Set([
+    ...diasDeContactoDe(antes),
+    ...diasDeContactoDe(despues),
+  ])].sort();
+  const ya = despues.diasDeContacto ?? [];
+  const igual = lista.length === ya.length && lista.every((d, i) => d === ya[i]);
+  return igual ? despues : { ...despues, diasDeContacto: lista };
+}
+
 /** «No contestó»: cuenta un intento y se vuelve a probar a los pocos días. No cuenta como contacto. */
 export function aplicarNoContesto(s: SeguimientoAlumno, hoy: string, cfg: ConfigSeguimiento, quien = "", cuando = new Date().toISOString()): SeguimientoAlumno {
   return {

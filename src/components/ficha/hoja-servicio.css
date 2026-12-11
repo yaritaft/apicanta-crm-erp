@@ -116,3 +116,11 @@
 .hs-acciones { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .hs-acciones .hs-eliminar { color: var(--ink-subtle); }
 .hs-acciones .hs-eliminar:hover:not(:disabled) { color: var(--danger); }
+
+/* Estado del contrato y días de contacto (Liliana, 11/12) */
+.hs-vigencia { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; min-width: 0; }
+.hs-dias { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; min-width: 0; }
+.hs-dias__dia { font-size: 12px; padding: 1px 7px; border-radius: 999px; background: var(--surface-200); color: var(--ink-muted); white-space: nowrap; }
+.hs-nota { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; min-width: 0; }
+.hs-nota .chatx-adjuntos { width: 100%; white-space: normal; }
+.hs-vigencia .cs-pastilla { white-space: normal; max-width: 100%; height: auto; min-height: 22px; padding: 3px 9px; line-height: 16px; border-radius: 11px; text-align: right; }

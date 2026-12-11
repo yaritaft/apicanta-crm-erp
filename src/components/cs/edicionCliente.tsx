@@ -17,7 +17,8 @@ import {
   type ClaveCliente, type FilaCliente,
 } from "@/lib/clientes-cs";
 import type { Alumno, ColorCrm, OpcionCrm } from "@/lib/types";
-import { Pastilla } from "./pastillas";
+import { Pastilla, type TonoPastilla } from "./pastillas";
+import { VIGENCIAS_A_MANO, type EstadoDelContrato } from "@/lib/vigencia-contrato";
 import { NADA, Recorte } from "./TablaCs";
 
 /* ==================================================================
@@ -45,6 +46,7 @@ export function useEdicionCliente(filas: readonly FilaCliente[], hoy: string) {
       case "estadoContrato": return opciones(listas.estadosContrato);
       case "mentor": return opciones(SESIONES_MENTOR.map((n) => `${n} ${n === 1 ? "sesión" : "sesiones"}`));
       case "estadoAlumno": return opciones(OPCIONES_ESTADO_ALUMNO.map((o) => o.texto));
+      case "vigencia": return opciones(VIGENCIAS_A_MANO);
       default: return undefined;
     }
   };
@@ -96,6 +98,17 @@ export function useEdicionCliente(filas: readonly FilaCliente[], hoy: string) {
   return { listas, opcionesDe, sugerenciasDe, guardar };
 }
 
+/* El color de cada estado del contrato (lib/vigencia-contrato.ts): lo vencido sin definir es lo que hay que mirar. */
+const TONO_VIGENCIA: Record<EstadoDelContrato["id"], TonoPastilla> = {
+  vigente: "ok", garantia: "info", seguimiento: "aviso", vencido: "malo", finalizado: "neutra", reserva: "neutra", sinFecha: "neutra",
+};
+
+/** El estado del contrato en una pastilla: «Vigente · hasta 12 mar», «Garantía extendida · venció el 3 nov», «Finalizado». */
+export function PastillaVigencia({ v, hoy }: { v: EstadoDelContrato; hoy: string }) {
+  const fecha = v.hasta && (v.id === "vigente" || v.aMano) ? ` · ${v.id === "vigente" ? "hasta" : "venció el"} ${formatoDia(v.hasta, hoy)}` : "";
+  return <Pastilla texto={`${v.texto}${fecha}`} tono={TONO_VIGENCIA[v.id]} />;
+}
+
 /** Lo que se ve de un dato (una fecha corta, una pastilla, lo sugerido en gris). */
 export function contenidoCliente(clave: ClaveCliente, f: FilaCliente, hoy: string): React.ReactNode {
   const sug = (txt: string, sugerido: boolean) => (txt ? <span className={sugerido ? "cs-sugerido" : undefined} title={sugerido ? "Sugerido: todavía no se cargó" : undefined}>{txt}</span> : NADA);
@@ -126,6 +139,7 @@ export function contenidoCliente(clave: ClaveCliente, f: FilaCliente, hoy: strin
     case "contrato": return f.contrato
       ? <Pastilla texto={f.contrato} tenue={f.contratoSugerido} title={f.contratoSugerido ? "Sugerido: a las reservas y al Downsell de antes del 22/09 no se les hacía contrato" : f.contrato} />
       : NADA;
+    case "vigencia": return <PastillaVigencia v={f.vigencia} hoy={hoy} />;
     case "stack": case "acceso": case "followUp": case "estadoContrato": case "estadoAlumno": case "etapa": case "testimonio":
       return <Pastilla texto={(f as unknown as Record<string, string>)[clave] ?? ""} tono={clave === "etapa" ? "neutra" : undefined} />;
     /* «Sin datos» es la falta de un estado: en texto, para que resalten los que dicen algo. */
