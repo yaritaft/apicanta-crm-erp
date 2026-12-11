@@ -137,3 +137,22 @@ test("la misma fecha en los formatos de Drive y de la base no cuenta como cambio
   assert.equal(cambioLaFecha("2026-12-01 18:23:02.782+00", "2026-12-08T23:43:46.000Z"), true);
   assert.equal(cambioLaFecha(null, "2026-12-01T18:23:02.782Z"), true);
 });
+
+test("11/12: lo que no vino en la lista sólo se marca si Drive confirma que no está (404 o papelera)", async () => {
+  const { confirmarIdos } = await import("@/lib/wiki-drive-servidor");
+  const original = globalThis.fetch;
+  globalThis.fetch = (async (url: string | URL) => {
+    const id = decodeURIComponent(String(url).split("/files/")[1].split("?")[0]);
+    const json = (cuerpo: unknown, status = 200) => new Response(JSON.stringify(cuerpo), { status, headers: { "Content-Type": "application/json" } });
+    if (id === "borrado") return json({ error: { code: 404, message: "File not found" } }, 404);
+    if (id === "papelera") return json({ id, trashed: true });
+    if (id === "caido") return json({ error: { code: 500, message: "Backend error" } }, 500);
+    return json({ id, trashed: false });
+  }) as typeof fetch;
+  try {
+    const idos = await confirmarIdos("x", [
+      { id: "w1", driveId: "sigue" }, { id: "w2", driveId: "borrado" }, { id: "w3", driveId: "papelera" }, { id: "w4", driveId: "caido" }, { id: "w5", driveId: null },
+    ]);
+    assert.deepEqual(idos.sort(), ["w2", "w3"]);
+  } finally { globalThis.fetch = original; }
+});

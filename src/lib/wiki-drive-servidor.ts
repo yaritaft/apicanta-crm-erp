@@ -62,6 +62,20 @@ export async function tokenDrive(refresh: string, cliente?: string | null): Prom
   return r.acceso;
 }
 
+/** De los que no vinieron en la lista, los que Drive confirma que ya no están (no existen para la cuenta o están en
+    la papelera). Lo que no se pudo confirmar (Drive no contestó, tope de tiempo) no se marca: se mira en la próxima. */
+export async function confirmarIdos(acceso: string, filas: { id: string; driveId: string | null }[], tope = 400): Promise<string[]> {
+  const idos: string[] = [];
+  const cola = filas.filter((f) => f.driveId).slice(0, tope);
+  await Promise.all(Array.from({ length: 8 }, async () => {
+    for (let f = cola.shift(); f; f = cola.shift()) {
+      const r = await pedir<{ id: string; trashed?: boolean }>(acceso, `/files/${encodeURIComponent(f.driveId!)}?fields=id%2Ctrashed&supportsAllDrives=true`);
+      if ("error" in r ? r.status === 404 : r.trashed === true) idos.push(f.id);
+    }
+  }));
+  return idos;
+}
+
 async function pedir<T>(acceso: string, ruta: string): Promise<T | { error: string; status?: number }> {
   const r = await fetch(`${API}${ruta}`, { headers: { Authorization: `Bearer ${acceso}` }, cache: "no-store", signal: AbortSignal.timeout(ESPERA_MS) }).catch(() => null);
   if (!r) return { error: "Google Drive no contestó a tiempo." };
@@ -542,8 +556,11 @@ export async function pasadaDrive(db: SupabaseClient, opciones: { soloCarpeta?: 
        Sólo con el recorrido completo: si Drive no trajo todo, lo que faltó no se fue a ningún lado. */
     const activos = (deEsta.data as FilaExistente[]).filter((f) => f.driveId && !f.quitadoDelDrive);
     const presentes = new Set(ids);
-    const idos = activos.filter((f) => !presentes.has(f.driveId!)).map((f) => f.id);
-    const sospechoso = idos.length > 20 && idos.length > activos.length * 0.2;
+    const faltantes = activos.filter((f) => !presentes.has(f.driveId!));
+    const sospechoso = faltantes.length > 20 && faltantes.length > activos.length * 0.2;
+    /* 11/12: la lista de Google no trae todo lo que se ve (archivos de carpetas compartidas por otros, por ejemplo):
+       antes de marcar uno se le pregunta a Drive por ese archivo. Sólo se marca si no existe o está en la papelera. */
+    const idos = recorrido.completo && !sospechoso ? await confirmarIdos(acceso, faltantes) : [];
     if (!recorrido.completo) res.errores.push(`${carpeta.nombre}: ${recorrido.motivo ?? "el recorrido no trajo todo"} No se marcó nada como quitado.`);
     else if (sospechoso) res.errores.push(`${carpeta.nombre}: faltarían ${idos.length} de ${activos.length} documentos de una vez; no se marcan como quitados por las dudas.`);
     else {
