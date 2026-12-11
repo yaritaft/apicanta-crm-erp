@@ -317,6 +317,7 @@ export interface ResultadoPasada {
   carpetas: number;
   nuevos: number;
   renombrados: number;
+  movidos?: number;
   textos: number;
   quitados: number;
   errores: string[];

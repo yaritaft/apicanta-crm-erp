@@ -41,13 +41,15 @@ export interface DocumentoWiki {
   /** De qué página de Notion (del BOS) salió, y cuándo cambió allá. null = no es de Notion. */
   notionId?: string | null;
   notionEditado?: string | null;
+  /** Las carpetas de Drive donde está, de la de más arriba a la suya (lo guarda la pasada del Drive). */
+  carpetaCamino?: PasoCarpeta[] | null;
   actualizadoEn: string;
   actualizadoPor: string | null;
 }
 
 /** Las columnas que lee la lista (el `texto` no: puede ser largo y sólo lo usa la búsqueda, que corre en la base). */
 export const COLUMNAS_WIKI =
-  'id, "seccionId", titulo, enlace, "archivoPath", "archivoNombre", "archivoTamano", grupo, orden, estado, "driveId", "driveMime", "driveModificado", "carpetaId", "quitadoDelDrive", "textoEn", "textoError", "notionId", "notionEditado", "actualizadoEn", "actualizadoPor"';
+  'id, "seccionId", titulo, enlace, "archivoPath", "archivoNombre", "archivoTamano", grupo, orden, estado, "driveId", "driveMime", "driveModificado", "carpetaId", "quitadoDelDrive", "textoEn", "textoError", "notionId", "notionEditado", "carpetaCamino", "actualizadoEn", "actualizadoPor"';
 
 export interface CarpetaWiki {
   id: string;
@@ -191,4 +193,78 @@ export function trozosResaltados(fragmento: string): { texto: string; marcado: b
   }
   if (ultimo < fragmento.length) out.push({ texto: fragmento.slice(ultimo), marcado: false });
   return out;
+}
+
+/* ---------- Las carpetas, como en el Drive (11/12) ----------
+   Juan Cruz: «Drive es un documento abajo de otro… que esté igual de ordenado que en el Drive, y antes de tocar
+   cualquier documento tengas dónde va el documento, todas las carpetas, y si tocás en algún lugar puedas ir para
+   atrás». Cada documento trae su camino de carpetas (`carpetaCamino`, lo guarda la pasada del Drive); los de antes
+   de esa pasada y los de Notion tienen sólo el nombre (`grupo`, «A / B / C»), y se arma igual. */
+
+export interface PasoCarpeta { id: string; nombre: string }
+
+/** Un paso del camino con su clave: el id de Drive si lo hay; si no, el camino de nombres hasta ahí. */
+export interface PasoClave { clave: string; nombre: string }
+
+export function caminoDelDoc(d: Pick<DocumentoWiki, "grupo" | "carpetaCamino">): PasoClave[] {
+  const c = d.carpetaCamino;
+  if (Array.isArray(c) && c.length) return c.map((p) => ({ clave: `d:${p.id}`, nombre: p.nombre }));
+  if (!d.grupo) return [];
+  const nombres = d.grupo.split(" / ").map((x) => x.trim()).filter(Boolean);
+  return nombres.map((nombre, i) => ({ clave: `g:${nombres.slice(0, i + 1).join(" › ")}`, nombre }));
+}
+
+export interface NodoCarpeta<T> {
+  clave: string;
+  nombre: string;
+  /** Las carpetas de arriba (de la primera a la madre) y ésta: para las migas. */
+  camino: PasoClave[];
+  /** El nombre del camino («A / B»): lo que se guarda en `grupo` al soltar un documento acá. */
+  grupo: string;
+  hijas: NodoCarpeta<T>[];
+  docs: T[];
+  /** Documentos acá y en todas las de abajo. */
+  total: number;
+}
+
+const natural = new Intl.Collator("es", { numeric: true, sensitivity: "base" });
+
+/** El árbol de una sección. Las carpetas del Drive van por nombre, como en Drive (con los números en orden: «2.» antes
+    que «10.»), y los documentos por nombre; lo armado a mano o de Notion sigue el orden que le dieron. */
+export function arbolDe<T extends Pick<DocumentoWiki, "grupo" | "carpetaCamino" | "carpetaId" | "titulo" | "orden" | "id">>(docs: T[]): NodoCarpeta<T> {
+  const raiz: NodoCarpeta<T> = { clave: "", nombre: "", camino: [], grupo: "", hijas: [], docs: [], total: 0 };
+  const porClave = new Map<string, NodoCarpeta<T>>([["", raiz]]);
+  for (const d of docs) {
+    const camino = caminoDelDoc(d);
+    let nodo = raiz;
+    camino.forEach((p, i) => {
+      let hija = porClave.get(p.clave);
+      if (!hija) {
+        const hasta = camino.slice(0, i + 1);
+        hija = { clave: p.clave, nombre: p.nombre, camino: hasta, grupo: hasta.map((x) => x.nombre).join(" / "), hijas: [], docs: [], total: 0 };
+        porClave.set(p.clave, hija);
+        nodo.hijas.push(hija);
+      }
+      nodo = hija;
+    });
+    nodo.docs.push(d);
+  }
+  const delDrive = docs.length > 0 && docs.every((d) => d.carpetaId);
+  const ordenar = (n: NodoCarpeta<T>): number => {
+    if (delDrive) {
+      n.hijas.sort((a, b) => natural.compare(a.nombre, b.nombre));
+      n.docs.sort((a, b) => natural.compare(a.titulo, b.titulo) || a.id.localeCompare(b.id));
+    }
+    n.total = n.docs.length + n.hijas.reduce((s, h) => s + ordenar(h), 0);
+    return n.total;
+  };
+  ordenar(raiz);
+  return raiz;
+}
+
+/** La carpeta con esa clave (o null). */
+export function buscarNodo<T>(raiz: NodoCarpeta<T>, clave: string): NodoCarpeta<T> | null {
+  if (raiz.clave === clave) return raiz;
+  for (const h of raiz.hijas) { const x = buscarNodo(h, clave); if (x) return x; }
+  return null;
 }

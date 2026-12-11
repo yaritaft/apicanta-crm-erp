@@ -36,7 +36,7 @@
 .wiki-rail__drive { padding: 0 var(--space-4) var(--space-3); }
 .wiki-rail__drive .hk-btn { width: 100%; justify-content: center; }
 
-.wiki-rail__lista { flex: 1; min-height: 0; overflow-y: auto; padding: 0 var(--space-2) var(--space-6); overscroll-behavior: contain; }
+.wiki-rail__lista { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 0 var(--space-2) var(--space-6); overscroll-behavior: contain; }
 
 .wiki-seccion { padding-top: var(--space-3); }
 .wiki-seccion__nombre {
@@ -84,20 +84,28 @@
 .wiki-accion--peligro:hover { background: var(--danger-soft); color: var(--danger) !important; }
 .wiki-accion:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 
+/* Una carpeta: la flecha abre y cierra; el nombre muestra lo que tiene adentro (como en el Drive). */
 .wiki-grupo {
-  width: 100%; display: flex; align-items: center; gap: 6px; padding: 6px var(--space-2);
-  border: 0; border-radius: var(--radius-sm); background: none; cursor: pointer; text-align: left;
-  font-size: 13px; line-height: 18px; font-weight: 600; color: var(--ink) !important;
+  width: 100%; display: flex; align-items: center; min-width: 0;
+  border-radius: var(--radius-sm); font-size: 13px; line-height: 18px; font-weight: 600; color: var(--ink);
 }
 .wiki-grupo:hover { background: var(--surface-200); }
-.wiki-grupo:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .wiki-grupo.is-activo .wiki-grupo__nombre { color: var(--brand); }
+.wiki-grupo.is-abierta { background: var(--brand-soft); }
+.wiki-grupo.is-abierta .wiki-grupo__nombre, .wiki-grupo.is-abierta .wiki-grupo__ico { color: var(--brand); }
 .wiki-grupo.cae { box-shadow: inset 0 0 0 2px var(--brand); }
+.wiki-grupo__plegar, .wiki-grupo__ir { border: 0; background: none; cursor: pointer; color: inherit !important; font: inherit; }
+.wiki-grupo__plegar { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 30px; padding: 0; border-radius: var(--radius-sm); }
+.wiki-grupo__plegar:hover { background: var(--surface-300); }
+.wiki-grupo__ir { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 6px var(--space-2) 6px 2px; text-align: left; border-radius: var(--radius-sm); }
+.wiki-grupo__plegar:focus-visible, .wiki-grupo__ir:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.wiki-grupo__plegar:focus:not(:focus-visible), .wiki-grupo__ir:focus:not(:focus-visible) { outline: none; }
+.wiki-grupo__ico { flex: none; color: var(--ink-subtle); }
 .wiki-grupo__flecha { flex: none; color: var(--ink-subtle); transition: transform .15s; }
 .wiki-grupo__flecha.is-abierta { transform: rotate(90deg); }
 .wiki-grupo__nombre { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wiki-grupo__n { flex: none; font-size: 12px; font-weight: 500; color: var(--ink-subtle); font-variant-numeric: tabular-nums; }
-.wiki-grupo__docs { margin-left: 13px; padding-left: 6px; border-left: 1px solid var(--border); }
+.wiki-grupo__docs { margin-left: 12px; padding-left: 4px; border-left: 1px solid var(--border); }
 
 .wiki-agregar {
   width: 100%; display: flex; align-items: center; gap: 6px; margin-top: 2px; padding: 6px var(--space-2);
@@ -144,6 +152,37 @@
   padding: var(--space-4) var(--space-5) var(--space-3); border-bottom: 1px solid var(--border);
 }
 .wiki-visor__datos { flex: 1 1 320px; min-width: 0; }
+
+/* Las migas: sección › carpeta › carpeta. Cada una lleva a esa carpeta. Si no entran, se cortan las del medio. */
+.wiki-migas { flex: 1 0 100%; display: flex; align-items: center; gap: 2px; min-width: 0; margin: 0 0 calc(-1 * var(--space-4) + 2px) -6px; overflow: hidden; }
+.wiki-migas__paso {
+  flex: 0 1 auto; min-width: 3.5em; max-width: 32ch; padding: 2px 6px; border: 0; border-radius: var(--radius-sm); background: none;
+  font: inherit; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--brand) !important; cursor: pointer;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.wiki-migas__paso:first-child { flex-shrink: 0; }
+button.wiki-migas__paso:hover { background: var(--brand-soft); text-decoration: underline; }
+.wiki-migas__paso:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.wiki-migas__paso:focus:not(:focus-visible) { outline: none; }
+.wiki-migas__paso--actual { color: var(--ink-muted) !important; cursor: default; flex-shrink: 0; }
+.wiki-migas__sep { flex: none; color: var(--ink-subtle); }
+
+/* Una carpeta abierta en el panel: sus carpetas y documentos, uno por fila. */
+.wiki-carpeta-vista { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.wiki-carpeta-vista__lista { flex: 1; min-height: 0; overflow-y: auto; padding: var(--space-3) var(--space-5) var(--space-6); display: flex; flex-direction: column; gap: 2px; }
+.wiki-item {
+  display: flex; align-items: center; gap: var(--space-3); width: 100%; min-width: 0; padding: 10px var(--space-3);
+  border: 0; border-radius: var(--radius-sm); background: none; cursor: pointer; text-align: left;
+  font-size: 14px; line-height: 20px; color: var(--ink) !important;
+}
+.wiki-item:hover { background: var(--surface-200); }
+.wiki-item:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.wiki-item:focus:not(:focus-visible) { outline: none; }
+.wiki-item__ico { flex: none; display: inline-flex; color: var(--ink-subtle); }
+.wiki-item__ico--carpeta { color: var(--brand); }
+.wiki-item__nombre { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wiki-item__n { flex: none; font-size: 12px; color: var(--ink-subtle); font-variant-numeric: tabular-nums; }
+.wiki-item__flecha { flex: none; color: var(--ink-subtle); }
 .wiki-visor__donde { margin: 0; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--brand); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wiki-visor__titulo {
   margin: 2px 0 0; font-size: 20px; line-height: 28px; font-weight: 700; color: var(--ink);
@@ -233,6 +272,9 @@
   .wiki--rail-cerrado .wiki-rail > :not(.wiki-rail__cabeza) { display: none; }
   .wiki-visor__cabeza { padding: var(--space-3) var(--space-4); }
   .wiki-visor__titulo { font-size: 17px; line-height: 24px; }
+  .wiki-carpeta-vista__lista { padding: var(--space-2) var(--space-3) var(--space-5); }
+  .wiki-migas { flex-wrap: wrap; row-gap: 0; }
+  .wiki-migas__paso { max-width: 20ch; }
   .wiki-hoja__cuerpo { padding: var(--space-4); }
   .wiki-editar { padding: var(--space-3) var(--space-4); }
   .wiki-visor__pie { padding: 6px var(--space-4); }

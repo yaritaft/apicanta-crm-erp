@@ -32,12 +32,11 @@ const API = "https://www.googleapis.com/drive/v3";
 const ESPERA_MS = 15_000;
 const CARPETA = "application/vnd.google-apps.folder";
 const ATAJO = "application/vnd.google-apps.shortcut";
-/** Para que una pasada entre en el tiempo de una función: el resto, en la siguiente. */
-const TOPE_ARCHIVOS = 3000;
+/** Un freno por si el Drive crece sin medida: pasado esto, el recorrido queda incompleto (y no marca quitados). */
+const TOPE_ARCHIVOS = 60_000;
 const TOPE_TEXTOS_POR_PASADA = 80;
 export const TIEMPO_PARA_TEXTOS_MS = 210_000;
 const TOPE_TEXTO = 400_000;
-const PROFUNDIDAD = 4;
 
 export const driveConfigurado = () => clienteParaConectar() !== null;
 
@@ -92,96 +91,149 @@ export async function carpetaDeDrive(acceso: string, id: string): Promise<{ id: 
   return { id: j.id, nombre: j.name };
 }
 
-async function hijos(acceso: string, carpeta: string): Promise<ArchivoDrive[] | { error: string }> {
-  return listar(acceso, `'${carpeta.replace(/'/g, "\\'")}' in parents and trashed = false`);
-}
-
-async function listar(acceso: string, consulta: string, extra: Record<string, string> = {}): Promise<ArchivoDrive[] | { error: string }> {
-  const out: ArchivoDrive[] = [];
-  let pagina: string | undefined;
-  do {
-    const q = new URLSearchParams({
-      q: consulta,
-      fields: "nextPageToken, files(id, name, mimeType, modifiedTime, shortcutDetails)",
-      pageSize: "1000", supportsAllDrives: "true", includeItemsFromAllDrives: "true", orderBy: "folder,name_natural",
-      ...extra,
-      ...(pagina ? { pageToken: pagina } : {}),
-    });
-    const j = await pedir<{ files?: ArchivoDrive[]; nextPageToken?: string }>(acceso, `/files?${q}`);
-    if ("error" in j) return { error: j.error };
-    out.push(...(j.files ?? []));
-    pagina = j.nextPageToken;
-  } while (pagina && out.length < TOPE_ARCHIVOS);
-  return out;
-}
-
 /** «Todo el Drive» (la carpeta `root`): Mi unidad, más lo compartido con la cuenta y las unidades compartidas,
-    cada uno como una subcarpeta más. Lo que falla de los extras no frena Mi unidad. */
+    cada uno como una carpeta más. */
 export const TODO_EL_DRIVE = "root";
 export const COMPARTIDO = "Compartido conmigo";
 export const UNIDADES = "Unidades compartidas";
+/** Los ids de las carpetas que no existen en Drive y arma la wiki para agrupar. */
+export const ID_COMPARTIDO = "__compartido";
+export const ID_UNIDADES = "__unidades";
 
-async function raicesExtra(acceso: string): Promise<{ archivos: ArchivoDrive[]; carpetas: { id: string; camino: string[] }[] }> {
-  const archivos: ArchivoDrive[] = [];
-  const carpetas: { id: string; camino: string[] }[] = [];
-  const compartido = await listar(acceso, "sharedWithMe = true and trashed = false", { orderBy: "folder,name_natural" });
-  if (!("error" in compartido)) {
-    for (const a of compartido) {
-      if (a.mimeType === CARPETA) carpetas.push({ id: a.id, camino: [COMPARTIDO, a.name.trim()] });
-      else archivos.push(a);
+/** Una carpeta del camino de un documento, de la de más arriba a la suya. */
+export interface PasoCamino { id: string; nombre: string }
+
+export interface Encontrado { archivo: ArchivoDrive; grupo: string | null; camino: PasoCamino[]; posicion: number }
+
+/** El recorrido entero, o lo que se pudo: `completo` = falso si algo quedó afuera (Drive cortó la búsqueda, pasó el
+    tope o falló una página). Con un recorrido incompleto NO se marca nada como quitado del Drive. */
+export interface Recorrido { encontrados: Encontrado[]; completo: boolean; motivo: string | null }
+
+interface ItemDrive extends ArchivoDrive { parents?: string[] }
+
+/** El nombre del camino, como lo muestra la wiki y lo usa la búsqueda («Unidades compartidas / Apicanta / 4. Alumnos»). */
+export const grupoDeCamino = (camino: PasoCamino[]) => (camino.length ? camino.map((p) => p.nombre).join(" / ").slice(0, 1000) : null);
+
+/* Antes se bajaba carpeta por carpeta (un pedido por carpeta, hasta 4 niveles y 3000 archivos): con ~900 carpetas se
+   comía los 5 minutos, lo que estaba más abajo de 4 niveles no entraba nunca, y al pasar los 3000 archivos los del
+   final quedaban «quitados del Drive» aunque siguieran ahí. Ahora se pide TODO de una (carpetas y documentos, de a
+   1000, con su carpeta madre) y el árbol se arma acá: son unos pocos pedidos, sin límite de profundidad. */
+async function todoElDrive(acceso: string): Promise<{ items: ItemDrive[]; completo: boolean; motivo: string | null } | { error: string }> {
+  const tipos = [CARPETA, ATAJO, ...MIMES_DE_WIKI].map((m) => `mimeType = '${m}'`).join(" or ");
+  const items: ItemDrive[] = [];
+  let pagina: string | undefined;
+  let completo = true;
+  let motivo: string | null = null;
+  do {
+    const q = new URLSearchParams({
+      q: `trashed = false and (${tipos})`,
+      fields: "nextPageToken, incompleteSearch, files(id, name, mimeType, modifiedTime, parents, shortcutDetails)",
+      pageSize: "1000", corpora: "allDrives", supportsAllDrives: "true", includeItemsFromAllDrives: "true",
+      ...(pagina ? { pageToken: pagina } : {}),
+    });
+    const j = await pedir<{ files?: ItemDrive[]; nextPageToken?: string; incompleteSearch?: boolean }>(acceso, `/files?${q}`);
+    if ("error" in j) {
+      if (!items.length) return { error: j.error };
+      completo = false; motivo = `Drive cortó la lista a la mitad (${j.error}).`;
+      break;
     }
-  }
+    if (j.incompleteSearch) { completo = false; motivo = "Drive avisó que la búsqueda no trajo todo."; }
+    items.push(...(j.files ?? []));
+    pagina = j.nextPageToken;
+    if (items.length >= TOPE_ARCHIVOS && pagina) { completo = false; motivo = `Hay más de ${TOPE_ARCHIVOS} archivos y carpetas.`; break; }
+  } while (pagina);
+  return { items, completo, motivo };
+}
+
+async function unidadesCompartidas(acceso: string): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
   let pagina: string | undefined;
   do {
     const q = new URLSearchParams({ pageSize: "100", fields: "nextPageToken, drives(id, name)", ...(pagina ? { pageToken: pagina } : {}) });
     const j = await pedir<{ drives?: { id: string; name: string }[]; nextPageToken?: string }>(acceso, `/drives?${q}`);
     if ("error" in j) break;
-    for (const d of j.drives ?? []) carpetas.push({ id: d.id, camino: [UNIDADES, d.name.trim()] });
+    for (const d of j.drives ?? []) out.set(d.id, d.name.trim());
     pagina = j.nextPageToken;
   } while (pagina);
-  return { archivos, carpetas };
+  return out;
 }
 
-export interface Encontrado { archivo: ArchivoDrive; grupo: string | null; posicion: number }
+/** Todo lo de una carpeta (y de sus subcarpetas, a cualquier profundidad) que es documentación, con su camino. */
+export async function recorrer(acceso: string, raiz: string): Promise<Recorrido | { error: string }> {
+  const [lista, mia, unidades] = await Promise.all([
+    todoElDrive(acceso),
+    pedir<{ id: string }>(acceso, "/files/root?fields=id&supportsAllDrives=true"),
+    unidadesCompartidas(acceso),
+  ]);
+  if ("error" in lista) return lista;
+  const raizMia = "error" in mia ? null : mia.id;
+  const esTodo = raiz === TODO_EL_DRIVE;
+  const raizId = esTodo ? raizMia : raiz;
 
-/** Todo lo de una carpeta y sus subcarpetas que es documentación, con su subsección (el camino de subcarpetas). */
-export async function recorrer(acceso: string, raiz: string): Promise<Encontrado[] | { error: string }> {
-  const out: Encontrado[] = [];
-  const cola: { id: string; camino: string[]; nivel: number }[] = [{ id: raiz, camino: [], nivel: 0 }];
-  const vistas = new Set<string>([raiz]);
-  const sueltos: { archivo: ArchivoDrive; camino: string[] }[] = [];
-  const anotados = new Set<string>();
-  if (raiz === TODO_EL_DRIVE) {
-    const extra = await raicesExtra(acceso);
-    for (const c of extra.carpetas) if (!vistas.has(c.id)) { vistas.add(c.id); cola.push({ id: c.id, camino: c.camino, nivel: 1 }); }
-    for (const a of extra.archivos) sueltos.push({ archivo: a, camino: [COMPARTIDO] });
+  const carpetas = new Map<string, ItemDrive>();
+  for (const it of lista.items) if (it.mimeType === CARPETA) carpetas.set(it.id, it);
+  /* Una carpeta común que la lista no trae (por ejemplo, la de arriba de una unidad compartida): no hay de dónde
+     colgar nada. Mejor un error que vaciar la sección. */
+  if (!esTodo && !carpetas.has(raiz) && !unidades.has(raiz)) {
+    const r = await pedir<ArchivoDrive>(acceso, `/files/${encodeURIComponent(raiz)}?fields=id,name,mimeType&supportsAllDrives=true`);
+    if ("error" in r) return { error: r.error };
   }
-  const anotar = (a: ArchivoDrive, camino: string[]) => {
-    /* Un atajo cuenta como el archivo al que apunta. */
-    const real: ArchivoDrive = a.mimeType === ATAJO && a.shortcutDetails?.targetId
-      ? { ...a, id: a.shortcutDetails.targetId, mimeType: a.shortcutDetails.targetMimeType ?? "" }
-      : a;
-    if (!MIMES_DE_WIKI.has(real.mimeType) || anotados.has(real.id) || a.name === MARCA_TEMPORAL) return;
-    anotados.add(real.id);
-    out.push({ archivo: real, grupo: camino.length ? camino.join(" / ").slice(0, 120) : null, posicion: out.length });
-  };
-  while (cola.length && out.length < TOPE_ARCHIVOS) {
-    const c = cola.shift()!;
-    const lista = await hijos(acceso, c.id);
-    if ("error" in lista) {
-      if (c.nivel === 0) return lista;
-      continue; // una subcarpeta que falla no tumba la pasada entera
-    }
-    for (const a of lista) {
-      if (a.mimeType === CARPETA) {
-        if (c.nivel < PROFUNDIDAD && !vistas.has(a.id)) { vistas.add(a.id); cola.push({ id: a.id, camino: [...c.camino, a.name.trim()], nivel: c.nivel + 1 }); }
-        continue;
+
+  /* El camino de una carpeta: null = no cuelga de la raíz pedida. Se calcula una vez por carpeta. */
+  const memo = new Map<string, PasoCamino[] | null>();
+  const caminoDe = (id: string, vistas = new Set<string>()): PasoCamino[] | null => {
+    if (memo.has(id)) return memo.get(id)!;
+    let out: PasoCamino[] | null;
+    if (id === raizId) out = [];
+    else if (vistas.has(id)) out = null; // un ciclo (no debería pasar): se corta
+    else if (unidades.has(id)) out = esTodo ? [{ id: ID_UNIDADES, nombre: UNIDADES }, { id, nombre: unidades.get(id)! }] : null;
+    else {
+      const c = carpetas.get(id);
+      if (!c) out = null;
+      else {
+        vistas.add(id);
+        const madre = c.parents?.[0];
+        const arriba = madre ? caminoDe(madre, vistas) : null;
+        const propio = { id, nombre: c.name.trim() || "Sin nombre" };
+        /* Con todo el Drive, una carpeta cuya madre no se ve es algo compartido con la cuenta. */
+        out = arriba ? [...arriba, propio] : esTodo && !(madre && (madre === raizMia || unidades.has(madre))) ? [{ id: ID_COMPARTIDO, nombre: COMPARTIDO }, propio] : null;
       }
-      anotar(a, c.camino);
     }
+    memo.set(id, out);
+    return out;
+  };
+  const caminoDelArchivo = (it: ItemDrive): PasoCamino[] | null => {
+    const madre = it.parents?.[0];
+    if (!madre) return esTodo ? [{ id: ID_COMPARTIDO, nombre: COMPARTIDO }] : null;
+    const c = caminoDe(madre);
+    if (c) return c;
+    return esTodo && !carpetas.has(madre) && !unidades.has(madre) && madre !== raizMia ? [{ id: ID_COMPARTIDO, nombre: COMPARTIDO }] : null;
+  };
+
+  const vistos = new Set<string>();
+  const crudos: { archivo: ArchivoDrive; camino: PasoCamino[] }[] = [];
+  const anotar = (a: ItemDrive, real: ArchivoDrive) => {
+    if (!MIMES_DE_WIKI.has(real.mimeType) || vistos.has(real.id) || a.name === MARCA_TEMPORAL) return;
+    const camino = caminoDelArchivo(a);
+    if (!camino) return;
+    vistos.add(real.id);
+    crudos.push({ archivo: real, camino });
+  };
+  /* Primero los archivos de verdad; un atajo cuenta sólo si su archivo no apareció en otro lado. */
+  for (const it of lista.items) if (it.mimeType !== CARPETA && it.mimeType !== ATAJO) anotar(it, it);
+  for (const it of lista.items) {
+    if (it.mimeType !== ATAJO || !it.shortcutDetails?.targetId) continue;
+    anotar(it, { ...it, id: it.shortcutDetails.targetId, mimeType: it.shortcutDetails.targetMimeType ?? "" });
   }
-  for (const s of sueltos) if (out.length < TOPE_ARCHIVOS) anotar(s.archivo, s.camino);
-  return out;
+  /* El orden de Drive: carpeta por carpeta (por nombre, con los números en orden natural) y los archivos por nombre. */
+  const cmp = new Intl.Collator("es", { numeric: true, sensitivity: "base" });
+  const clave = (c: PasoCamino[]) => c.map((p) => p.nombre).join("\u0000");
+  crudos.sort((a, b) => cmp.compare(clave(a.camino), clave(b.camino)) || cmp.compare(a.archivo.name, b.archivo.name));
+  return {
+    encontrados: crudos.map((x, i) => ({ archivo: x.archivo, camino: x.camino, grupo: grupoDeCamino(x.camino), posicion: i })),
+    completo: lista.completo,
+    motivo: lista.motivo,
+  };
 }
 
 /** El texto de un archivo de Google (Docs y Presentaciones en texto; Hojas, la primera en CSV). null si no tiene. */
@@ -296,14 +348,30 @@ const FALTA_TRAER = `textoEn.is.null,and(driveMime.eq.${DOC},contenido.is.null)`
 
 /* ---------- La pasada ---------- */
 
-export interface ResultadoPasada { carpetas: number; nuevos: number; renombrados: number; textos: number; quitados: number; errores: string[] }
+export interface ResultadoPasada { carpetas: number; nuevos: number; renombrados: number; movidos: number; textos: number; quitados: number; errores: string[] }
 
 interface FilaExistente {
   id: string; titulo: string; grupo: string | null; "driveId": string | null; "driveNombre": string | null; "driveModificado": string | null;
   "textoEn": string | null; "carpetaId": string | null; "quitadoDelDrive": boolean; "seccionId": string;
+  orden: number; "carpetaCamino": PasoCamino[] | null; "textoError": string | null;
 }
 
-const COLUMNAS_EXISTENTE = 'id, titulo, grupo, "driveId", "driveNombre", "driveModificado", "textoEn", "carpetaId", "quitadoDelDrive", "seccionId"';
+const COLUMNAS_EXISTENTE = 'id, titulo, grupo, orden, "carpetaCamino", "textoError", "driveId", "driveNombre", "driveModificado", "textoEn", "carpetaId", "quitadoDelDrive", "seccionId"';
+/** Los Word viejos (.doc) no se pueden leer: se dice, en vez de dejarlos «por leer» para siempre. */
+const WORD_VIEJO = "application/msword";
+const SIN_TEXTO_WORD_VIEJO = "Los Word viejos (.doc) no se leen: guardalo como .docx o como Doc de Google para buscar adentro.";
+
+/** Todos los documentos de una carpeta seguida, de a 1000 (la base no devuelve más por pedido: antes se veían sólo
+    los primeros 1000 de 3000 y el resto parecía nuevo o nunca se marcaba). */
+export async function todasLasDeCarpeta(db: SupabaseClient, carpetaId: string): Promise<{ data: unknown[]; error: { message: string } | null }> {
+  const data: unknown[] = [];
+  for (let desde = 0; ; desde += 1000) {
+    const r = await db.from("wiki_documentos").select(COLUMNAS_EXISTENTE).eq("carpetaId", carpetaId).order("id").range(desde, desde + 999);
+    if (r.error) return { data, error: r.error };
+    data.push(...(r.data ?? []));
+    if ((r.data ?? []).length < 1000) return { data, error: null };
+  }
+}
 /** Los ids van en la URL de la consulta: de a muchos, la URL se pasa de largo y la base contesta «Bad Request».
     Por eso se piden en tandas. */
 export const TANDA_IDS = 150;
@@ -364,7 +432,7 @@ export async function pasadaTextos(db: SupabaseClient): Promise<{ leidos: number
 }
 
 export async function pasadaDrive(db: SupabaseClient, opciones: { soloCarpeta?: string; sinTextos?: boolean } = {}): Promise<ResultadoPasada> {
-  const res: ResultadoPasada = { carpetas: 0, nuevos: 0, renombrados: 0, textos: 0, quitados: 0, errores: [] };
+  const res: ResultadoPasada = { carpetas: 0, nuevos: 0, renombrados: 0, movidos: 0, textos: 0, quitados: 0, errores: [] };
   const inicio = Date.now();
   /* Leer textos (un PDF grande tarda) sólo mientras quede tiempo: la función corta a los 5 minutos y lo que falta
      queda para la pasada siguiente. */
@@ -383,38 +451,43 @@ export async function pasadaDrive(db: SupabaseClient, opciones: { soloCarpeta?: 
   let textosQueQuedan = opciones.sinTextos ? 0 : TOPE_TEXTOS_POR_PASADA;
   for (const carpeta of (carpetas.data ?? []) as { id: string; nombre: string; seccionId: string }[]) {
     res.carpetas += 1;
-    const encontrados = await recorrer(acceso, carpeta.id);
-    if ("error" in encontrados) {
-      res.errores.push(`${carpeta.nombre || carpeta.id}: ${encontrados.error}`);
-      await db.from("wiki_carpetas").update({ ultimaPasada: new Date().toISOString(), ultimoError: encontrados.error }).eq("id", carpeta.id);
+    const recorrido = await recorrer(acceso, carpeta.id);
+    if ("error" in recorrido) {
+      res.errores.push(`${carpeta.nombre || carpeta.id}: ${recorrido.error}`);
+      await db.from("wiki_carpetas").update({ ultimaPasada: new Date().toISOString(), ultimoError: recorrido.error }).eq("id", carpeta.id);
       continue;
     }
+    const encontrados = recorrido.encontrados;
     const ids = encontrados.map((e) => e.archivo.id);
-    /* Lo que ya está: lo de esta carpeta y cualquier documento con alguno de estos archivos (pudo cargarse a mano o por otra carpeta). */
-    const [deEsta, porArchivo] = await Promise.all([
-      db.from("wiki_documentos").select(COLUMNAS_EXISTENTE).eq("carpetaId", carpeta.id),
-      existentesPorArchivo(db, ids),
-    ]);
+    /* Lo que ya está: lo de esta carpeta (de a 1000: la base no devuelve más por pedido) y cualquier documento con
+       alguno de estos archivos (pudo cargarse a mano o por otra carpeta). */
+    const [deEsta, porArchivo] = await Promise.all([todasLasDeCarpeta(db, carpeta.id), existentesPorArchivo(db, ids)]);
     if (deEsta.error || porArchivo.error) { res.errores.push((deEsta.error ?? porArchivo.error)!.message); continue; }
     const porDrive = new Map<string, FilaExistente>();
-    for (const f of [...(deEsta.data ?? []), ...(porArchivo.data ?? [])] as FilaExistente[]) if (f.driveId) porDrive.set(f.driveId, f);
+    for (const f of [...deEsta.data, ...porArchivo.data] as FilaExistente[]) if (f.driveId) porDrive.set(f.driveId, f);
 
-    /* El orden de los nuevos: cada subsección en un bloque de mil, en el orden en que aparece en Drive. */
-    const bloques = new Map<string, number>();
+    /* La wiki es un espejo del Drive: cada documento con su camino de carpetas y en el orden de Drive. Lo que se mueve
+       de carpeta en Drive, se mueve acá. */
     const nuevos: Record<string, unknown>[] = [];
+    const lugares: { id: string; camino: PasoCamino[]; grupo: string | null; orden: number }[] = [];
     for (const e of encontrados) {
       const a = e.archivo;
       const ya = porDrive.get(a.id);
+      const orden = (e.posicion + 1) * 10;
       if (!ya) {
-        const clave = e.grupo ?? "";
-        if (!bloques.has(clave)) bloques.set(clave, bloques.size);
         nuevos.push({
           id: idWiki("wdoc"), seccionId: carpeta.seccionId, titulo: a.name.trim().slice(0, 200) || "Sin nombre",
-          enlace: enlaceDeDrive(a.id, a.mimeType), grupo: e.grupo, orden: bloques.get(clave)! * 1000 + (e.posicion + 1) * 10,
+          enlace: enlaceDeDrive(a.id, a.mimeType), grupo: e.grupo, carpetaCamino: e.camino, orden,
           estado: "publicado", driveId: a.id, driveMime: a.mimeType, driveNombre: a.name, driveModificado: a.modifiedTime ?? null,
           carpetaId: carpeta.id, creadoPor: "Drive", actualizadoPor: "Drive",
+          ...(a.mimeType === WORD_VIEJO ? { textoError: SIN_TEXTO_WORD_VIEJO } : {}),
         });
         continue;
+      }
+      /* Sólo si cambió de carpeta: cada UPDATE vuelve a armar el índice de búsqueda del texto entero (hasta 400 mil
+         letras), así que tocar el orden de miles de filas en cada pasada saldría carísimo. */
+      if (ya.grupo !== e.grupo || JSON.stringify(ya.carpetaCamino ?? null) !== JSON.stringify(e.camino)) {
+        lugares.push({ id: ya.id, camino: e.camino, grupo: e.grupo, orden });
       }
       const cambios: Record<string, unknown> = {};
       if (ya.driveNombre !== a.name) {
@@ -424,6 +497,7 @@ export async function pasadaDrive(db: SupabaseClient, opciones: { soloCarpeta?: 
       }
       if (ya.quitadoDelDrive) cambios.quitadoDelDrive = false;
       if (!ya.carpetaId) cambios.carpetaId = carpeta.id;
+      if (a.mimeType === WORD_VIEJO && !ya.textoError) cambios.textoError = SIN_TEXTO_WORD_VIEJO;
       if (a.modifiedTime && cambioLaFecha(ya.driveModificado, a.modifiedTime)) {
         cambios.driveModificado = a.modifiedTime;
         /* Cambió en Drive: el texto viejo ya no vale. Se marca para traerlo de nuevo (abajo). */
@@ -439,14 +513,27 @@ export async function pasadaDrive(db: SupabaseClient, opciones: { soloCarpeta?: 
       if (r.error) res.errores.push(`${carpeta.nombre}: ${r.error.message}`);
       else res.nuevos += Math.min(200, nuevos.length - i);
     }
-    /* Lo de esta carpeta que Drive ya no tiene: se marca, no se borra (puede haberse movido o borrado por error). */
+    /* La carpeta de lo que ya estaba (y se movió): de a 200 en una sola llamada (uno por uno no entraba en el tiempo). */
+    for (let i = 0; i < lugares.length; i += 200) {
+      const r = await db.rpc("wiki_poner_lugares", { filas: lugares.slice(i, i + 200) });
+      if (r.error) { res.errores.push(`${carpeta.nombre}: ${r.error.message}`); break; }
+      res.movidos += Number(r.data ?? 0);
+    }
+    /* Lo de esta carpeta que Drive ya no tiene: se marca, no se borra (puede haberse movido o borrado por error).
+       Sólo con el recorrido completo: si Drive no trajo todo, lo que faltó no se fue a ningún lado. */
+    const activos = (deEsta.data as FilaExistente[]).filter((f) => f.driveId && !f.quitadoDelDrive);
     const presentes = new Set(ids);
-    const idos = ((deEsta.data ?? []) as FilaExistente[]).filter((f) => f.driveId && !presentes.has(f.driveId) && !f.quitadoDelDrive).map((f) => f.id);
-    for (let i = 0; i < idos.length; i += TANDA_IDS) {
-      const tanda = idos.slice(i, i + TANDA_IDS);
-      const r = await db.from("wiki_documentos").update({ quitadoDelDrive: true, actualizadoPor: "Drive" }).in("id", tanda);
-      if (r.error) { res.errores.push(r.error.message); break; }
-      res.quitados += tanda.length;
+    const idos = activos.filter((f) => !presentes.has(f.driveId!)).map((f) => f.id);
+    const sospechoso = idos.length > 20 && idos.length > activos.length * 0.2;
+    if (!recorrido.completo) res.errores.push(`${carpeta.nombre}: ${recorrido.motivo ?? "el recorrido no trajo todo"} No se marcó nada como quitado.`);
+    else if (sospechoso) res.errores.push(`${carpeta.nombre}: faltarían ${idos.length} de ${activos.length} documentos de una vez; no se marcan como quitados por las dudas.`);
+    else {
+      for (let i = 0; i < idos.length; i += TANDA_IDS) {
+        const tanda = idos.slice(i, i + TANDA_IDS);
+        const r = await db.from("wiki_documentos").update({ quitadoDelDrive: true, actualizadoPor: "Drive" }).in("id", tanda);
+        if (r.error) { res.errores.push(r.error.message); break; }
+        res.quitados += tanda.length;
+      }
     }
 
     /* El texto (y el Doc para verlo) de lo que cambió o todavía no lo tiene. */

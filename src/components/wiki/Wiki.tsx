@@ -3,7 +3,7 @@
 import React, { startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
-  AlertTriangle, BookOpen, ChevronRight, CloudOff, ExternalLink, FileText, FolderSync, HardDrive, KeyRound, Link2, Lock, NotebookText, Pencil,
+  AlertTriangle, BookOpen, ChevronRight, CloudOff, ExternalLink, FileText, Folder, FolderOpen, FolderSync, HardDrive, KeyRound, Link2, Lock, NotebookText, Pencil,
   Plus, RefreshCw, Search, ShieldCheck, Trash2, X,
 } from "lucide-react";
 import type { DocNativo } from "@/lib/wiki-doc";
@@ -15,8 +15,8 @@ import { useAcceso } from "@/lib/acceso";
 import { useSesion } from "@/lib/auth";
 import { relativo } from "@/lib/format";
 import {
-  embebibleDe, gruposDe, MAX_PDF_BYTES, ordenAlFinal, ordenarDocumentos, pesoLegible, plano, puedeEditarWiki, trozosResaltados,
-  type DocumentoWiki, type SeccionWiki,
+  arbolDe, buscarNodo, caminoDelDoc, embebibleDe, gruposDe, MAX_PDF_BYTES, ordenAlFinal, ordenarDocumentos, pesoLegible, plano, puedeEditarWiki, trozosResaltados,
+  type DocumentoWiki, type NodoCarpeta, type PasoClave, type SeccionWiki,
 } from "@/lib/wiki";
 import {
   actualizarDesdeDrive, actualizarDesdeNotion, agregarCarpeta, borrarDocumento, borrarPdf, buscarAdentro, conectarDrive, conectarNotion, contenidoDe,
@@ -69,7 +69,11 @@ export function Wiki() {
   const [pedido, setPedido] = useState<string | null>(docDelLink);
   if (docDelLink !== pedido) { setPedido(docDelLink); if (docDelLink) setAbiertoId(docDelLink); }
 
-  const [vista, setVista] = useState<"doc" | "agregar" | "drive" | "notion">(driveDelLink ? "drive" : "doc");
+  /* La carpeta abierta también viaja en el link (?carpeta=<sección>|<carpeta>): «volver» a una carpeta es un link más. */
+  const carpetaDelLink = params.get("carpeta");
+  const [vista, setVista] = useState<"doc" | "carpeta" | "agregar" | "drive" | "notion">(driveDelLink ? "drive" : carpetaDelLink ? "carpeta" : "doc");
+  const [carpetaPedida, setCarpetaPedida] = useState<string | null>(carpetaDelLink);
+  if (carpetaDelLink !== carpetaPedida) { setCarpetaPedida(carpetaDelLink); if (carpetaDelLink) setVista("carpeta"); }
   const [agregarEn, setAgregarEn] = useState<string | null>(null);
   const [modoEditar, setModoEditar] = useState(false);
   const [q, setQ] = useState("");
@@ -147,9 +151,51 @@ export function Wiki() {
     setVista("doc");
     const u = new URLSearchParams(params.toString());
     u.set("doc", id);
+    u.delete("carpeta");
     router.replace(`/documentacion?${u}`, { scroll: false });
     if (typeof window !== "undefined" && window.matchMedia("(max-width: 860px)").matches) setRailAbierto(false);
   }, [params, router]);
+
+  /* ---------- Las carpetas: un árbol por sección, como en el Drive ---------- */
+  const arboles = useMemo(() => new Map([...porSeccion].map(([sid, docs]) => [sid, arbolDe(docs)])), [porSeccion]);
+  /* La carpeta abierta se busca en el índice entero: buscar algo achica el índice, no lo que se está mirando. */
+  const arbolesTodos = useMemo(() => {
+    const m = new Map<string, DocumentoWiki[]>();
+    for (const x of ordenados) { const l = m.get(x.seccionId); if (l) l.push(x); else m.set(x.seccionId, [x]); }
+    return new Map([...m].map(([sid, docs]) => [sid, arbolDe(docs)]));
+  }, [ordenados]);
+  /* Las carpetas donde está lo que se ve (el documento o la carpeta abierta): se abren solas en el índice. */
+  const [seccionCarpeta, claveCarpeta] = (carpetaDelLink ?? "").split("|");
+  const carpetaAbierta = useMemo(() => {
+    if (vista !== "carpeta" || !seccionCarpeta) return null;
+    const arbol = arbolesTodos.get(seccionCarpeta);
+    return arbol ? buscarNodo(arbol, claveCarpeta ?? "") : null;
+  }, [vista, seccionCarpeta, claveCarpeta, arbolesTodos]);
+  const caminoAbierto = useMemo(() => {
+    if (vista === "carpeta") return carpetaAbierta ? { seccionId: seccionCarpeta, claves: new Set(carpetaAbierta.camino.map((p) => p.clave)) } : null;
+    return mostrado ? { seccionId: mostrado.seccionId, claves: new Set(caminoDelDoc(mostrado).map((p) => p.clave)) } : null;
+  }, [vista, carpetaAbierta, seccionCarpeta, mostrado]);
+
+  /* Al abrir un documento por link o desde la búsqueda, el índice baja hasta él (ya con sus carpetas abiertas). */
+  const mostradoId = vista === "doc" ? mostrado?.id ?? null : null;
+  useEffect(() => {
+    if (!mostradoId) return;
+    const t = requestAnimationFrame(() => document.querySelector(".wiki-rail__lista .wiki-doc.is-activo")?.scrollIntoView({ block: "nearest" }));
+    return () => cancelAnimationFrame(t);
+  }, [mostradoId]);
+
+  const abrirCarpeta = useCallback((seccionId: string, clave: string) => {
+    setVista("carpeta");
+    const u = new URLSearchParams(params.toString());
+    u.set("carpeta", `${seccionId}|${clave}`);
+    router.replace(`/documentacion?${u}`, { scroll: false });
+    /* Que se vea en el índice: se abren todas las de arriba (aunque las hayan cerrado a mano) y se lleva hasta ahí. */
+    const arbol = arbolesTodos.get(seccionId);
+    const nodo = arbol ? buscarNodo(arbol, clave) : null;
+    if (nodo) setPlegado((p) => ({ ...p, ...Object.fromEntries(nodo.camino.map((x) => [`${seccionId}|${x.clave}`, true])) }));
+    requestAnimationFrame(() => document.querySelector(`[data-carpeta="${CSS.escape(`${seccionId}|${clave}`)}"]`)?.scrollIntoView({ block: "nearest" }));
+    if (typeof window !== "undefined" && window.matchMedia("(max-width: 860px)").matches) setRailAbierto(false);
+  }, [params, router, arbolesTodos]);
 
   const alGuardar = useCallback((doc: DocumentoWiki) => {
     d.setDocumentos((prev) => (prev.some((x) => x.id === doc.id) ? prev.map((x) => (x.id === doc.id ? doc : x)) : [...prev, doc]));
@@ -235,7 +281,8 @@ export function Wiki() {
         </div>
       );
     }
-    const arrastrable = editable && !renombrando;
+    /* Lo que viene del Drive no se arrastra: la carpeta la manda el Drive y la próxima pasada lo devolvería. */
+    const arrastrable = editable && !renombrando && !x.carpetaId;
     return (
       <div key={x.id} className="wiki-fila">
         <button
@@ -277,6 +324,41 @@ export function Wiki() {
   };
 
   const filtrando = !!q.trim();
+
+  /* Lo de adentro de una carpeta, como en el Drive: primero las carpetas y después los documentos. Sólo se dibuja lo
+     abierto (con todo el Drive son ~900 carpetas y 3000 documentos). */
+  const contenidoCarpeta = (seccionId: string, nodo: NodoCarpeta<DocumentoWiki>, editable: boolean): React.ReactNode => (
+    <>
+      {nodo.hijas.map((h) => {
+        const clave = `${seccionId}|${h.clave}`;
+        const enCamino = caminoAbierto?.seccionId === seccionId && caminoAbierto.claves.has(h.clave);
+        const esLaAbierta = vista === "carpeta" && carpetaAbierta?.clave === h.clave && seccionCarpeta === seccionId;
+        const abiertoG = filtrando || (plegado[clave] ?? enCamino);
+        const cae = soltarEn && "grupo" in soltarEn && soltarEn.grupo === h.grupo && soltarEn.seccionId === seccionId;
+        return (
+          <div key={h.clave} className="wiki-nodo">
+            <div className={`wiki-grupo${enCamino && vista === "doc" ? " is-activo" : ""}${esLaAbierta ? " is-abierta" : ""}${cae ? " cae" : ""}`} data-carpeta={clave}
+              onDragOver={(e) => { if (!mismaSeccion(seccionId)) return; e.preventDefault(); if (!cae) setSoltarEn({ grupo: h.grupo, seccionId }); }}
+              onDrop={soltar}>
+              <button type="button" className="wiki-grupo__plegar" aria-expanded={abiertoG}
+                aria-label={abiertoG ? `Cerrar la carpeta ${h.nombre}` : `Abrir la carpeta ${h.nombre}`}
+                onClick={() => setPlegado((p) => ({ ...p, [clave]: !abiertoG }))}>
+                <ChevronRight size={13} className={`wiki-grupo__flecha${abiertoG ? " is-abierta" : ""}`} aria-hidden />
+              </button>
+              <button type="button" className="wiki-grupo__ir" title={h.camino.map((x) => x.nombre).join(" › ")} aria-current={esLaAbierta ? "page" : undefined}
+                onClick={() => { abrirCarpeta(seccionId, h.clave); if (!abiertoG) setPlegado((p) => ({ ...p, [clave]: true })); }}>
+                {abiertoG ? <FolderOpen size={14} className="wiki-grupo__ico" aria-hidden /> : <Folder size={14} className="wiki-grupo__ico" aria-hidden />}
+                <span className="wiki-grupo__nombre">{h.nombre}</span>
+                <span className="wiki-grupo__n">{h.total.toLocaleString("es-AR")}</span>
+              </button>
+            </div>
+            {abiertoG && <div className="wiki-grupo__docs">{contenidoCarpeta(seccionId, h, editable)}</div>}
+          </div>
+        );
+      })}
+      {nodo.docs.map((x) => filaDoc(x, editable))}
+    </>
+  );
   const seccionesConResultado = d.secciones.filter((s) => (porSeccion.get(s.id) ?? []).length > 0).length;
 
   return (
@@ -336,10 +418,10 @@ export function Wiki() {
 
           {!d.cargando && !d.error && d.secciones.map((s) => {
             const suyos = porSeccion.get(s.id) ?? [];
-            if (filtrando && suyos.length === 0) return null;
+            /* Una sección vacía sólo la ve quien puede llenarla: al resto no le dice nada. */
+            if ((filtrando || !puedeEditar) && suyos.length === 0) return null;
             const editable = modoEditar && puedeEditar && !filtrando;
-            const grupos = gruposDe(suyos);
-            const sueltos = grupos.length ? suyos.filter((x) => !x.grupo) : suyos;
+            const arbol = arboles.get(s.id);
             return (
               <div key={s.id} className="wiki-seccion">
                 <p className="wiki-seccion__nombre">
@@ -347,30 +429,7 @@ export function Wiki() {
                   {s.areas && s.areas.length > 0 && <span title="Sólo la ven las áreas que la tienen" className="wiki-seccion__candado"><Lock size={11} /></span>}
                 </p>
                 {suyos.length === 0 && <p className="wiki-nota">{puedeEditar ? "Todavía vacía." : "Todavía no hay nada acá."}</p>}
-                {sueltos.map((x) => filaDoc(x, editable))}
-                {grupos.map((g) => {
-                  const clave = `${s.id}|${g}`;
-                  const deEste = suyos.filter((x) => x.grupo === g);
-                  const tieneAbierto = vista === "doc" && deEste.some((x) => x.id === mostrado?.id);
-                  const abiertoG = filtrando || (plegado[clave] ?? tieneAbierto);
-                  const cae = soltarEn && "grupo" in soltarEn && soltarEn.grupo === g && soltarEn.seccionId === s.id;
-                  return (
-                    <div key={clave}>
-                      <button
-                        type="button" aria-expanded={abiertoG}
-                        className={`wiki-grupo${tieneAbierto ? " is-activo" : ""}${cae ? " cae" : ""}`}
-                        onClick={() => setPlegado((p) => ({ ...p, [clave]: !abiertoG }))}
-                        onDragOver={(e) => { if (!mismaSeccion(s.id)) return; e.preventDefault(); if (!cae) setSoltarEn({ grupo: g, seccionId: s.id }); }}
-                        onDrop={soltar}
-                      >
-                        <ChevronRight size={13} className={`wiki-grupo__flecha${abiertoG ? " is-abierta" : ""}`} aria-hidden />
-                        <span className="wiki-grupo__nombre">{g}</span>
-                        <span className="wiki-grupo__n">{deEste.length}</span>
-                      </button>
-                      {abiertoG && <div className="wiki-grupo__docs">{deEste.map((x) => filaDoc(x, editable))}</div>}
-                    </div>
-                  );
-                })}
+                {arbol && contenidoCarpeta(s.id, arbol, editable)}
                 {editable && (
                   <button type="button" className={`wiki-agregar${vista === "agregar" && agregarEn === s.id ? " is-activo" : ""}`}
                     onClick={() => { setAgregarEn(s.id); setVista("agregar"); }}>
@@ -399,7 +458,7 @@ export function Wiki() {
               {resultadosAdentro.map(({ r, doc }) => (
                 <button key={r.id} type="button" className={`wiki-resultado${vista === "doc" && mostrado?.id === r.id ? " is-activo" : ""}`} onClick={() => abrir(r.id)}>
                   <span className="wiki-resultado__titulo">{doc!.titulo}</span>
-                  <span className="wiki-resultado__donde">{seccionDe(doc!.seccionId)?.nombre ?? ""}{doc!.grupo ? ` · ${doc!.grupo}` : ""}</span>
+                  <span className="wiki-resultado__donde">{[seccionDe(doc!.seccionId)?.nombre ?? "", ...caminoDelDoc(doc!).map((p) => p.nombre)].filter(Boolean).join(" › ")}</span>
                   {r.fragmento && r.fragmento !== doc!.titulo && (
                     <span className="wiki-resultado__fragmento">
                       {trozosResaltados(r.fragmento).map((t, i) => (t.marcado ? <mark key={i}>{t.texto}</mark> : <React.Fragment key={i}>{t.texto}</React.Fragment>))}
@@ -429,6 +488,17 @@ export function Wiki() {
           <PanelDrive local={d.local} secciones={d.secciones} quien={quien} onCerrar={() => setVista("doc")} onCambio={d.releer} />
         ) : vista === "notion" && puedeEditar ? (
           <PanelNotion local={d.local} quien={quien} onCerrar={() => setVista("doc")} onCambio={d.releer} />
+        ) : vista === "carpeta" ? (
+          carpetaAbierta ? (
+            <VistaCarpeta
+              seccion={seccionDe(seccionCarpeta)} seccionId={seccionCarpeta} nodo={carpetaAbierta}
+              onAbrirCarpeta={abrirCarpeta} onAbrirDoc={abrir}
+            />
+          ) : (
+            <div className="wiki-aviso" role="status">
+              <AlertTriangle size={15} aria-hidden /> {d.cargando ? "Cargando…" : "No encontré esa carpeta. Puede que no tengas acceso a su sección o que ya no esté en el Drive."}
+            </div>
+          )
         ) : (
           <>
             {noEncontrado && (
@@ -446,6 +516,7 @@ export function Wiki() {
                 onGuardado={alGuardar}
                 onBorrar={() => setABorrar(mostrado)}
                 onAbrirDoc={abrir}
+                onAbrirCarpeta={abrirCarpeta}
               />
             ) : (
               <SinDocumentos cargando={d.cargando} error={!!d.error} puedeEditar={puedeEditar} onEditar={() => setModoEditar(true)} />
@@ -453,6 +524,80 @@ export function Wiki() {
           </>
         )}
       </section>
+    </div>
+  );
+}
+
+/* ---------- Las migas: dónde está, carpeta por carpeta, y cada una lleva ahí ----------
+   «Antes de tocar cualquier documento, tener dónde va, todas las carpetas, y poder ir para atrás». */
+function Migas({ seccion, seccionId, camino, onAbrirCarpeta, actual }: {
+  seccion: SeccionWiki | null; seccionId: string; camino: PasoClave[];
+  onAbrirCarpeta: (seccionId: string, clave: string) => void;
+  /** La carpeta que se está mirando: va al final, sin link. */
+  actual?: string;
+}) {
+  const pasos = actual ? camino.slice(0, -1) : camino;
+  return (
+    <nav className="wiki-migas" aria-label="Dónde está">
+      <button type="button" className="wiki-migas__paso" onClick={() => onAbrirCarpeta(seccionId, "")}>{seccion?.nombre ?? "Sin sección"}</button>
+      {pasos.map((p) => (
+        <React.Fragment key={p.clave}>
+          <ChevronRight size={12} className="wiki-migas__sep" aria-hidden />
+          <button type="button" className="wiki-migas__paso" title={p.nombre} onClick={() => onAbrirCarpeta(seccionId, p.clave)}>{p.nombre}</button>
+        </React.Fragment>
+      ))}
+      {actual && (
+        <>
+          <ChevronRight size={12} className="wiki-migas__sep" aria-hidden />
+          <span className="wiki-migas__paso wiki-migas__paso--actual" aria-current="page" title={actual}>{actual}</span>
+        </>
+      )}
+    </nav>
+  );
+}
+
+/* ---------- Una carpeta abierta: lo que tiene adentro, como en el Drive ---------- */
+function VistaCarpeta({ seccion, seccionId, nodo, onAbrirCarpeta, onAbrirDoc }: {
+  seccion: SeccionWiki | null; seccionId: string; nodo: NodoCarpeta<DocumentoWiki>;
+  onAbrirCarpeta: (seccionId: string, clave: string) => void; onAbrirDoc: (id: string) => void;
+}) {
+  const esSeccion = nodo.clave === "";
+  const nombre = esSeccion ? seccion?.nombre ?? "Sin sección" : nodo.nombre;
+  const cuenta = [
+    nodo.hijas.length ? `${nodo.hijas.length.toLocaleString("es-AR")} ${nodo.hijas.length === 1 ? "carpeta" : "carpetas"}` : "",
+    nodo.docs.length ? `${nodo.docs.length.toLocaleString("es-AR")} ${nodo.docs.length === 1 ? "documento" : "documentos"}` : "",
+  ].filter(Boolean).join(" · ");
+  return (
+    <div className="wiki-carpeta-vista">
+      <header className="wiki-visor__cabeza">
+        {!esSeccion && <Migas seccion={seccion} seccionId={seccionId} camino={nodo.camino} onAbrirCarpeta={onAbrirCarpeta} actual={nodo.nombre} />}
+        <div className="wiki-visor__datos">
+          <h1 className="wiki-visor__titulo" title={nombre}>{nombre}</h1>
+          <p className="wiki-visor__meta">
+            {cuenta || "Vacía"}
+            {nodo.total > nodo.docs.length && ` · ${nodo.total.toLocaleString("es-AR")} documentos contando las de adentro`}
+          </p>
+        </div>
+      </header>
+      <div className="wiki-carpeta-vista__lista">
+        {nodo.hijas.map((h) => (
+          <button key={h.clave} type="button" className="wiki-item" onClick={() => onAbrirCarpeta(seccionId, h.clave)}>
+            <Folder size={16} className="wiki-item__ico wiki-item__ico--carpeta" aria-hidden />
+            <span className="wiki-item__nombre">{h.nombre}</span>
+            <span className="wiki-item__n">{h.total.toLocaleString("es-AR")} {h.total === 1 ? "documento" : "documentos"}</span>
+            <ChevronRight size={14} className="wiki-item__flecha" aria-hidden />
+          </button>
+        ))}
+        {nodo.docs.map((x) => (
+          <button key={x.id} type="button" className="wiki-item" onClick={() => onAbrirDoc(x.id)}>
+            <span className="wiki-item__ico" aria-hidden>{x.archivoPath ? <FileText size={16} /> : x.notionId ? <NotebookText size={16} /> : <Link2 size={16} />}</span>
+            <span className="wiki-item__nombre">{x.titulo}</span>
+            {x.quitadoDelDrive && <span className="wiki-chip wiki-chip--alerta">{x.notionId ? "Fuera de Notion" : "Fuera del Drive"}</span>}
+            {x.estado === "borrador" && <span className="wiki-chip">Borrador</span>}
+          </button>
+        ))}
+        {!nodo.total && <p className="wiki-nota">Esta carpeta no tiene documentos.</p>}
+      </div>
     </div>
   );
 }
@@ -495,9 +640,10 @@ function SinDocumentos({ cargando, error, puedeEditar, onEditar }: { cargando: b
 }
 
 /* ---------- El visor ---------- */
-function Visor({ doc, seccion, editable, quien, onGuardado, onBorrar, onAbrirDoc }: {
+function Visor({ doc, seccion, editable, quien, onGuardado, onBorrar, onAbrirDoc, onAbrirCarpeta }: {
   doc: DocumentoWiki; seccion: SeccionWiki | null; editable: boolean; quien: string;
   onGuardado: (d: DocumentoWiki) => void; onBorrar: () => void; onAbrirDoc: (id: string) => void;
+  onAbrirCarpeta: (seccionId: string, clave: string) => void;
 }) {
   const toast = useToast();
   const [editando, setEditando] = useState(false);
@@ -550,8 +696,8 @@ function Visor({ doc, seccion, editable, quien, onGuardado, onBorrar, onAbrirDoc
   return (
     <>
       <header className="wiki-visor__cabeza">
+        <Migas seccion={seccion} seccionId={doc.seccionId} camino={caminoDelDoc(doc)} onAbrirCarpeta={onAbrirCarpeta} />
         <div className="wiki-visor__datos">
-          <p className="wiki-visor__donde">{seccion?.nombre ?? "Sin sección"}{doc.grupo ? ` · ${doc.grupo}` : ""}</p>
           <h1 className="wiki-visor__titulo" title={doc.titulo}>{doc.titulo}</h1>
           <p className="wiki-visor__meta">
             {tipo}{` · ${dondeCambio} ${relativo(cambio)}`}
