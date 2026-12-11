@@ -602,6 +602,12 @@ function esSeguido(anterior: Comentario | undefined, c: Comentario, conHilo: boo
 
 /* ---------- El chat ---------- */
 
+/** Lleva al final la lista que contiene a `fin` (si tiene scroll propio), sin mover la página ni el panel. */
+function bajarSoloLaLista(fin: HTMLElement) {
+  const lista = fin.parentElement;
+  if (lista && lista.scrollHeight > lista.clientHeight) lista.scrollTop = lista.scrollHeight;
+}
+
 export function ChatEquipo({ contactoId, comentarios: llegados, titulo = "Chat del equipo", canal: canalPropio }: {
   contactoId: string; comentarios: Comentario[]; titulo?: string;
   /** Otro lugar donde guardar (las tareas). Sin esto, es el chat de la ficha del contacto. */
@@ -656,8 +662,18 @@ export function ChatEquipo({ contactoId, comentarios: llegados, titulo = "Chat d
   const cita = citaId ? porId.get(citaId) ?? null : null;
   const citaHilo = citaHiloId ? porId.get(citaHiloId) ?? null : null;
 
-  /* Al abrir y con cada mensaje nuevo, lo último a la vista. */
-  useEffect(() => { fin.current?.scrollIntoView({ block: "nearest" }); }, [raices.length]);
+  /* Al abrir y con cada mensaje nuevo, lo último a la vista.
+     Al abrir se baja SÓLO la lista de mensajes, no lo que la contiene: scrollIntoView movía también el panel de la
+     tarea y la abría a la mitad, en «Prioridad» (11/12). Con un mensaje nuevo sí se acerca, para que se vea. */
+  const yaAbrio = useRef(false);
+  useEffect(() => {
+    const f = fin.current;
+    if (!f) return;
+    /* «Abrir» es hasta que llegan los primeros mensajes (pueden tardar un instante en cargar). */
+    if (!yaAbrio.current) { if (raices.length > 0) yaAbrio.current = true; bajarSoloLaLista(f); return; }
+    f.scrollIntoView({ block: "nearest" });
+  }, [raices.length]);
+  /* Abrir un hilo lo hace quien está mirando: ahí sí se acerca. */
   useEffect(() => { finHilo.current?.scrollIntoView({ block: "nearest" }); }, [delHilo.length, hilo]);
   /* Si borran el original, el hilo se cierra solo. Al cambiar de hilo, la cita del anterior no sigue. */
   useEffect(() => { if (hilo && !original) setHilo(null); }, [hilo, original]);
