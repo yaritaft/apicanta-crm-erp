@@ -134,7 +134,10 @@ export function crearRutinas({ api, elEquipo, log }) {
         else if (destino) await enviar(api, destino.id, texto);
       };
       /* Lo que en nivel 2 es un mensaje a la persona, en nivel 1 es un recordatorio para Manu. */
-      const pedirA = (m, pedido) => nivel1
+      const esElQueLee = (m) => Boolean(coo) && String(m?.email ?? "").toLowerCase() === coo.mail;
+      const pedirA = (m, pedido) => nivel1 && esElQueLee(m)
+        ? `Le estás hablando a Manu: escribile directo a él, en segunda persona (nunca «avisale a Manu»). Escribile ${pedido}`
+        : nivel1
         ? `Escribile a Manu «avisale a ${primerNombre(m.nombre)}:» y abajo, sin comillas, los mensajes LITERALES que le mandarías vos a ${m.nombre}, una línea por mensaje de Slack (sin aclarar que no le podés escribir, Manu ya lo sabe; no lo escribas como si fuera de Manu). Los mensajes: escribile ${pedido}`
         : `Escribile por privado a ${m.nombre} ${pedido}`;
       const hoy = ahora.fecha;
@@ -170,24 +173,38 @@ ${tareas.slice(0, 6).map(r.linea).join("\n")}` });
         lista("Sin responsable", r.sinDueno, r.linea), lista("Arrancadas y sin fecha", r.sinFecha, r.linea),
         lista("Ya las empujé 2 veces o más y siguen vencidas (para que decida Manu)", aEscalar, (x) => `${r.linea(x)} — la empujé ${empujones[x.id].n} veces`),
         ...(semanal ? [await semana(yo, r)] : [])].join("\n\n");
-      const resumen = await atender({ ...base, clave: `rutina:${hoy}:coo`, esAudio: false,
-        texto: semanal ? `[REUNIÓN SEMANAL AUTOMÁTICA DEL LUNES, no es un mensaje de una persona. No crees ni edites nada.]
-Escribile a Manu (Manuel, el COO, tu jefe directo) la reunión semanal ya armada, como se la mandarías por Slack el lunes temprano: cómo cerró la semana pasada (lo que se terminó, festejalo corto), lo que se atrasó y lo trabado, quién está muy cargado, las decisiones que se tomaron y si alguna quedó sin tarea, y lo que hay que destrabar esta semana. Agrupá, nombrá personas y tareas concretas y cerrá con las 1 o 2 decisiones que necesitás de él.
-Hay ${r.tareas.length} tareas abiertas. Los datos (${hoy}):\n\n${datos}` : `[RUTINA AUTOMÁTICA DE LA MAÑANA, no es un mensaje de una persona. No crees ni edites nada.]
-Escribile a Manu (Manuel, el COO, tu jefe directo) el resumen de la mañana de cómo viene la ejecución, como se lo mandarías por Slack a primera hora.
-Arrancá con lo más importante (lo vencido y lo urgente), nombrá personas y tareas concretas, agrupá si hay muchas, y cerrá con qué decisión o ayuda necesitás de él (como mucho una pregunta). Si hay tareas que ya empujaste 2 veces sin respuesta, decíselo para que decida. Si está todo al día, decíselo corto y festejalo.
-Hay ${r.tareas.length} tareas abiertas. Los datos de hoy (${hoy}):\n\n${datos}` });
-      await entregar(coo, coo?.nombre ?? "Manu", resumen.texto);
-      let enviados = 1;
-
-      /* 2. Seguimiento: a quienes tienen tareas vencidas o que vencen hoy. */
+      /* Quiénes tienen algo vencido o que vence hoy (sin contar a Manu, que es quien lee). */
       const porPersona = new Map();
       for (const x of [...r.vencidas, ...r.deHoy]) for (const m of x.quienes) {
         if (m.activo === false) continue;
         if (!porPersona.has(m.id)) porPersona.set(m.id, { m, tareas: [] });
         porPersona.get(m.id).tareas.push(x);
       }
-      for (const { m, tareas } of [...porPersona.values()].slice(0, config.rutinaMaxEmpujones)) {
+      const aEmpujar = [...porPersona.values()].filter(({ m }) => !esElQueLee(m)).slice(0, config.rutinaMaxEmpujones);
+      const paraAvisar = nivel1 && !semanal && aEmpujar.length
+        ? `\n\nA quién avisarle (con ${"@"}pN para mencionarlo; «ya la empujaste» = cuántas veces):\n${aEmpujar.map(({ m, tareas }) => `${primerNombre(m.nombre)} ${codigoDe(m.email)}: ${tareas.slice(0, 6).map((x) => `«${x.nombre}» ${x.fecha === hoy ? "vence hoy" : "VENCIDA"}${empujones[x.id]?.n ? `, ya la empujaste ${empujones[x.id].n}` : ""}`).join("; ")}`).join("\n")}`
+        : "";
+      const resumen = await atender({ ...base, clave: `rutina:${hoy}:coo`, esAudio: false,
+        texto: semanal ? `[REUNIÓN SEMANAL AUTOMÁTICA DEL LUNES, no es un mensaje de una persona. No crees ni edites nada.]
+Escribile a Manu (Manuel, el COO, tu jefe directo) la reunión semanal ya armada, como se la mandarías por Slack el lunes temprano: cómo cerró la semana pasada (lo que se terminó, festejalo corto), lo que se atrasó y lo trabado, quién está muy cargado, las decisiones que se tomaron y si alguna quedó sin tarea, y lo que hay que destrabar esta semana. Agrupá, nombrá personas y tareas concretas y cerrá con las 1 o 2 decisiones que necesitás de él.
+Hay ${r.tareas.length} tareas abiertas. Los datos (${hoy}):\n\n${datos}` : `[RUTINA AUTOMÁTICA DE LA MAÑANA, no es un mensaje de una persona. No crees ni edites nada.]
+Escribile a Manu (Manuel, el COO, tu jefe directo) el resumen de la mañana de cómo viene la ejecución, como se lo mandarías por Slack a primera hora.
+Corto y claro (Juan, 11/12: «que sea más concisa, primero qué vence y de quién»):
+- La primera línea es el titular: qué está vencido o vence hoy y de quién. Si no hay vencidas no lo anuncies aparte («no hay nada vencido» y después «hoy vencen dos» confunde): andá directo a lo que hay. Si no hay nada de nada, una línea y festejalo.
+- Cada dato una sola vez. Nada de repetir la misma tarea en dos lugares.
+- Manu es con quien hablás: lo suyo va en segunda persona («la tuya»), nunca «avisale a Manu».
+- ${nivel1 ? "Para cada OTRA persona que tiene algo vencido o que vence hoy, al final: «avisale a <nombre>:» y abajo los 1 o 2 mensajes literales que le mandarías (corto, humano, como mucho una pregunta; si ya la empujaste antes por la misma, un poco más firme). Nada más de esa persona fuera de ese bloque." : "A los demás les escribís vos aparte: acá no los repitas, sólo nombralos si hay algo para que decida Manu."}
+- Usá criterio, como una persona: si una tarea es claramente un chiste o una prueba (algo absurdo, como «comprar un pony rosa»), o quedó a medias (sin título, sin nada), no la trates como trabajo ni la persigas: juntalas en una línea con humor y preguntá si las borrás.
+- Si hay tareas que ya empujaste 2 veces sin respuesta, decíselo para que decida.
+- Cerrá, si hace falta, con una sola pregunta.
+Hay ${r.tareas.length} tareas abiertas. Los datos de hoy (${hoy}):\n\n${datos}${paraAvisar}` });
+      await entregar(coo, coo?.nombre ?? "Manu", resumen.texto);
+      let enviados = 1;
+
+      /* 2. Seguimiento a quienes tienen tareas vencidas o que vencen hoy. En nivel 1 ya fue dentro del resumen (un solo mensaje,
+         sin repetir); en nivel 2 le escribe a cada uno. */
+      if (paraAvisar) for (const { tareas } of aEmpujar) for (const x of tareas) empujones[x.id] = { n: (empujones[x.id]?.n ?? 0) + 1, ultimo: hoy };
+      for (const { m, tareas } of paraAvisar ? [] : aEmpujar) {
         const nombre = primerNombre(m.nombre);
         const msg = await atender({ ...base, clave: `rutina:${hoy}:${m.id}`, esAudio: false,
           texto: `[SEGUIMIENTO AUTOMÁTICO DE LA MAÑANA, no es un mensaje de una persona. No crees ni edites nada.]

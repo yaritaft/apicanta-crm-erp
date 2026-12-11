@@ -95,6 +95,9 @@ export const config = {
   /* El modelo chico que lee los canales y las reuniones en segundo plano (barato: corre todo el día). */
   vigiaModelo: env.MARTINA_VIGIA_MODELO || "claude-haiku-5-5",
   leerCanales: env.MARTINA_LEER_CANALES !== "0",
+  /* Chequear contra la app lo que se afirma en los canales (11/12, como hizo Lili con el teléfono de una venta):
+     "prueba" (por defecto) = se lo cuenta sólo a quienes reciben los informes; "si" = pregunta en el hilo; "no" = apagado. */
+  verificar: ["si", "no"].includes(env.MARTINA_VERIFICAR) ? env.MARTINA_VERIFICAR : "prueba",
   /* El canal privado donde Julieta publica los cambios de documentos para aprobar (si no, lo busca: #martina-cambios). */
   canalCambios: env.MARTINA_CANAL_CAMBIOS || "",
   seguimientoHora: Number(env.MARTINA_SEGUIMIENTO_HORA || 16),

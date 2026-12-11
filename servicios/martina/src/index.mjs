@@ -4,6 +4,7 @@
 import { config, enLista, faltantes, hoyAR } from "./config.mjs";
 import { api, bajarArchivo, conectar, equipoDeSlack, idDeManu, subirArchivo } from "./slack.mjs";
 import { iniciarMemoria } from "./memoria.mjs";
+import { crearVerificador } from "./verificar.mjs";
 import { iniciarBorradores, guardarBorradores, versionDeManu, extraerBorradores } from "./borradores.mjs";
 import { iniciarRecordatorios } from "./recordatorios.mjs";
 import { iniciarManual } from "./manual.mjs";
@@ -60,7 +61,7 @@ iniciarRecordatorios({ log, enviar: (slackId, texto) => mandarPrivado(slackId, t
 
 const vistos = new Set();
 const rutinas = crearRutinas({ api, elEquipo, log });
-const canales = crearCanales({ api, elEquipo, yoId: yo.user_id, log, responder: (x) => responderPregunta(x) });
+const canales = crearCanales({ api, elEquipo, yoId: yo.user_id, log, responder: (x) => responderPregunta(x), verificar: (x) => verificarDatos(x) });
 const archivoSlack = crearArchivoSlack({ api, elEquipo, yoId: yo.user_id, log });
 /* Buscar en los canales: el archivo entero de Supabase; si no anda, lo de los últimos 14 días del disco. */
 const buscarEn = (slackId) => async (q) => { const r = await archivoSlack.buscar(slackId, q).catch((e) => ({ error: e.message })); return r.error ? canales.buscar(slackId, q) : r; };
@@ -155,6 +156,8 @@ async function responderPregunta({ canal, nombreCanal, msg, pregunta, prueba, te
   await subirLosArchivos(r.archivos, { canal, hilo });
 }
 const legibleCorto = (t) => String(t ?? "").replace(/\n/g, " ").slice(0, 400);
+
+const verificarDatos = crearVerificador({ api, elEquipo, log, cerebro, cambiosDocs });
 
 async function atenderMensaje(ev) {
   if (ev.bot_id || ev.user === yo.user_id) return;

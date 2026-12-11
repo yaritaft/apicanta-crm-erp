@@ -11,7 +11,7 @@
 
 create table if not exists public.martina_memoria (
   id        bigserial primary key,
-  tipo      text not null check (tipo in ('persona', 'decision')),
+  tipo      text not null check (tipo in ('persona', 'decision', 'leccion')),
   slack_id  text,                       -- persona: a quién se refiere
   email     text,                       -- persona: su mail (si se sabe)
   nombre    text,
@@ -22,6 +22,10 @@ create table if not exists public.martina_memoria (
 );
 create index if not exists martina_memoria_persona on public.martina_memoria (slack_id, "creadoEn") where tipo = 'persona';
 create index if not exists martina_memoria_decision on public.martina_memoria ("creadoEn") where tipo = 'decision';
+-- 11/12: «lecciones» = cómo resolvió el equipo algo que Julieta puede repetir (Lili vio que el teléfono de una venta era de
+-- otro cliente y le preguntó al closer). Las aprende mirando los canales; sin datos de clientes. La tabla ya existía:
+alter table public.martina_memoria drop constraint if exists martina_memoria_tipo_check;
+alter table public.martina_memoria add constraint martina_memoria_tipo_check check (tipo in ('persona', 'decision', 'leccion'));
 
 create table if not exists public.martina_ritmo (
   email        text primary key,
@@ -42,16 +46,16 @@ grant select on public.martina_memoria, public.martina_ritmo to authenticated;
 -- ---------- escribir / leer (Martina) ----------
 
 -- p = {tipo, slack_id, email, nombre, texto, fuente, quien}. Devuelve false si ya estaba (mismo texto, sin signos).
--- Topes: 150 cosas por persona y 300 decisiones (se van las más viejas).
+-- Topes: 150 cosas por persona, 300 decisiones y 200 lecciones (se van las más viejas).
 create or replace function public.martina_recordar(p jsonb)
 returns boolean language plpgsql security definer set search_path = public as $$
 declare v_t text := left(btrim(coalesce(p->>'texto', '')), 400); v_tipo text := p->>'tipo'; v_norm text;
 begin
-  if v_t = '' or v_tipo not in ('persona', 'decision') then return false; end if;
+  if v_t = '' or v_tipo not in ('persona', 'decision', 'leccion') then return false; end if;
   if v_tipo = 'persona' and coalesce(p->>'slack_id', '') = '' then return false; end if;
   v_norm := btrim(regexp_replace(lower(v_t), '\W+', ' ', 'g'));
   if exists (select 1 from martina_memoria m where m.tipo = v_tipo
-             and (v_tipo = 'decision' or m.slack_id = p->>'slack_id')
+             and (v_tipo <> 'persona' or m.slack_id = p->>'slack_id')
              and btrim(regexp_replace(lower(m.texto), '\W+', ' ', 'g')) = v_norm) then return false; end if;
   insert into martina_memoria (tipo, slack_id, email, nombre, texto, fuente, quien, "creadoEn")
   values (v_tipo, nullif(p->>'slack_id', ''), nullif(lower(p->>'email'), ''), nullif(p->>'nombre', ''), v_t,
@@ -63,7 +67,8 @@ begin
     update martina_memoria set nombre = coalesce(nullif(p->>'nombre', ''), nombre), email = coalesce(nullif(lower(p->>'email'), ''), email)
      where tipo = 'persona' and slack_id = p->>'slack_id';
   else
-    delete from martina_memoria where id in (select id from martina_memoria where tipo = 'decision' order by "creadoEn" desc offset 300);
+    delete from martina_memoria where id in (select id from martina_memoria where tipo = v_tipo order by "creadoEn" desc
+                                             offset case v_tipo when 'leccion' then 200 else 300 end);
   end if;
   return true;
 end $$;
@@ -72,7 +77,7 @@ create or replace function public.martina_olvidar(p_slack_id text, p_texto text)
 returns int language sql security definer set search_path = public as $$
   with b as (delete from martina_memoria m
     where btrim(regexp_replace(lower(m.texto), '\W+', ' ', 'g')) = btrim(regexp_replace(lower(coalesce(p_texto, '')), '\W+', ' ', 'g'))
-      and (m.tipo = 'decision' or m.slack_id = p_slack_id) returning 1)
+      and (m.tipo <> 'persona' or m.slack_id = p_slack_id) returning 1)
   select count(*)::int from b;
 $$;
 
@@ -86,6 +91,8 @@ returns jsonb language sql stable security definer set search_path = public as $
             from martina_memoria where tipo = 'persona' group by slack_id) x), '{}'),
     'decisiones', coalesce((select jsonb_agg(jsonb_build_object('t', texto, 'en', "creadoEn", 'quien', quien, 'fuente', fuente) order by "creadoEn")
       from martina_memoria where tipo = 'decision' and "creadoEn" > now() - interval '90 days'), '[]'),
+    'lecciones', coalesce((select jsonb_agg(jsonb_build_object('t', texto, 'en', "creadoEn", 'quien', quien, 'fuente', fuente) order by "creadoEn")
+      from martina_memoria where tipo = 'leccion'), '[]'),
     'ritmos', coalesce((select jsonb_object_agg(email, jsonb_build_object('nombre', nombre, 'resumen', resumen, 'calculadoEn', "calculadoEn"))
       from martina_ritmo), '{}'));
 $$;

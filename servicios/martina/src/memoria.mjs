@@ -19,7 +19,7 @@ import { rpcServicio } from "./archivo-fathom.mjs";
 const VIEJO = path.join(DATOS, "memoria.json"); // donde vivía antes del 08/12: se importa una vez y se renombra
 const CADA_RITMO = 6 * 3600_000;
 
-let mem = { personas: {}, decisiones: [], ritmos: {} };
+let mem = { personas: {}, decisiones: [], lecciones: [], ritmos: {} };
 let equipo = async () => [];
 let mailDe = () => "";
 let log = () => {};
@@ -29,7 +29,7 @@ const parecido = (a, b) => norm(a) === norm(b);
 
 async function leer() {
   const j = await rpcServicio("martina_memoria_leer", {});
-  mem = { personas: j?.personas ?? {}, decisiones: j?.decisiones ?? [], ritmos: j?.ritmos ?? {} };
+  mem = { personas: j?.personas ?? {}, decisiones: j?.decisiones ?? [], lecciones: j?.lecciones ?? [], ritmos: j?.ritmos ?? {} };
 }
 
 /** Importa una sola vez el memoria.json del VPS a la base (con los mails de Slack) y lo deja como .importado. */
@@ -89,6 +89,10 @@ export function recordar({ tipo, slackId, nombre, texto, fuente = "", quien = ""
     if (p.hechos.some((h) => parecido(h.t, t))) return false;
     p.hechos.push({ t, en, fuente });
     if (p.hechos.length > 40) p.hechos = p.hechos.slice(-40);
+  } else if (tipo === "leccion") {
+    if (mem.lecciones.some((d) => parecido(d.t, t))) return false;
+    mem.lecciones.push({ t, en, quien, fuente });
+    if (mem.lecciones.length > 200) mem.lecciones = mem.lecciones.slice(-200);
   } else {
     if (mem.decisiones.some((d) => parecido(d.t, t))) return false;
     mem.decisiones.push({ t, en, quien, fuente });
@@ -100,10 +104,11 @@ export function recordar({ tipo, slackId, nombre, texto, fuente = "", quien = ""
 
 /** Olvida algo que quedó viejo o mal anotado (por el texto exacto o parecido). */
 export function olvidar({ slackId, texto }) {
-  const antes = JSON.stringify([mem.personas[slackId]?.hechos, mem.decisiones]);
+  const antes = JSON.stringify([mem.personas[slackId]?.hechos, mem.decisiones, mem.lecciones]);
   if (slackId && mem.personas[slackId]) mem.personas[slackId].hechos = mem.personas[slackId].hechos.filter((h) => !parecido(h.t, texto));
   mem.decisiones = mem.decisiones.filter((d) => !parecido(d.t, texto));
-  if (JSON.stringify([mem.personas[slackId]?.hechos, mem.decisiones]) === antes) return false;
+  mem.lecciones = mem.lecciones.filter((d) => !parecido(d.t, texto));
+  if (JSON.stringify([mem.personas[slackId]?.hechos, mem.decisiones, mem.lecciones]) === antes) return false;
   if (process.env.MARTINA_ENSAYO !== "1") rpcServicio("martina_olvidar", { p_slack_id: slackId ?? "", p_texto: texto }).catch((e) => log(`Memoria: no se borró en la base (${e.message})`));
   return true;
 }
@@ -131,6 +136,12 @@ export function memoriaPara({ slackIds = [], quienEscribe = "", conDecisiones = 
     if (ds.length) partes.push(`Decisiones que anotaste (son notas tuyas, no la fuente: antes de afirmarle algo a alguien o de marcar un choque con ellas, chequealo en el ERP o en el cerebro; si no lo podés confirmar, preguntalo como duda y decí de dónde lo sacaste):\n${ds.map((d) => `- ${dia(d.en)}: ${d.t}${d.quien ? ` (${d.quien})` : ""}${d.fuente ? ` [${d.fuente}]` : ""}`).join("\n")}`);
   }
   return partes.join("\n\n");
+}
+
+/** Las lecciones que aprendió mirando al equipo (cómo resolvieron algo que ella puede repetir). Sin datos de clientes:
+ *  son formas de chequear y de preguntar, para cualquiera. Las más nuevas primero si hay que cortar. */
+export function leccionesPara(max = 40) {
+  return mem.lecciones.slice(-max).map((l) => `- ${l.t}${l.quien ? ` (lo vio ${l.quien})` : ""}`).join("\n");
 }
 
 /** El ritmo de una persona por mail (para la reunión semanal o un 1 a 1). */
