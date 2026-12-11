@@ -31,6 +31,13 @@ const DRIVE: Item[] = [
   { ...item("atajo2", "Atajo a otro", "mi-carpeta", "application/vnd.google-apps.shortcut"), shortcutDetails: { targetId: "lejano", targetMimeType: DOC } },
 ];
 
+/* 11/12: lo que Google no trae en la búsqueda (está adentro de una carpeta que otro compartió): sólo aparece
+   al pedir lo de adentro de esa carpeta, como los contratos de «Mentoria». */
+const SOLO_ADENTRO: Item[] = [
+  item("cmp-sub", "Alumno X", "cmp-carpeta", CARPETA),
+  item("oculto", "Contrato de Mentoría", "cmp-sub", "application/pdf"),
+];
+
 function conDrive(f: () => Promise<void>, opciones: { incompleto?: boolean; porPagina?: number; pedidos?: string[] } = {}): Promise<void> {
   const antes = globalThis.fetch;
   const pedidos = opciones.pedidos ?? [];
@@ -40,6 +47,10 @@ function conDrive(f: () => Promise<void>, opciones: { incompleto?: boolean; porP
     const responder = (j: unknown) => new Response(JSON.stringify(j), { status: 200, headers: { "content-type": "application/json" } });
     if (u.pathname.endsWith("/drives")) return responder({ drives: [{ id: "drv1", name: "Equipo" }] });
     if (u.pathname.endsWith("/files/root")) return responder({ id: "ROOT" });
+    const adentro = /^'([^']+)' in parents/.exec(u.searchParams.get("q") ?? "");
+    if (u.pathname.endsWith("/files") && adentro) {
+      return responder({ files: [...DRIVE, ...SOLO_ADENTRO].filter((x) => x.parents?.[0] === adentro[1]) });
+    }
     if (u.pathname.endsWith("/files")) {
       assert.equal(u.searchParams.get("corpora"), "allDrives");
       const n = opciones.porPagina ?? 1000;
@@ -61,6 +72,7 @@ test("todo el Drive: Mi unidad, compartido conmigo y unidades compartidas, sin r
   assert.equal(porId.get("v1"), "Ventas");
   assert.equal(porId.get("s1"), "Compartido conmigo / De Santi");
   assert.equal(porId.get("cmp-doc"), "Compartido conmigo");
+  assert.equal(porId.get("oculto"), "Compartido conmigo / De Santi / Alumno X"); // sólo se ve recorriendo la compartida
   assert.equal(porId.get("d1"), "Unidades compartidas / Equipo / Contratos");
   assert.equal(porId.get("lejano"), "Ventas");                     // un atajo a algo que no está en otro lado cuenta donde está el atajo
   assert.ok(!porId.has("video"));
@@ -90,9 +102,10 @@ test("trae todas las páginas con pocos pedidos", async () => {
   await conDrive(async () => {
     const r = await recorrer("tok", TODO_EL_DRIVE);
     assert.ok(!("error" in r));
-    assert.equal(r.encontrados.length, 7);
+    assert.equal(r.encontrados.length, 8);
   }, { porPagina: 5, pedidos });
-  assert.ok(pedidos.length <= 8, `pedidos: ${pedidos.length}`);
+  /* Las páginas de la búsqueda, más uno por cada carpeta compartida por otro (2) para ver lo de adentro. */
+  assert.ok(pedidos.length <= 10, `pedidos: ${pedidos.length}`);
 });
 
 test("si Drive avisa que no trajo todo, el recorrido queda incompleto (y la pasada no marca quitados)", () => conDrive(async () => {

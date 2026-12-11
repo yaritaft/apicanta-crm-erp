@@ -159,6 +159,47 @@ async function todoElDrive(acceso: string): Promise<{ items: ItemDrive[]; comple
   return { items, completo, motivo };
 }
 
+/** 11/12: la búsqueda de Google no trae lo que se ve sólo porque está adentro de una carpeta que otro compartió
+    (la pasada de las 16:23 no vio 145 contratos de «Mentoria» ni los mangas). Esas carpetas se recorren por dentro,
+    una por una, y se suma lo que la lista no trajo. Sólo las compartidas por otros: lo propio ya viene completo. */
+export async function completarCompartidas(
+  acceso: string, items: ItemDrive[], raices: string[], tiempoMs = 100_000,
+): Promise<{ agregados: number; completo: boolean }> {
+  const tipos = [CARPETA, ATAJO, ...MIMES_DE_WIKI].map((m) => `mimeType = '${m}'`).join(" or ");
+  const vistos = new Set(items.map((x) => x.id));
+  const recorridas = new Set<string>();
+  const cola = [...new Set(raices)];
+  const inicio = Date.now();
+  let agregados = 0;
+  let completo = true;
+  const trabajar = async () => {
+    for (let id = cola.shift(); id; id = cola.shift()) {
+      if (recorridas.has(id)) continue;
+      if (Date.now() - inicio > tiempoMs || recorridas.size >= 5000) { completo = false; cola.length = 0; return; }
+      recorridas.add(id);
+      let pagina: string | undefined;
+      do {
+        const q = new URLSearchParams({
+          q: `'${id}' in parents and trashed = false and (${tipos})`,
+          fields: "nextPageToken, files(id, name, mimeType, modifiedTime, parents, shortcutDetails)",
+          pageSize: "1000", supportsAllDrives: "true", includeItemsFromAllDrives: "true",
+          ...(pagina ? { pageToken: pagina } : {}),
+        });
+        const j = await pedir<{ files?: ItemDrive[]; nextPageToken?: string }>(acceso, `/files?${q}`);
+        if ("error" in j) { completo = false; break; }
+        for (const it of j.files ?? []) {
+          if (!vistos.has(it.id)) { vistos.add(it.id); items.push({ ...it, parents: it.parents?.length ? it.parents : [id] }); agregados += 1; }
+          if (it.mimeType === CARPETA && !recorridas.has(it.id)) cola.push(it.id);
+        }
+        pagina = j.nextPageToken;
+      } while (pagina);
+    }
+  };
+  /* Varias a la vez; cuando una carpeta suma carpetas nuevas, los que esperaban vuelven a tomar de la cola. */
+  while (cola.length) await Promise.all(Array.from({ length: 8 }, trabajar));
+  return { agregados, completo };
+}
+
 async function unidadesCompartidas(acceso: string): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   let pagina: string | undefined;
@@ -183,6 +224,14 @@ export async function recorrer(acceso: string, raiz: string): Promise<Recorrido 
   const raizMia = "error" in mia ? null : mia.id;
   const esTodo = raiz === TODO_EL_DRIVE;
   const raizId = esTodo ? raizMia : raiz;
+
+  /* Las carpetas compartidas por otros (su madre no se ve: no es mía ni de una unidad) se recorren por dentro. */
+  const ids = new Set(lista.items.map((x) => x.id));
+  const compartidas = lista.items.filter((it) => it.mimeType === CARPETA
+    && !(it.parents ?? []).some((m) => ids.has(m) || m === raizMia || unidades.has(m))).map((it) => it.id);
+  if (!esTodo && !ids.has(raiz) && !unidades.has(raiz)) compartidas.push(raiz);
+  const extra = await completarCompartidas(acceso, lista.items, compartidas);
+  if (!extra.completo) { lista.completo = false; lista.motivo ??= "No alcanzó el tiempo para recorrer todas las carpetas compartidas."; }
 
   const carpetas = new Map<string, ItemDrive>();
   for (const it of lista.items) if (it.mimeType === CARPETA) carpetas.set(it.id, it);
