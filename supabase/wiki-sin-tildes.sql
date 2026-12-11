@@ -1,9 +1,11 @@
--- PREPARADO, SIN APLICAR (11/12, segundo estrés): la búsqueda de la wiki sin importar las tildes.
+-- APLICADO EN PRODUCCIÓN el 11/12/2026 (segundo estrés): la búsqueda de la wiki sin importar las tildes.
 -- «garantia» trae 10 documentos y «garantía» 40: casi nadie escribe con tildes al buscar. Se arma una configuración de
 -- español que primero saca las tildes (unaccent) y después reduce a la raíz como antes, se rehace la columna de
 -- búsqueda con ella (hay que borrarla y volver a crearla: es generada) y la búsqueda la usa para la pregunta y el resaltado.
--- Reescribe la tabla entera (~5400 filas): correrlo con poco uso. Todo en una transacción: si algo falla, queda como estaba.
+-- Reescribe la tabla entera (~5400 filas): tardó 47 s. Correrlo con poco uso. Todo en una transacción: si algo falla, queda como estaba.
 begin;
+set local lock_timeout = '8s';
+set local statement_timeout = '110s';
 
 create extension if not exists unaccent with schema extensions;
 
