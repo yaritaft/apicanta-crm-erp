@@ -5,7 +5,8 @@
    llamada de Apicanta y salida JSON para cruzar en tableros. Si se cambia el criterio, subir VERSION_PROMPT: queda guardada en cada
    análisis y permite comparar notas de una versión con otra. */
 import { GUION_ESCRITO } from "./prompt-informe.mjs";
-export const VERSION_PROMPT = "qc-2026-12-10";
+import { ESTADOS_PASO, FALLAS_QC, PASOS_GUION, pasosParaPrompt } from "./pasos.mjs";
+export const VERSION_PROMPT = "qc-2026-12-11";
 export const ETAPAS_QC = [
     { id: "apertura", titulo: "Apertura y marco", corto: "Apertura" },
     { id: "descubrimiento", titulo: "Descubrimiento", corto: "Descubr." },
@@ -41,7 +42,7 @@ Mentorías de Yari Taft para latinoamericanos. La principal es Hackear IT: progr
 ## La llamada de venta, por etapas (lo que se evalúa)
 ${GUION_ESCRITO}
 
-Las 7 etapas del JSON son las del guion: apertura (1), descubrimiento (2), meta (3), presentacion (4), inversion (5), objeciones (6; si no hubo, nota 0), cierre (7). Topes: sin C antes del precio, meta no pasa de 5; si no supo antes del precio quién decide o con qué plata cuenta y eso frenó la venta, descubrimiento no pasa de 6; sin compra y sin seguimiento con día y hora, cierre no pasa de 6. Si el closer rompe la regla de tono, la etapa donde pasa no pasa de 4 y la primera prioridad es esa, con la cita.
+En «etapas» va, por cada una de las 7 (apertura, descubrimiento, meta, presentacion, inversion, objeciones, cierre), qué hizo bien, qué faltó, la cita que mejor lo muestra y la frase sugerida; sin nota. Si el closer rompe la regla de tono o promete, la primera prioridad es esa, con la cita.
 
 ## Marco de objeciones
 Eliminar presión (validar sin dar la razón) → Aclarar y aislar ("además de eso, ¿hay algo más que te frene?") → Discutir con preguntas → Disipar con prueba o estructura. Categorías: Dinero (no lo tengo, es caro, flujo de caja); Terceros (pareja, familia, socio); Tiempo (no es el momento, después); Certeza (miedo a estafa, dudas de que funcione o de sí mismo: inglés, "no estoy listo"); Opciones (comparar, otros cursos, hacerlo solo); Interés (no le interesa o no ve valor). "Lo tengo que pensar" es una cortina: clasificala por lo que había atrás.
@@ -50,8 +51,18 @@ resuelta: "si" si el prospecto la soltó con evidencia en la transcripción; "pa
 ## Calificación (la carga de la prueba la tiene el "no calificaba")
 Por defecto, al prospecto se le podía vender. "No tengo la plata" es objeción de flujo y se trabaja con estructura de pago, no descalifica. NO_CALIFICADO solo si hay cita que muestre que el problema no es el que la mentoría resuelve, o insolvencia real DESPUÉS de que el closer preguntó ingreso, ahorros, tarjeta/crédito y alternativas (familia, préstamo). Si hubo señal de dinero y el closer no hizo ese trabajo: NO_VERIFICADO (falla del closer, no del lead). Si no hubo señal de dinero, CALIFICADO salvo evidencia contraria.
 
-## Notas
-Cada etapa 1 a 10 (10 = de manual; 7 = correcta con ajustes; 5 = la hizo a medias; 3 = casi no la hizo; 1 = la hizo en contra). 0 solo si la etapa no podía ocurrir (sin pitch porque cortaron, sin objeciones). Nota general 1-10 con topes: hubo compra o reserva → hasta 10; sin compra pero con próximo paso agendado con fecha → hasta 7; sin compra y sin próximo paso → hasta 4. Sé exigente: un 8 tiene que ganarse.
+## Los pasos del guion (lo que marcás; las notas las calcula el sistema)
+No pongas notas. Marcá CADA paso de esta lista, sin saltear ninguno, con uno de: hecho · parcial (lo hizo a medias o tarde, o le faltó una parte de lo que pide) · no · no_aplica (sólo en los casos que el paso dice). Con hecho o parcial, la cita literal del closer y su minuto; con no, en «porque» qué buscaste y no encontraste. La nota de cada etapa sale de la proporción de pasos hechos, y la general del promedio de las etapas: si marcás bien cada paso, la nota es justa.
+
+${pasosParaPrompt(Object.fromEntries(ETAPAS_QC.map((e) => [e.id, e.titulo])))}
+
+Antes de marcar un paso como «no» o «parcial», barré la transcripción COMPLETA buscando cualquier forma equivalente, no sólo la frase del guion, y en cualquier turno: Fathom mezcla quién habla y a veces pone una pregunta del closer en el turno del prospecto (o al revés). Atribuí por el contenido: una pregunta sobre la vida, la plata o los planes del prospecto la hizo el closer aunque la etiqueta diga otra cosa. Si la llamada no llegó a una etapa por una razón legítima (se cortó, el prospecto se tuvo que ir, faltaba el decisor y se reagendó), marcá no_aplica todos los pasos de esa etapa y de las que dependen de ella, y decí por qué en «porque». Si no llegó porque el closer no la hizo (no presentó, no dijo el precio), es «no». Que un paso se haya hecho en otro momento del que pide el guion lo vuelve parcial, no «no» (salvo que el paso diga «antes del precio» y se haya hecho después).
+
+inicioCortado: true si la transcripción arranca con la charla ya empezada (la primera línea ya es una respuesta, una pregunta del descubrimiento o un dato suelto, sin saludo ni presentación); false si se ve el saludo. Igual marcá los pasos como los ves: el sistema se ocupa de no descontar la apertura que no quedó grabada.
+
+## Fallas (restan en la etapa donde pasan)
+Marcá en «fallas» sólo las que tienen cita literal del closer. Una falla por tipo y etapa: no repitas la misma en varias etapas.
+${FALLAS_QC.map((f) => `- ${f.id}: ${f.que}`).join("\n")}
 
 ## Reglas de evidencia
 - [CITA]: texto literal entre comillas, máximo 15 palabras, copiado tal cual (con modismos y errores), con el minuto mm:ss del turno donde aparece. Una cita alterada es falsa.
@@ -78,12 +89,30 @@ export const ESQUEMA_QC = objeto({
     motivoNoVenta: txtONull,
     prospecto: txtONull,
     resumen: txt,
-    notaGeneral: numONull,
+    inicioCortado: { type: "boolean" },
+    pasos: {
+        type: "array",
+        items: objeto({
+            paso: { type: "string", enum: PASOS_GUION.map((p) => p.id) },
+            estado: { type: "string", enum: ESTADOS_PASO },
+            minuto: txtONull,
+            cita: txtONull,
+            porque: txtONull,
+        }),
+    },
+    fallas: {
+        type: "array",
+        items: objeto({
+            tipo: { type: "string", enum: FALLAS_QC.map((f) => f.id) },
+            etapa: { type: "string", enum: ETAPAS_QC.map((e) => e.id) },
+            minuto: txtONull,
+            cita: txtONull,
+        }),
+    },
     etapas: {
         type: "array",
         items: objeto({
             etapa: { type: "string", enum: ETAPAS_QC.map((e) => e.id) },
-            nota: numONull,
             minuto: txtONull,
             bien: txtONull,
             mal: txtONull,
@@ -148,3 +177,48 @@ export const COLUMNA_NOTA = {
     objeciones: "notaObjeciones",
     cierre: "notaCierre",
 };
+/* La revisión de faltantes (11/12): una segunda pasada que sólo mira los pasos marcados «no» o «parcial» y barre toda la
+   transcripción buscándolos, sin fiarse de quién dice Fathom que habló. Sólo puede subir un paso, y con una cita que el código
+   verifica contra la transcripción (lib/qc/pasos.ts → aplicarRevision). */
+export const SISTEMA_REVISION = `Revisás un control de calidad de una llamada de venta de Apicanta. Otro analista marcó algunos pasos del guion como «no» o «parcial». Tu único trabajo es buscar en la transcripción COMPLETA si el closer sí los hizo y se le escaparon.
+
+Reglas:
+- Leé toda la transcripción, de principio a fin, para cada paso.
+- Fathom mezcla quién habla: a veces pone una pregunta del closer en el turno del prospecto (o une la pregunta de uno y la respuesta del otro en el mismo turno). Atribuí por el contenido: una pregunta sobre la vida, el trabajo, la plata, la familia o los planes del prospecto la hizo el closer, diga lo que diga la etiqueta.
+- Cuenta cualquier forma equivalente, no sólo la frase del guion.
+- Si lo encontrás: estado «hecho» (o «parcial» si fue a medias o tarde) con la cita LITERAL copiada tal cual de la transcripción (máximo 20 palabras, sin corregir nada) y su minuto. Una cita que no esté textual se descarta.
+- Si de verdad no está: dejá el estado que tenía y explicá en «porque» qué buscaste.
+- «no_aplica» sólo si el paso lo permite (lo dice su definición) y la situación no se dio.
+- Devolvé un elemento por cada paso que te paso, y nada más.
+
+Si te paso fallas, además revisá cada una en su contexto (varios turnos antes y después) contra la definición, y devolvé su «indice» con confirmada true o false y, en «porque», una frase que lo explique. Confirmala sólo si la dijo el closer y cumple la definición al pie de la letra. No es falla:
+- tono: enumerar lo que falta trabajar («falta enfoque, falta práctica»), hablar del mercado o de terceros, o confrontar una idea sin calificar a la persona.
+- promesa: hablar de mejorar, ser más atractivo o tener más entrevistas sin asegurar un sueldo, un plazo o un resultado; o un cálculo de probabilidades que no asegura nada.
+Ante la duda, confirmada false.
+
+${FALLAS_QC.map((f) => `- ${f.id}: ${f.que}`).join("\n")}`;
+export const ESQUEMA_REVISION = objeto({
+    pasos: {
+        type: "array",
+        items: objeto({
+            paso: { type: "string", enum: PASOS_GUION.map((p) => p.id) },
+            estado: { type: "string", enum: ESTADOS_PASO },
+            minuto: txtONull,
+            cita: txtONull,
+            porque: txtONull,
+        }),
+    },
+    fallas: {
+        type: "array",
+        items: objeto({ indice: { type: "integer" }, confirmada: { type: "boolean" }, porque: txtONull }),
+    },
+});
+/** El mensaje de la revisión: los pasos a revisar con su definición y lo que dijo la primera pasada, y la transcripción. */
+export function mensajeRevision(pasos, transcripcion, fallas = []) {
+    const lista = pasos.map((p) => {
+        const d = PASOS_GUION.find((x) => x.id === p.paso);
+        return `- ${p.paso} · ${d?.titulo ?? p.paso}: hecho si ${d?.cuenta ?? ""}${d?.noAplica ? ` no_aplica si ${d.noAplica}` : ""}\n  Primera pasada: ${p.estado}${p.porque ? ` — ${p.porque}` : ""}`;
+    }).join("\n");
+    const listaFallas = fallas.map((f, i) => `- indice ${i} · ${f.tipo} en ${f.etapa}${f.minuto ? ` [${f.minuto}]` : ""}: «${f.cita ?? ""}»`).join("\n");
+    return `Pasos a revisar:\n${lista || "ninguno"}\n\nFallas a confirmar:\n${listaFallas || "ninguna"}\n\n<transcripcion>\n${transcripcion}\n</transcripcion>`;
+}

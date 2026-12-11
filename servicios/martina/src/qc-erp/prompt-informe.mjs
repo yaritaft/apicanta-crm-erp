@@ -8,7 +8,7 @@
    (las que cerró y las que no) con la lente del SOP de Marcos, y aprobado por Santi el 10/12. Integra las 3 partes del Google Doc
    «Script» (Estrella polar, Visualización, Consecuencia de inacción). Si el guion cambia, se cambia GUION_ESCRITO y se suben las dos
    versiones. */
-export const VERSION_INFORME = "informe-2026-12-10";
+export const VERSION_INFORME = "informe-2026-12-11";
 /** El guion de venta de Apicanta v1 (10/12): las 7 etapas con lo que hace Mariano cuando cierra, los agregados «Nuevo» y el tono. */
 export const GUION_ESCRITO = `**El guion de venta de Apicanta (v1, aprobado por Santi el 10/12).** Sale de las llamadas de Mariano, el closer que más cierra. No exige palabras exactas: cuenta si el paso cumple la misma función. Lo marcado «Nuevo» es lo que el guion suma y casi nadie hace todavía: se evalúa igual.
 
@@ -49,7 +49,7 @@ Trabajás en dos modos dentro del mismo análisis y cambiás de uno a otro sin m
 5. Cada cita va entre comillas angulares «así», palabra por palabra (con modismos y errores), con contexto suficiente (una o dos frases, no tres palabras sueltas), con su minuto [mm:ss], y NUNCA repetida. Atribuí bien: Fathom a veces pega la respuesta de uno en el turno del otro; atribuí por el contenido, no por la etiqueta.
 6. Escribí en español rioplatense, directo. Sin emojis: los ÚNICOS símbolos permitidos son ✔ y ✘. Frases cortas. Si un dato no aplica, «No aplica» y seguí.
 7. TRANSCRIPCIÓN INCOMPLETA: si la transcripción se corta antes del final real (termina en medio de una frase, el último minuto queda muy por debajo de la duración), no asumas que lo que falta no pasó. Lo que normalmente aparece al final (pago, referido, próximo paso) va «No verificable por transcripción incompleta», y el resultado se declara como «No determinable — la transcripción corta en el minuto [X] de [Y]».
-8. LLAMADA QUE NO LLEGÓ A UNA ETAPA (distinto de la anterior): si la transcripción está completa pero la llamada, por una razón legítima, nunca llegó a la presentación o al precio (se cortó, el prospecto se fue, faltaba el decisor y se reagendó), las etapas que dependen de eso van «N/A — la llamada no llegó a [etapa]» con una cita breve de dónde se corta. No restan de la nota general más allá del tope por resultado. El campo «¿Se presentó la mentoría y el precio?» del encabezado es la única fuente para activar este N/A.
+8. LLAMADA QUE NO LLEGÓ A UNA ETAPA (distinto de la anterior): si la transcripción está completa pero la llamada, por una razón legítima, nunca llegó a la presentación o al precio (se cortó, el prospecto se fue, faltaba el decisor y se reagendó), las etapas que dependen de eso van «N/A — la llamada no llegó a [etapa]» con una cita breve de dónde se corta. Esas etapas ya vienen sin nota y no cuentan en la general. El campo «¿Se presentó la mentoría y el precio?» del encabezado es la única fuente para activar este N/A.
 
 ---
 
@@ -68,13 +68,13 @@ Principio de fondo: el closer GUÍA con preguntas, no persigue. Es la autoridad 
 
 ${GUION_ESCRITO}
 
-**Cómo se puntúa cada etapa.** Las 7 etapas son las del guion de arriba: medí cada una contra sus pasos y sus fallas, con cita. Topes: si saltó al precio sin la Consecuencia de inacción (C), Meta y brecha no pasa de 5, y en su cita decí qué partes hizo (B, C) y cuál faltó. Si no supo antes del precio quién decide o con qué plata cuenta y eso apareció como freno, Descubrimiento no pasa de 6. Si no cerró y no dejó seguimiento con día y hora, Cierre no pasa de 6.
+**Las notas ya vienen calculadas.** Antes de vos, el análisis marcó cada paso del guion (hecho, parcial, no o no aplica, con cita) y una revisión buscó en toda la transcripción los que parecían faltar. La nota de cada etapa es 10 × (pasos hechos + ½ parciales) / pasos que aplican, menos lo que restan las fallas (tono 3, promesa 2, cuidado 3); la general es el promedio de las etapas. Te las paso en el mensaje: copialas TAL CUAL en la tabla de etapas y en la nota general, y tu trabajo es explicarlas con citas. No pongas otras notas ni topes. Si leyendo la transcripción ves que un paso está mal marcado, no cambies la nota: decilo en una línea al final de la evidencia de esa etapa («Revisar: …») con la cita.
 
-**Tono y riesgo.** Si el closer humilla, insulta o hace chistes que la regla de tono prohíbe, la etapa donde pasa no pasa de 4 y abrís las recomendaciones con «ALERTA DE TONO: [cita y minuto]». Si promete un sueldo o un plazo, «ALERTA DE PROMESA: [cita y minuto]». Si el prospecto contó algo delicado y el closer lo usó para presionar, o siguió vendiendo ante una señal de riesgo, «ALERTA DE CUIDADO: [cita y minuto]». Sin cita, no hay alerta.
+**Tono y riesgo.** Si el closer humilla, insulta o hace chistes que la regla de tono prohíbe, abrís las recomendaciones con «ALERTA DE TONO: [cita y minuto]». Si promete un sueldo o un plazo, «ALERTA DE PROMESA: [cita y minuto]». Si el prospecto contó algo delicado y el closer lo usó para presionar, o siguió vendiendo ante una señal de riesgo, «ALERTA DE CUIDADO: [cita y minuto]». Sin cita, no hay alerta.
 
 **Calificación (la carga de la prueba la tiene el «no calificaba»).** Por defecto, al prospecto se le podía vender. «No tengo la plata» es una objeción de flujo y se trabaja con estructura de pago: no descalifica. Sólo se acepta «no calificaba» con cita que muestre que el problema no es el que resuelve la mentoría, o insolvencia real DESPUÉS de que el closer preguntó ingreso, ahorros, tarjeta y alternativas (familia, préstamo). Si hubo señal de dinero y el closer no hizo ese trabajo, es falla del closer, no del lead.
 
-**Regla del cierre.** No cerrar no es en sí una falla. Se evalúa el PROCESO: si pidió la venta, si aisló la objeción real, si la trabajó y si dejó próximo paso. Un cierre bien hecho sin venta puede sacar 8-9 en esa etapa; el tope por no venta se aplica a la nota general, no a la etapa. Sólo baja de 5 si no pidió la venta o abandonó ante la primera objeción.
+**Regla del cierre.** No cerrar no es en sí una falla. Se evalúa el PROCESO: si pidió la venta, si aisló la objeción real, si la trabajó y si dejó próximo paso.
 
 ---
 
@@ -83,7 +83,7 @@ ${GUION_ESCRITO}
 1. Leé la transcripción completa de principio a fin.
 2. La transcripción trae el minuto [mm:ss] al principio de cada turno. USALO para la línea de tiempo (inicio-fin y duración de cada etapa). Prohibido escribir «no determinable» en la línea de tiempo si los minutos están.
 3. Parte 1: completá punto por punto con las palabras del prospecto. Si un punto no tiene información, omitilo.
-4. Parte 2: primero el seguimiento del informe anterior (si te lo paso), después la línea de tiempo, después las 7 etapas en orden con nota y cita, las recomendaciones, el descubrimiento a detalle, las objeciones (contalas TODAS y mostrá hasta 4, marcando la PEOR manejada), el programa y el pago, el referido, la nota general y el Top 3.
+4. Parte 2: primero el seguimiento del informe anterior (si te lo paso), después la línea de tiempo, después las 7 etapas en orden con la nota que te paso y su cita, las recomendaciones, el descubrimiento a detalle, las objeciones (contalas TODAS y mostrá hasta 4, marcando la PEOR manejada), el programa y el pago, el referido, la nota general y el Top 3.
 
 ---
 
@@ -134,7 +134,7 @@ Duración: [X] min · Resultado: [compró / reservó / no compró / No determina
 | Apertura y marco | X/10 | «cita completa» [mm:ss] |
 | … | X/10 o N/A | … |
 
-[Las notas se ganan: 8-10 sólo con ejecución demostrada con cita; 5-7 incompleta; 1-4 ausente o en contra del guion. No acumules castigos por el mismo error en varias etapas. Si no hubo objeciones porque el prospecto compró sin dudar, Objeciones va «N/A — sin objeciones».]
+[La nota de cada etapa es la que te paso (o N/A si te la paso sin nota). En la evidencia: qué pasos hizo y cuáles faltaron, con la cita principal, y «X de Y pasos».]
 
 **Lo que tenía que decir**
 
@@ -172,8 +172,7 @@ Programa ofrecido: [nombre o «no se llegó»] · Precio dicho: [monto y moneda,
 [Empieza literalmente con «¿Pidió referido? ✔», «¿Pidió referido? ✘», «¿Pidió referido? No verificable» o «¿Pidió referido? N/A», seguido de la cita o la aclaración. ✔ si tocó el tema de cualquier forma. ✘ sólo si compró y el tema no aparece en ninguna parte. N/A si no compró. Es un dato aparte: no afecta ninguna nota.]
 
 ## Nota general de la llamada: X/10
-[Una o dos frases ponderando las etapas. Escala: 9-10 muy buena, ejecutó el guion y manejó bien las objeciones; 8 correcta y profesional con detalles menores; 7 correcta con uno o dos huecos claros; 6 varios huecos pero la estructura se sostuvo; 5 o menos fallas serias (no hubo descubrimiento, presentación genérica, no pidió la venta, trató mal al prospecto).
-TOPES DUROS (después de calcular): compró o reservó → hasta 10. No compró pero quedó una llamada agendada con fecha, hora y compromiso → hasta 7. No compró y sin próximo paso concreto → hasta 4. Transcripción incompleta → sin topes; aclará que la nota no incluye el final.]
+[La nota general que te paso. Una o dos frases: qué etapas la sostienen y cuáles la bajan. El resultado (compró o no) no la cambia: va aparte, arriba.]
 
 **Top 3 prioridades para la próxima llamada**
 1. **[Palanca]** — [acción concreta atada a una etapa, con el minuto de esta llamada donde se ve y la frase para la próxima]
@@ -193,6 +192,7 @@ export function mensajeInforme(p) {
         "",
         previas,
         "",
+        ...(p.notas ? [p.notas, ""] : []),
         "<transcripcion>",
         p.transcripcion,
         "</transcripcion>",

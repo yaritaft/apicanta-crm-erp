@@ -7,6 +7,8 @@ import Anthropic from "../motor-qc.mjs";
 import { MODELO_QC, QC_DESDE, transcripcionCompacta } from "./analizar.mjs";
 import { SISTEMA_INFORME, VERSION_INFORME, mensajeInforme } from "./prompt-informe.mjs";
 import { mensajeSlackQc } from "./slack.mjs";
+import { ETAPAS_QC } from "./prompt.mjs";
+import { agregarPorQue, calcularNotas, forzarNotasEnInforme, notasParaInforme, porQueCadaNota } from "./pasos.mjs";
 import { partesInforme } from "./partes.mjs";
 export { partesInforme };
 const PRECIO = { entrada: 4, salida: 20, cacheLectura: 0.4, cacheEscritura: 5 };
@@ -58,6 +60,11 @@ export async function generarInformeLargo(nube, id, opciones = {}) {
             .map((p) => [p.titulo, p.fraseSugerida].filter(Boolean).join(" — "));
         const fecha = g.empieza ? new Date(g.empieza).toLocaleDateString("es-AR", { timeZone: "America/Argentina/Buenos_Aires" }) : "";
         const frases = Array.isArray(g.transcripcion) ? g.transcripcion : [];
+        /* Los pasos marcados y las notas calculadas del análisis (desde qc-2026-12-11): el informe las explica, no las inventa. */
+        const inf = (q.informe ?? null);
+        const conPasos = !!inf?.pasos?.length;
+        const calc = conPasos ? calcularNotas(inf.pasos, inf.fallas ?? [], ETAPAS_QC.map((e) => e.id)) : null;
+        const notas = conPasos ? notasParaInforme(inf.pasos, inf.fallas ?? [], ETAPAS_QC) : undefined;
         const cliente = new Anthropic({ apiKey: clave, maxRetries: 2 });
         const msg = await cliente.messages.stream({
             model: MODELO_QC,
@@ -69,7 +76,7 @@ export async function generarInformeLargo(nube, id, opciones = {}) {
                     role: "user",
                     content: mensajeInforme({
                         closer: q.closer ?? null, prospecto: q.prospecto ?? null, fecha, duracionMin: q.duracionMin ?? 0, titulo: g.titulo ?? null,
-                        prioridadesAnteriores: previas, transcripcion: transcripcionCompacta(frases),
+                        prioridadesAnteriores: previas, transcripcion: transcripcionCompacta(frases), notas,
                     }),
                 }],
         }).finalMessage();
@@ -78,7 +85,10 @@ export async function generarInformeLargo(nube, id, opciones = {}) {
             throw new Error("El modelo no quiso analizar esta llamada");
         if (msg.stop_reason === "max_tokens")
             throw new Error("El informe se cortó por largo");
-        const md = msg.content.filter((b) => b.type === "text").map((b) => b.text).join("").trim();
+        const crudo = msg.content.filter((b) => b.type === "text").map((b) => b.text).join("").trim();
+        const md = calc
+            ? agregarPorQue(forzarNotasEnInforme(crudo, calc, ETAPAS_QC), porQueCadaNota(inf.pasos, inf.fallas ?? [], ETAPAS_QC))
+            : crudo;
         if (md.length < 500)
             throw new Error("El informe salió vacío");
         const fila = { ...q, objeciones: q.objeciones ?? [], prioridades: q.prioridades ?? [], frasesNoCompra: q.frasesNoCompra ?? [] };

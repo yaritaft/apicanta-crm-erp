@@ -15,6 +15,7 @@ const ARCHIVOS = {
   "informe-largo": "src/lib/qc/informe-largo.ts",
   "prompt": "src/lib/qc/prompt.ts",
   "prompt-informe": "src/lib/qc/prompt-informe.ts",
+  "pasos": "src/lib/qc/pasos.ts",
   "slack": "src/lib/qc/slack.ts",
   "partes": "src/lib/qc/partes.ts",
   "dia-negocio": "src/lib/dia-negocio.ts",

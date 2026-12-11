@@ -8,7 +8,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { MODELO_QC, QC_DESDE, transcripcionCompacta } from "./analizar";
 import { SISTEMA_INFORME, VERSION_INFORME, mensajeInforme } from "./prompt-informe";
 import { mensajeSlackQc } from "./slack";
-import type { QcLlamada } from "./prompt";
+import { ETAPAS_QC, type InformeQc, type QcLlamada } from "./prompt";
+import { agregarPorQue, calcularNotas, forzarNotasEnInforme, notasParaInforme, porQueCadaNota } from "./pasos";
 import { partesInforme } from "./partes";
 
 export { partesInforme };
@@ -66,6 +67,12 @@ export async function generarInformeLargo(nube: SupabaseClient, id: string, opci
 
     const fecha = g.empieza ? new Date(g.empieza).toLocaleDateString("es-AR", { timeZone: "America/Argentina/Buenos_Aires" }) : "";
     const frases = Array.isArray(g.transcripcion) ? g.transcripcion : [];
+    /* Los pasos marcados y las notas calculadas del análisis (desde qc-2026-12-11): el informe las explica, no las inventa. */
+    const inf = (q.informe ?? null) as InformeQc | null;
+    const conPasos = !!inf?.pasos?.length;
+    const calc = conPasos ? calcularNotas(inf!.pasos!, inf!.fallas ?? [], ETAPAS_QC.map((e) => e.id)) : null;
+    const notas = conPasos ? notasParaInforme(inf!.pasos!, inf!.fallas ?? [], ETAPAS_QC) : undefined;
+
     const cliente = new Anthropic({ apiKey: clave, maxRetries: 2 });
     const msg = await cliente.messages.stream({
       model: MODELO_QC,
@@ -77,7 +84,7 @@ export async function generarInformeLargo(nube: SupabaseClient, id: string, opci
         role: "user",
         content: mensajeInforme({
           closer: q.closer ?? null, prospecto: q.prospecto ?? null, fecha, duracionMin: q.duracionMin ?? 0, titulo: g.titulo ?? null,
-          prioridadesAnteriores: previas, transcripcion: transcripcionCompacta(frases),
+          prioridadesAnteriores: previas, transcripcion: transcripcionCompacta(frases), notas,
         }),
       }],
     } as Anthropic.MessageStreamParams).finalMessage();
@@ -85,7 +92,10 @@ export async function generarInformeLargo(nube: SupabaseClient, id: string, opci
 
     if (msg.stop_reason === "refusal") throw new Error("El modelo no quiso analizar esta llamada");
     if (msg.stop_reason === "max_tokens") throw new Error("El informe se cortó por largo");
-    const md = msg.content.filter((b): b is Anthropic.TextBlock => b.type === "text").map((b) => b.text).join("").trim();
+    const crudo = msg.content.filter((b): b is Anthropic.TextBlock => b.type === "text").map((b) => b.text).join("").trim();
+    const md = calc
+      ? agregarPorQue(forzarNotasEnInforme(crudo, calc, ETAPAS_QC), porQueCadaNota(inf!.pasos!, inf!.fallas ?? [], ETAPAS_QC))
+      : crudo;
     if (md.length < 500) throw new Error("El informe salió vacío");
 
     const fila = { ...(q as QcLlamada), objeciones: q.objeciones ?? [], prioridades: q.prioridades ?? [], frasesNoCompra: q.frasesNoCompra ?? [] };

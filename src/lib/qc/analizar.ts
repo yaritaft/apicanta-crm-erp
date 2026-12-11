@@ -4,7 +4,8 @@
 
 import Anthropic from "@anthropic-ai/sdk";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { COLUMNA_NOTA, ESQUEMA_QC, SISTEMA_QC, VERSION_PROMPT, type InformeQc } from "./prompt";
+import { COLUMNA_NOTA, ESQUEMA_QC, ESQUEMA_REVISION, ETAPAS_QC, SISTEMA_QC, SISTEMA_REVISION, VERSION_PROMPT, mensajeRevision, type InformeQc } from "./prompt";
+import { PASOS_GUION, ajustarPasos, aplicarRevision, calcularNotas, filtrarFallas, type FallaRevisada, type PasoMarcado } from "./pasos";
 
 export const MODELO_QC = process.env.QC_MODELO || "claude-opus-5-5";
 /* Precio por millón de tokens (Opus 5.5). Si se cambia el modelo, ajustar. */
@@ -51,7 +52,7 @@ function duracionMin(frases: Frase[]): number {
   return Math.round(s / 60);
 }
 
-function costo(u: Anthropic.Usage): number {
+function costo(u: Pick<Anthropic.Usage, "input_tokens" | "output_tokens" | "cache_read_input_tokens" | "cache_creation_input_tokens">): number {
   const e = u.input_tokens || 0;
   const s = u.output_tokens || 0;
   const cl = u.cache_read_input_tokens || 0;
@@ -71,8 +72,10 @@ function vaciosANull<T>(v: T): T {
 }
 function normalizar(inf: InformeQc): InformeQc {
   const i = vaciosANull(inf);
-  i.notaGeneral = nota(i.notaGeneral);
-  i.etapas = (i.etapas ?? []).map((e) => ({ ...e, nota: nota(e.nota) }));
+  i.notaGeneral = null;
+  i.etapas = (i.etapas ?? []).map((e) => ({ ...e, nota: null }));
+  i.pasos = i.pasos ?? [];
+  i.fallas = i.fallas ?? [];
   i.resultado = { ...i.resultado, montoTotal: numero(i.resultado.montoTotal), pagadoEnLlamada: numero(i.resultado.pagadoEnLlamada), cuotas: numero(i.resultado.cuotas) };
   i.habloCloserPct = numero(i.habloCloserPct);
   return i;
@@ -95,6 +98,65 @@ export async function pendientesQc(nube: SupabaseClient, limite: number, desde =
     (hechas ?? []).filter((h) => h.estado === "listo" || h.estado === "omitida" || (h.intentos ?? 0) >= MAX_INTENTOS).map((h) => h.id as string),
   );
   return ids.filter((id) => !saltar.has(id)).slice(0, limite);
+}
+
+/**
+ * El análisis de una transcripción, sin tocar la base: la primera pasada marca los pasos del guion, la revisión rescata los que
+ * parecían faltar y las notas salen de la cuenta de lib/qc/pasos.ts. Lo usa analizarGrabacion y las pruebas con llamadas reales.
+ */
+export async function analizarTranscripcion(cliente: Anthropic, contexto: string, transcripcion: string) {
+  const pedir = async (system: string, schema: unknown, content: string, maxTokens: number) => {
+    const msg = await cliente.messages.stream({
+      model: MODELO_QC,
+      max_tokens: maxTokens,
+      system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }],
+      output_config: { effort: "medium", format: { type: "json_schema", schema } },
+      messages: [{ role: "user", content }],
+    } as Anthropic.MessageStreamParams).finalMessage();
+    if (msg.stop_reason === "refusal") throw new Error("El modelo no quiso analizar esta llamada");
+    if (msg.stop_reason === "max_tokens") throw new Error("La respuesta se cortó por largo");
+    const texto = msg.content.filter((b): b is Anthropic.TextBlock => b.type === "text").map((b) => b.text).join("");
+    return { json: JSON.parse(texto) as unknown, usage: msg.usage };
+  };
+  const uso = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
+  const sumar = (u: Parameters<typeof costo>[0]) => {
+    uso.input_tokens += u.input_tokens || 0; uso.output_tokens += u.output_tokens || 0;
+    uso.cache_read_input_tokens += u.cache_read_input_tokens || 0; uso.cache_creation_input_tokens += u.cache_creation_input_tokens || 0;
+  };
+
+  const primera = await pedir(SISTEMA_QC, ESQUEMA_QC, `${contexto}\n\n<transcripcion>\n${transcripcion}\n</transcripcion>`, 32000);
+  sumar(primera.usage);
+  const inf = normalizar(primera.json as InformeQc);
+
+  if (inf.tipoLlamada === "venta") {
+    /* Todos los pasos, en el orden del guion: el que el modelo no marcó cuenta como «no». */
+    const marcados = new Map((inf.pasos ?? []).map((p) => [p.paso, p]));
+    let pasos: PasoMarcado[] = PASOS_GUION.map((d) => marcados.get(d.id) ?? { paso: d.id, estado: "no", minuto: null, cita: null, porque: "No lo marcó el análisis" });
+    const dudosos = pasos.filter((p) => p.estado === "no" || p.estado === "parcial");
+    const marcadas = inf.fallas ?? [];
+    let fallasRevisadas: FallaRevisada[] = [];
+    if (dudosos.length || marcadas.length) {
+      try {
+        const rev = await pedir(SISTEMA_REVISION, ESQUEMA_REVISION, mensajeRevision(dudosos, transcripcion, marcadas), 16000);
+        sumar(rev.usage);
+        const r = vaciosANull(rev.json as { pasos?: PasoMarcado[]; fallas?: FallaRevisada[] });
+        pasos = aplicarRevision(pasos, r.pasos ?? [], transcripcion);
+        fallasRevisadas = r.fallas ?? [];
+      } catch {
+        /* Si la revisión falla, quedan los pasos de la primera pasada: mejor una nota un poco dura que ninguna. */
+      }
+    }
+    pasos = ajustarPasos(pasos, inf.inicioCortado === true);
+    inf.pasos = pasos;
+    inf.fallas = filtrarFallas(marcadas, fallasRevisadas, transcripcion);
+    const calc = calcularNotas(pasos, inf.fallas ?? [], ETAPAS_QC.map((e) => e.id));
+    inf.etapas = ETAPAS_QC.map((e) => ({
+      ...(inf.etapas.find((x) => x.etapa === e.id) ?? { etapa: e.id, minuto: null, bien: null, mal: null, cita: null, fraseSugerida: null }),
+      nota: calc.etapas[e.id],
+    }));
+    inf.notaGeneral = calc.general;
+  }
+  return { inf, uso };
 }
 
 export interface ResultadoQc { id: string; estado: string; costoUsd?: number; error?: string }
@@ -146,20 +208,9 @@ export async function analizarGrabacion(nube: SupabaseClient, grabacionId: strin
 
   try {
     const cliente = new Anthropic({ apiKey: clave, maxRetries: 2 });
-    const stream = cliente.messages.stream({
-      model: MODELO_QC,
-      max_tokens: 24000,
-      system: [{ type: "text", text: SISTEMA_QC, cache_control: { type: "ephemeral" } }],
-      output_config: { effort: "medium", format: { type: "json_schema", schema: ESQUEMA_QC } },
-      messages: [{ role: "user", content: `${contexto}\n\n<transcripcion>\n${transcripcion}\n</transcripcion>` }],
-    } as Anthropic.MessageStreamParams);
-    const msg = await stream.finalMessage();
-    const usd = costo(msg.usage);
-
-    if (msg.stop_reason === "refusal") throw new Error("El modelo no quiso analizar esta llamada");
-    if (msg.stop_reason === "max_tokens") throw new Error("La respuesta se cortó por largo");
-    const texto = msg.content.filter((b): b is Anthropic.TextBlock => b.type === "text").map((b) => b.text).join("");
-    const inf = normalizar(JSON.parse(texto) as InformeQc);
+    const { inf, uso } = await analizarTranscripcion(cliente, contexto, transcripcion);
+    const msg = { usage: uso };
+    const usd = costo(uso);
 
     const fila: Record<string, unknown> = {
       ...base,
