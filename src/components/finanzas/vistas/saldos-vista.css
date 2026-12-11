@@ -90,8 +90,10 @@ dt.sd-concilia__parte { cursor: help; }
 @container (max-width: 640px) {
   .cd-fila { grid-template-columns: minmax(0, 1fr) auto; }
   .cd-fila__acciones { grid-column: 1 / -1; justify-content: flex-start; }
+  .cd-fila__texto { white-space: normal; overflow-wrap: anywhere; }
 }
 @media (max-width: 640px) {
   .cd-fila { grid-template-columns: minmax(0, 1fr) auto; }
   .cd-fila__acciones { grid-column: 1 / -1; justify-content: flex-start; }
+  .cd-fila__texto { white-space: normal; overflow-wrap: anywhere; }
 }

@@ -2578,9 +2578,12 @@ export const acciones = {
 
   /* Lo cargado después de contar su cuenta con fecha de antes (lib/cargado-despues-de-contar.ts). «Descontarlo hoy»: un ajuste de «Sólo en la caja»
      con la fecha de hoy por lo mismo que movió. «Ya estaba en el conteo»: se anota en el arqueo y no se vuelve a preguntar. */
-  descontarLoCargadoDespues(c: CargadoDespues): ID {
+  /* `alVer`: la hora con que la pantalla calcula los saldos. Si el ajuste quedara después de esa hora,
+     el saldo que se está mirando no lo mostraría hasta recargar (parecería que el botón no hizo nada). */
+  descontarLoCargadoDespues(c: CargadoDespues, alVer?: string): ID {
     const e = snapshot();
-    const ahora = new Date().toISOString();
+    const real = new Date().toISOString();
+    const ahora = alVer && alVer < real && alVer > c.arqueoFecha ? alVer : real;
     const datos = ajusteDeLoCargadoDespues(c, { base: e.ajustes.monedaBase, tipoCambio: e.ajustes.tipoCambio, ahora });
     return acciones.crear<Gasto>("gastos", { ...datos, extra: { ...datos.extra, por: nombreDeQuien(e, quienSoy(e)) } }, datos.concepto);
   },

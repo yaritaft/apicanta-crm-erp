@@ -36,7 +36,7 @@ export function CargadosDespues({ e, ahoraIso }: { e: EstadoApp; ahoraIso: strin
           ({money(neto, base, 2)} en total). Si el arqueo se contó con el saldo real ya estaba adentro; si no, hay que descontarlo.
         </div>
         <ul className="cd-lista" aria-label="Cargados después de contar">
-          {visibles.map((c) => <Fila key={c.id} c={c} />)}
+          {visibles.map((c) => <Fila key={c.id} c={c} ahoraIso={ahoraIso} />)}
         </ul>
         {lista.length > 3 && (
           <button type="button" className="link t-sm" onClick={() => setAbierto((v) => !v)}>
@@ -48,7 +48,7 @@ export function CargadosDespues({ e, ahoraIso }: { e: EstadoApp; ahoraIso: strin
   );
 }
 
-function Fila({ c }: { c: CargadoDespues }) {
+function Fila({ c, ahoraIso }: { c: CargadoDespues; ahoraIso: string }) {
   const [hecho, setHecho] = useState<null | "hoy" | "conteo">(null);
   const monto = money(c.efecto, c.moneda, 2);
   return (
@@ -65,7 +65,7 @@ function Fila({ c }: { c: CargadoDespues }) {
           title="El arqueo se contó con el saldo real (el banco o el portal): este movimiento ya estaba en lo que se contó. No cambia nada.">
           Ya estaba en el conteo
         </Button>
-        <Button sm variante="primary" disabled={hecho !== null} onClick={() => { setHecho("hoy"); acciones.descontarLoCargadoDespues(c); }}
+        <Button sm variante="primary" disabled={hecho !== null} onClick={() => { setHecho("hoy"); acciones.descontarLoCargadoDespues(c, ahoraIso); }}
           title={`Se carga un ajuste de «Sólo en la caja» con la fecha de hoy en ${c.cuenta} por ${monto}: mueve la cuenta desde hoy y no toca el estado de resultados.`}>
           {c.efecto < 0 ? "Descontarlo hoy" : "Sumarlo hoy"}
         </Button>
