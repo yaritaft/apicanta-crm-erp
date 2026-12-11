@@ -69,15 +69,25 @@ export function DetalleTarea({ id, onCerrar }: { id: ID; onCerrar: () => void })
     return (
       <>
         <button type="button" className="bt2-scrim" aria-label="Cerrar" onClick={onCerrar} />
-        <aside className="bt2-detalle" aria-label="La tarea no está">
+        <aside className="bt2-detalle" aria-label={d.cargando ? "Cargando la tarea" : "La tarea no está"} aria-busy={d.cargando || undefined}>
           <div className="bt2-detalle-top">
             <span style={{ flex: 1, fontSize: "var(--text-dense)", color: "var(--text-tertiary)" }}>Tarea</span>
             <button type="button" className="bt2-ico-btn" aria-label="Cerrar" onClick={onCerrar}>{IcoCerrar}</button>
           </div>
           <div className="bt2-detalle-cuerpo">
-            <div className="bt2-vacio" style={{ border: 0 }}>
-              <div className="bt2-vacio-tit">Esta tarea ya no está o no la podés ver</div>
-            </div>
+            {d.cargando ? (
+              <div className="bt2-cargando-tarea" role="status">
+                <span className="skeleton" style={{ height: 30, width: "70%" }} />
+                <span className="skeleton" style={{ height: 14, width: "45%" }} />
+                {[0, 1, 2, 3].map((i) => <span key={i} className="skeleton" style={{ height: 18, width: `${60 - i * 8}%` }} />)}
+                <span className="bt2-cargando-texto">Cargando la tarea…</span>
+              </div>
+            ) : (
+              <div className="bt2-vacio" style={{ border: 0 }}>
+                <div className="bt2-vacio-tit">Esta tarea ya no está o no la podés ver</div>
+                <div className="bt2-vacio-sub">Si te la pasaron, pedile a quien la creó que te sume como seguidor o responsable.</div>
+              </div>
+            )}
           </div>
         </aside>
       </>

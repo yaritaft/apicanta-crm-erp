@@ -908,6 +908,9 @@ textarea.bt2-campo.bt2-comentario { resize: none; field-sizing: content; max-hei
 .bt2-detalle-top .bt2-ico-btn { width: 32px; height: 32px; border-radius: 8px; }
 
 /* «Subtarea de …», arriba del nombre, como ClickUp. */
+/* Abrir una tarea por link mientras carga la nube (11/12) */
+.bt2-cargando-tarea { display: flex; flex-direction: column; gap: 12px; padding: 8px 0; }
+.bt2-cargando-texto { font-size: 12.5px; color: var(--text-tertiary); margin-top: 4px; }
 /* Quién ve la tarea, debajo del nombre (11/12) */
 .bt2-quien-ve { display: flex; align-items: center; gap: 6px; margin: -6px 0 2px; font-size: 12.5px; color: var(--text-tertiary); }
 .bt2-quien-ve .bt2-candado { flex: none; margin: 0; }

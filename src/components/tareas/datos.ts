@@ -7,7 +7,7 @@
 import { useMemo } from "react";
 import { useAcceso } from "@/lib/acceso";
 import { hoyDelNegocio } from "@/lib/seguimiento";
-import { useEstado } from "@/lib/store";
+import { useEstado, useSync } from "@/lib/store";
 import type { ID } from "@/lib/types";
 import { useUsuarioActual } from "@/lib/usuario";
 import { veLaTarea, type Proyecto, type Tarea } from "@/lib/tareas/tipos";
@@ -15,7 +15,11 @@ import { veLaTarea, type Proyecto, type Tarea } from "@/lib/tareas/tipos";
 export function useDatosTareas() {
   const e = useEstado();
   const { miembro, nombre } = useUsuarioActual();
-  const { esDueno } = useAcceso();
+  const { esDueno, cargando: cargandoAcceso } = useAcceso();
+  /* Mientras llega la nube (o el tipo de cuenta) todavía no sé qué tareas hay ni cuáles me tocan:
+     abrir una tarea por link en ese momento no es «no la podés ver», es «cargando» (11/12). */
+  const sync = useSync();
+  const cargando = sync.estado === "cargando" || cargandoAcceso;
   const yo = miembro?.id ?? null;
   const hoy = hoyDelNegocio();
 
@@ -36,7 +40,7 @@ export function useDatosTareas() {
     .sort((a, b) => ordenTipo(a) - ordenTipo(b) || a.orden - b.orden || a.nombre.localeCompare(b.nombre)), [e.proyectos, esDueno, yo]);
 
   return {
-    e, yo, nombre, esDueno, hoy, fotos, tareas, porId, proyectos,
+    e, yo, nombre, esDueno, cargando, hoy, fotos, tareas, porId, proyectos,
     /* Para elegir, sólo quien sigue en el equipo. */
     equipo: e.equipo.filter((m) => m.activo !== false),
     equipoTodo: e.equipo,
