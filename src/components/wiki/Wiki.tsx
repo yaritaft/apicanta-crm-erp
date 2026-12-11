@@ -14,7 +14,7 @@ import { useToast } from "@/components/ui/Toast";
 import { useAcceso } from "@/lib/acceso";
 import { useSesion } from "@/lib/auth";
 import { relativo } from "@/lib/format";
-import {
+import { AVISO_VACIO,
   arbolDe, buscarNodo, caminoDelDoc, embebibleDe, gruposDe, MAX_PDF_BYTES, ordenAlFinal, ordenarDocumentos, pesoLegible, plano, puedeEditarWiki, trozosResaltados,
   type DocumentoWiki, type NodoCarpeta, type PasoClave, type SeccionWiki,
 } from "@/lib/wiki";
@@ -723,6 +723,13 @@ function Visor({ doc, seccion, editable, quien, onGuardado, onBorrar, onAbrirDoc
         </div>
       </header>
 
+      {/* 11/12: por qué la búsqueda no mira adentro de este documento (antes sólo lo sabía la base). */}
+      {doc.textoError && !cargandoDoc && (
+        <div className="wiki-aviso" role="note">
+          <AlertTriangle size={15} aria-hidden />
+          <span>{doc.textoError === AVISO_VACIO ? AVISO_VACIO.replace("Está vacío", "Este documento está vacío") : `La búsqueda no mira adentro de este documento. ${doc.textoError}`}</span>
+        </div>
+      )}
       {editando && editable && deNotion && (
         <div className="wiki-editar">
           <p className="t-sm t-muted wiki-editar__campo--ancho">El nombre, la sección y el estado salen de Notion: se cambian ahí y llegan solos en la próxima actualización.</p>

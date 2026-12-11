@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { embebibleDe, enlaceDeDrive, idWiki, MIMES_DE_WIKI } from "./wiki";
+import { AVISO_VACIO, embebibleDe, enlaceDeDrive, idWiki, MIMES_DE_WIKI, tieneTexto } from "./wiki";
 import { docDeGoogle, VERSION_DOC, type DocNativo } from "./wiki-doc";
 import { clienteDe, clienteParaConectar, renovarConCliente } from "./google-empresa";
 
@@ -237,6 +237,22 @@ export async function recorrer(acceso: string, raiz: string): Promise<Recorrido 
 }
 
 /** El texto de un archivo de Google (Docs y Presentaciones en texto; Hojas, la primera en CSV). null si no tiene. */
+const ESPERAR = "Google pidió esperar: se vuelve a intentar en la próxima vuelta.";
+
+/** 11/12: por qué Drive no dio el archivo, en palabras. Antes todo 403 decía «es muy grande», y el 403 casi
+    siempre es que el dueño no deja bajarlo ni copiarlo (o que la cuenta de la empresa perdió el acceso). */
+export function motivoDeDrive(status: number, cuerpo: string): string {
+  let razon = "";
+  try { razon = (JSON.parse(cuerpo) as { error?: { errors?: { reason?: string }[] } }).error?.errors?.[0]?.reason ?? ""; } catch { /* no era JSON */ }
+  if (razon === "exportSizeLimitExceeded") return "El documento es muy grande: Google no deja exportar su texto (más de 10 MB).";
+  if (/cannotDownload|cannotExport|cannotCopy/i.test(razon) || /cannot be downloaded|cannot be exported/i.test(cuerpo)) {
+    return "El dueño no deja bajar ni copiar este archivo: se puede ver en Google, pero no buscar adentro.";
+  }
+  if (razon === "insufficientFilePermissions" || razon === "forbidden" || status === 404) return "La cuenta de la empresa ya no tiene acceso a este archivo en el Drive.";
+  if (/rateLimit|userRateLimit/i.test(razon) || status === 429) return ESPERAR;
+  return `Google Drive respondió ${status}${razon ? ` (${razon})` : ""}.`;
+}
+
 export async function textoDe(acceso: string, a: { id: string; mimeType: string }): Promise<{ texto: string } | { error: string } | null> {
   const formato = a.mimeType === "application/vnd.google-apps.document" || a.mimeType === "application/vnd.google-apps.presentation"
     ? "text/plain" : a.mimeType === "application/vnd.google-apps.spreadsheet" ? "text/csv" : null;
@@ -245,7 +261,7 @@ export async function textoDe(acceso: string, a: { id: string; mimeType: string 
     headers: { Authorization: `Bearer ${acceso}` }, cache: "no-store", signal: AbortSignal.timeout(ESPERA_MS),
   }).catch(() => null);
   if (!r) return { error: "Google Drive no contestó a tiempo." };
-  if (!r.ok) return { error: r.status === 403 ? "El documento es muy grande para traer su texto." : `Google Drive respondió ${r.status}.` };
+  if (!r.ok) return { error: motivoDeDrive(r.status, await r.text().catch(() => "")) };
   const texto = (await r.text()).replace(/\u0000/g, "").slice(0, TOPE_TEXTO);
   return { texto };
 }
@@ -264,7 +280,7 @@ async function archivoATexto(acceso: string, a: { id: string; mimeType: string }
     headers: { Authorization: `Bearer ${acceso}` }, cache: "no-store", signal: AbortSignal.timeout(ESPERA_MS * 2),
   }).catch(() => null);
   if (!r) return { error: "Google Drive no contestó a tiempo." };
-  if (!r.ok) return { error: `Google Drive respondió ${r.status}.` };
+  if (!r.ok) return { error: motivoDeDrive(r.status, await r.text().catch(() => "")) };
   if (Number(r.headers.get("content-length") ?? 0) > TOPE_DESCARGA) return { error: "El archivo es muy grande para traer su texto." };
   const bytes = new Uint8Array(await r.arrayBuffer());
   if (bytes.byteLength > TOPE_DESCARGA) return { error: "El archivo es muy grande para traer su texto." };
@@ -327,7 +343,7 @@ export async function contenidoDe(acceso: string, a: { id: string; mimeType: str
   }).catch(() => null);
   const vacio = (error: string): DocNativo => ({ v: VERSION_DOC, bloques: [], error });
   if (!r) return vacio("Google Drive no contestó a tiempo.");
-  if (!r.ok) return vacio(r.status === 403 ? "El documento es muy grande para traerlo." : `Google Drive respondió ${r.status}.`);
+  if (!r.ok) return vacio(motivoDeDrive(r.status, await r.text().catch(() => "")));
   const html = await r.text();
   if (html.length > TOPE_HTML) return vacio("El documento es muy grande para verlo acá.");
   try { return docDeGoogle(html); } catch { return vacio("No se pudo leer el documento."); }
@@ -336,8 +352,11 @@ export async function contenidoDe(acceso: string, a: { id: string; mimeType: str
 /** Trae texto (para buscar) y contenido (para verlo) de un archivo, y lo guarda en su fila. */
 async function traerUno(db: SupabaseClient, acceso: string, f: { id: string; driveId: string; driveMime: string }): Promise<boolean> {
   const [t, contenido] = await Promise.all([textoDe(acceso, { id: f.driveId, mimeType: f.driveMime }), contenidoDe(acceso, { id: f.driveId, mimeType: f.driveMime })]);
+  /* Si Google pidió esperar no se guarda nada: queda sin leer y entra en la próxima vuelta. */
+  if (t && "error" in t && t.error === ESPERAR) return false;
   const ahora = new Date().toISOString();
-  const fila: Record<string, unknown> = t === null ? { textoEn: ahora, textoError: null } : "error" in t ? { textoEn: ahora, textoError: t.error } : { texto: t.texto, textoEn: ahora, textoError: null };
+  const fila: Record<string, unknown> = t === null ? { textoEn: ahora, textoError: null } : "error" in t ? { textoEn: ahora, textoError: t.error }
+    : { texto: t.texto, textoEn: ahora, textoError: tieneTexto(t.texto) ? null : AVISO_VACIO };
   fila.contenido = contenido;
   const r = await db.from("wiki_documentos").update(fila).eq("id", f.id);
   return !r.error && Boolean(t && !("error" in t));

@@ -54,7 +54,8 @@ export function crearEstado(volver: string, quien?: string, para: ParaQue = "you
 }
 
 export function leerEstado(estado: string | null): { volver: string; quien?: string; para: ParaQue } | null {
-  if (!estado) return null;
+  /* Sin clave del servidor, la firma sería con una clave vacía: no se acepta ninguna. */
+  if (!estado || !(process.env.GOOGLE_CLIENT_SECRET?.trim() || process.env.GOOGLE_EMPRESA_CLIENT_SECRET?.trim())) return null;
   const [cuerpo, f] = estado.split(".");
   if (!cuerpo || !f) return null;
   const esperada = Buffer.from(firma(cuerpo));

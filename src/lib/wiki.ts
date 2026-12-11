@@ -48,6 +48,10 @@ export interface DocumentoWiki {
 }
 
 /** Las columnas que lee la lista (el `texto` no: puede ser largo y sólo lo usa la búsqueda, que corre en la base). */
+/* 11/12: un documento sin nada adentro queda con este aviso (antes quedaba vacío sin decir nada). */
+export const AVISO_VACIO = "Está vacío: no tiene texto para buscar.";
+export const tieneTexto = (t: string | null | undefined) => /\S/.test(t ?? "");
+
 export const COLUMNAS_WIKI =
   'id, "seccionId", titulo, enlace, "archivoPath", "archivoNombre", "archivoTamano", grupo, orden, estado, "driveId", "driveMime", "driveModificado", "carpetaId", "quitadoDelDrive", "textoEn", "textoError", "notionId", "notionEditado", "carpetaCamino", "actualizadoEn", "actualizadoPor"';
 

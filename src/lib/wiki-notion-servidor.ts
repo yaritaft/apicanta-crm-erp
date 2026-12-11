@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { idWiki } from "./wiki";
+import { AVISO_VACIO, idWiki, tieneTexto } from "./wiki";
 import { VERSION_DOC, type Bloque, type DocNativo } from "./wiki-doc";
 import {
   areasDelBos, conGuiones, docDeNotion, enlaceDeFila, enlaceDeNotion, esBorrador, estadoDeFila, grupoDeTabla, idNotion,
@@ -377,7 +377,7 @@ async function traerPagina(
     contenido = { v: VERSION_DOC, bloques: [bloque] };
   }
   const texto = textoPlano(contenido);
-  const r = await db.from("wiki_documentos").update({ contenido, texto, textoEn: ahora, textoError: null }).eq("id", f.id);
+  const r = await db.from("wiki_documentos").update({ contenido, texto, textoEn: ahora, textoError: contenido.bloques.length || tieneTexto(texto) ? null : AVISO_VACIO }).eq("id", f.id);
   return r.error ? r.error.message : true;
 }
 

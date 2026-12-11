@@ -1,8 +1,7 @@
-import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { baseDelPedido } from "@/lib/permisos-servidor";
 import { nubeServidor } from "@/lib/servidor";
-import { firma } from "@/lib/youtube-analytics";
+import { armarEnlace, COOKIE_LLAVE, leerEnlace, llaveDeCookie, llaveNueva, VIGENCIA_MS } from "@/lib/wiki-archivo-enlace";
 import { conexionDrive, tokenDrive } from "@/lib/wiki-drive-servidor";
 
 /* Documentación → ver un PDF (o cualquier archivo subido a Drive) adentro de la app.
@@ -12,16 +11,18 @@ import { conexionDrive, tokenDrive } from "@/lib/wiki-drive-servidor";
 
    POST {id} con la sesión: comprueba con la base (las reglas de la wiki) que quien pide ve el documento y devuelve
    un enlace firmado por 2 horas. El visor de PDF del navegador no manda la sesión, por eso el enlace va firmado.
-   GET ?t=: el archivo, por partes (Range) como lo pide el visor, sin pasar nunca el permiso de Google al navegador. */
+   GET ?t=: el archivo, por partes (Range) como lo pide el visor, sin pasar nunca el permiso de Google al navegador.
+
+   11/12: el enlace sólo sirve en el navegador que lo pidió. El POST deja una llave en una cookie que el código de la
+   página no puede leer (HttpOnly, sólo para esta ruta) y el enlace lleva una huella de esa llave: copiado y pegado
+   en otro lado, sin la cookie, no abre nada. */
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-const MUESTRA = ["application/pdf", "image/png", "image/jpeg", "image/gif", "image/webp", "text/plain", "audio/mpeg", "video/mp4"];
-const VIGENCIA_MS = 2 * 60 * 60_000;
-const firmar = (cuerpo: string) => firma(`wiki-archivo:${cuerpo}`);
 
+const MUESTRA = ["application/pdf", "image/png", "image/jpeg", "image/gif", "image/webp", "text/plain", "audio/mpeg", "video/mp4"];
 export async function POST(peticion: Request) {
   const mia = baseDelPedido(peticion);
   if (!mia) return NextResponse.json({ error: "Hace falta iniciar sesión." }, { status: 401 });
@@ -34,27 +35,23 @@ export async function POST(peticion: Request) {
   if (!d.driveId || !d.driveMime || d.driveMime.startsWith("application/vnd.google-apps.")) {
     return NextResponse.json({ error: "Ese documento no es un archivo de Drive." }, { status: 400 });
   }
-  const cuerpo = Buffer.from(JSON.stringify({ f: d.driveId, m: d.driveMime, exp: Date.now() + VIGENCIA_MS })).toString("base64url");
-  return NextResponse.json({ url: `/api/wiki/archivo?t=${cuerpo}.${firmar(cuerpo)}` }, { headers: { "Cache-Control": "no-store" } });
-}
-
-function leer(t: string | null): { f: string; m: string } | null {
-  const [cuerpo, s] = (t ?? "").split(".");
-  if (!cuerpo || !s) return null;
-  const a = Buffer.from(firmar(cuerpo));
-  const b = Buffer.from(s);
-  if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
-  try {
-    const x = JSON.parse(Buffer.from(cuerpo, "base64url").toString()) as { f: string; m: string; exp: number };
-    return Date.now() > x.exp || !/^[A-Za-z0-9_-]{10,}$/.test(x.f) ? null : x;
-  } catch { return null; }
+  /* La misma llave para todos los documentos que abre este navegador: abrir otro no invalida el anterior. */
+  const llave = llaveDeCookie(peticion.headers.get("cookie")) ?? llaveNueva();
+  const t = armarEnlace({ f: d.driveId, m: d.driveMime }, llave);
+  if (!t) return NextResponse.json({ error: "El servidor no tiene con qué firmar el enlace." }, { status: 503 });
+  const res = NextResponse.json({ url: `/api/wiki/archivo?t=${t}` }, { headers: { "Cache-Control": "no-store" } });
+  res.cookies.set(COOKIE_LLAVE, llave, {
+    httpOnly: true, sameSite: "strict", path: "/api/wiki/archivo",
+    secure: new URL(peticion.url).protocol === "https:", maxAge: VIGENCIA_MS / 1000,
+  });
+  return res;
 }
 
 const texto = (mensaje: string, status: number) => new Response(mensaje, { status, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
 
 export async function GET(peticion: Request) {
-  const x = leer(new URL(peticion.url).searchParams.get("t"));
-  if (!x) return texto("El enlace venció: volvé a abrir el documento en la wiki.", 403);
+  const x = leerEnlace(new URL(peticion.url).searchParams.get("t"), llaveDeCookie(peticion.headers.get("cookie")));
+  if (!x) return texto("Este enlace venció o se abrió en otro navegador: volvé a abrir el documento en la wiki.", 403);
   const db = nubeServidor();
   const c = db ? await conexionDrive(db) : null;
   if (!c) return texto("El Drive de la empresa no está conectado.", 503);
@@ -79,7 +76,7 @@ export async function GET(peticion: Request) {
     "Content-Type": seVe ? x.m : "application/octet-stream",
     "Content-Disposition": seVe ? "inline" : "attachment",
     "Accept-Ranges": "bytes",
-    "Cache-Control": "private, max-age=3600",
+    "Cache-Control": "private, no-store",
     "X-Content-Type-Options": "nosniff",
   });
   for (const k of ["content-length", "content-range"]) { const v = r.headers.get(k); if (v) h.set(k, v); }
