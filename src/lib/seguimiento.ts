@@ -1,6 +1,6 @@
 import { claveEmail } from "./contactos";
 import { diaDeNegocio } from "./dia-negocio";
-import { indiceDeReservas, precioDeLista } from "./reservas";
+import { indiceDeReservas, precioDeLista, ventasDeReservaIncobrable } from "./reservas";
 import { esVentaDeBaja } from "./contratos-de-baja";
 import { inicioReal } from "./pausas";
 import { situacionDelAlumno } from "./situacion-alumno";
@@ -367,10 +367,10 @@ export function indiceDeContactos(e: Pick<EstadoApp, "contactos" | "leads">) {
 export { terminoElServicio } from "./situacion-alumno";
 
 /** La situación de un alumno según cuándo le toca el próximo contacto. */
-export function situacionDe(estado: Alumno["estado"], dejoDeContestar: boolean, atraso: number, followUp?: string | null, enReserva = false, ventaDeBaja = false): SituacionSeguimiento {
+export function situacionDe(estado: Alumno["estado"], dejoDeContestar: boolean, atraso: number, followUp?: string | null, enReserva = false, ventaDeBaja = false, reservaIncobrable = false): SituacionSeguimiento {
   /* La misma regla que cuenta los activos en toda la app (lib/situacion-alumno.ts): la reserva todavía no arrancó; outboarding, una
      venta cancelada o reembolsada y lo marcado a mano (pausado, egresado, baja) quedan fuera del seguimiento. */
-  const s = situacionDelAlumno({ estado, followUp, enReserva, ventaDeBaja });
+  const s = situacionDelAlumno({ estado, followUp, enReserva, ventaDeBaja, reservaIncobrable });
   if (s === "reserva") return "reserva";
   if (s !== "activo") return "fuera";
   if (dejoDeContestar) return "no-contesta";
@@ -384,6 +384,7 @@ export function filasDeSeguimiento(e: EstadoApp, hoy: string): FilaSeguimiento[]
   const seg = new Map((e.seguimientos ?? []).map((s) => [s.alumnoId, s] as const));
   const esReserva = indiceDeReservas(e.cuotas ?? [], precioDeLista(e));
   const ventasDeBaja = new Set((e.ventas ?? []).filter((v) => esVentaDeBaja(v.estado)).map((v) => v.id));
+  const reservasIncobrables = ventasDeReservaIncobrable(e.cuotas ?? []);
   return e.alumnos.map((a): FilaSeguimiento => {
     const s = seg.get(a.id) ?? null;
     const base = s ?? seguimientoVacio(a.id, cfg);
@@ -400,7 +401,7 @@ export function filasDeSeguimiento(e: EstadoApp, hoy: string): FilaSeguimiento[]
       ultimoContacto: base.ultimoContacto,
       proximoContacto: proximo,
       atraso,
-      situacion: situacionDe(a.estado, base.dejoDeContestar, atraso, base.followUp, esReserva(a, base.followUp), Boolean(a.ventaId && ventasDeBaja.has(a.ventaId))),
+      situacion: situacionDe(a.estado, base.dejoDeContestar, atraso, base.followUp, esReserva(a, base.followUp), Boolean(a.ventaId && ventasDeBaja.has(a.ventaId)), Boolean(a.ventaId && reservasIncobrables.has(a.ventaId))),
       intentosSinRespuesta: base.intentosSinRespuesta,
       sugerirDejoDeContestar: !base.dejoDeContestar && base.intentosSinRespuesta >= cfg.intentosHastaDejar,
       dejoDeContestar: base.dejoDeContestar,

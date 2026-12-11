@@ -1,5 +1,5 @@
 import type { Alumno, Cuota, ID, Producto, SeguimientoAlumno, Venta } from "./types";
-import { indiceDeReservas, precioDeLista } from "./reservas";
+import { indiceDeReservas, precioDeLista, ventasDeReservaIncobrable } from "./reservas";
 import { esVentaDeBaja } from "./contratos-de-baja";
 
 /* ==================================================================
@@ -19,6 +19,7 @@ import { esVentaDeBaja } from "./contratos-de-baja";
      · Su Follow Up dice Outboarding → baja, diga lo que diga el estado (terminó o se fue: lo cierra Lili).
      · Lo que se marcó a mano en el estado (pausado, egresado, baja) manda sobre todo lo demás.
      · Figura activo pero su venta se canceló o se reembolsó  → baja (devolvió la plata, o el closer pidió la baja de la reserva).
+     · Figura activo, sólo dejó la reserva y el closer dio por incobrable lo que faltaba → baja (la compra está cerrada: Liliana, 11/12).
      · Figura activo y sólo pagó la reserva (o el Follow Up dice Reserva) → reserva: todavía no arrancó; no es activo ni baja.
      · Todo lo demás → activo.
 
@@ -60,6 +61,8 @@ export interface DatosDeSituacion {
   enReserva?: boolean;
   /* La venta que cursa (`alumno.ventaId`) está cancelada o reembolsada (lib/contratos-de-baja.ts). */
   ventaDeBaja?: boolean;
+  /* Sólo pagó la reserva y lo que faltaba quedó cancelado como incobrable (lib/reservas.ts → reservaCerradaPorIncobrable). */
+  reservaIncobrable?: boolean;
 }
 
 /** La situación de un alumno con lo que ya se sabe de él. Ver la regla arriba. */
@@ -73,7 +76,7 @@ export function situacionDelAlumno(d: DatosDeSituacion): SituacionAlumno {
     if (e === "graduado" || e === "egresado") return "graduado";
     return "baja";
   }
-  if (d.ventaDeBaja) return "baja";
+  if (d.ventaDeBaja || d.reservaIncobrable) return "baja";
   if (d.enReserva) return "reserva";
   return "activo";
 }
@@ -92,7 +95,7 @@ type AlumnoDeSituacion = Pick<Alumno, "id" | "estado"> & { ventaId?: string | nu
 type BaseDeSituaciones<T extends AlumnoDeSituacion = AlumnoDeSituacion> = {
   alumnos: readonly T[];
   seguimientos?: readonly Pick<SeguimientoAlumno, "alumnoId" | "followUp">[];
-  cuotas?: readonly Pick<Cuota, "ventaId" | "monto" | "esReserva" | "estado">[];
+  cuotas?: readonly Pick<Cuota, "ventaId" | "monto" | "esReserva" | "estado" | "notas">[];
   ventas?: readonly (Pick<Venta, "id" | "estado"> & Partial<Pick<Venta, "productoId">>)[];
   /* Para saber si la «reserva» ya cubre el programa (lib/reservas.ts → precioDeLista). */
   productos?: readonly Pick<Producto, "id" | "precioLista">[];
@@ -103,13 +106,14 @@ export function indiceDeSituaciones(e: Omit<BaseDeSituaciones, "alumnos">): (a: 
   const followUp = new Map((e.seguimientos ?? []).map((s) => [s.alumnoId, s.followUp] as const));
   const ventaDeBaja = new Set((e.ventas ?? []).filter((v) => esVentaDeBaja(v.estado)).map((v) => v.id));
   const esReserva = indiceDeReservas(e.cuotas ?? [], precioDeLista(e));
+  const reservaIncobrable = ventasDeReservaIncobrable(e.cuotas ?? []);
   const cache = new Map<ID, SituacionAlumno>();
   return (a) => {
     const ya = cache.get(a.id);
     if (ya) return ya;
     const fu = followUp.get(a.id);
     const s = situacionDelAlumno({
-      estado: a.estado, followUp: fu, enReserva: esReserva({ ventaId: a.ventaId ?? undefined }, fu), ventaDeBaja: Boolean(a.ventaId && ventaDeBaja.has(a.ventaId)),
+      estado: a.estado, followUp: fu, enReserva: esReserva({ ventaId: a.ventaId ?? undefined }, fu), ventaDeBaja: Boolean(a.ventaId && ventaDeBaja.has(a.ventaId)), reservaIncobrable: Boolean(a.ventaId && reservaIncobrable.has(a.ventaId)),
     });
     cache.set(a.id, s);
     return s;

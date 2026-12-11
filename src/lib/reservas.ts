@@ -1,4 +1,5 @@
 import { diaDeNegocio } from "./dia-negocio";
+import { esIncobrable } from "./cuota-incobrable";
 import type { Alumno, Cuota, EstadoApp, ID, Pago, Producto, Venta } from "./types";
 import { mismaPersona, quienDeLaVenta, type QuienCompra } from "./ventas-repetidas";
 
@@ -34,6 +35,28 @@ export function reservaSinCompletar(cuotasVenta: readonly Pick<Cuota, "monto" | 
   if (precioPrograma && precioPrograma > 0 && pagado >= precioPrograma - 0.009) return null;
   const falta = cuotasVenta.filter((c) => c.estado !== "pagada").reduce((a, c) => a + (c.monto || 0), 0);
   return { pagado, falta };
+}
+
+/** La reserva que el closer dio por perdida (Liliana, 11/12: dos alumnos seguían en su panel con el contrato «sin firmar»):
+ *  sólo pagó la reserva, y todo lo que le faltaba por pagar quedó cancelado como incobrable. No va a arrancar ni a pagar: la compra está
+ *  cerrada. Con una cuota que todavía se puede cobrar (o ya pagó algo del programa) no cuenta: sigue en juego. Se deduce de las cuotas,
+ *  sin escribir nada: si el closer la «Vuelve a cobrar», el alumno vuelve solo a ser una reserva. */
+export function reservaCerradaPorIncobrable(cuotasVenta: readonly Pick<Cuota, "monto" | "esReserva" | "estado" | "notas">[]): boolean {
+  if (!reservaSinCompletar(cuotasVenta)) return false;
+  const faltan = cuotasVenta.filter((c) => !c.esReserva && c.estado !== "pagada");
+  return faltan.some(esIncobrable) && faltan.every((c) => c.estado === "cancelada");
+}
+
+/** Las ventas de reserva cerradas por incobrable, armado una sola vez por lista. */
+export function ventasDeReservaIncobrable(cuotas: readonly Pick<Cuota, "ventaId" | "monto" | "esReserva" | "estado" | "notas">[]): Set<ID> {
+  const porVenta = new Map<ID, Pick<Cuota, "ventaId" | "monto" | "esReserva" | "estado" | "notas">[]>();
+  for (const c of cuotas) {
+    const l = porVenta.get(c.ventaId);
+    if (l) l.push(c); else porVenta.set(c.ventaId, [c]);
+  }
+  const r = new Set<ID>();
+  for (const [ventaId, l] of porVenta) if (l.some(esIncobrable) && reservaCerradaPorIncobrable(l)) r.add(ventaId);
+  return r;
 }
 
 /** El precio de lista del programa de cada venta (su producto), o null si no se sabe: para `reservaSinCompletar`. */

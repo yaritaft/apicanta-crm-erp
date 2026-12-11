@@ -47,13 +47,23 @@ export async function leerContratosDe(f: { leadIds?: string[]; ventaIds?: string
   return r.error ? [] : ((r.data ?? []) as Contrato[]);
 }
 
-/* Los contratos mandados y sin firmar, para «Contrato sin firmar» del panel de Servicio (lib/panel-servicio.ts). Los de
-   prueba no cuentan. */
+/* Los contratos mandados y sin firmar, y los ya firmados, para «Contrato sin firmar» del panel de Servicio (lib/panel-servicio.ts): si
+   está firmado se sabe por el contrato y no por un texto de la ficha. Los de prueba no cuentan. */
 export async function leerContratosPendientes(): Promise<ContratoPendiente[]> {
   if (!nube) return [];
-  const r = await nube.from("contratos").select("alumnoId, ventaId, estado, enviadoEn, vistoEn")
+  const abiertos = await nube.from("contratos").select("alumnoId, ventaId, estado, enviadoEn, vistoEn")
     .in("estado", ["enviado", "visto"]).eq("modo", "produccion").order("enviadoEn", { ascending: false }).limit(500);
-  return r.error ? [] : ((r.data ?? []) as ContratoPendiente[]);
+  /* Los firmados son más de mil: se leen de a páginas (la API corta cada pedido en 1.000). */
+  const firmados: ContratoPendiente[] = [];
+  for (let desde = 0; desde < 20000; desde += 1000) {
+    const r = await nube.from("contratos").select("alumnoId, ventaId, estado, enviadoEn, vistoEn, reserva:datos->reserva")
+      .eq("estado", "firmado").eq("modo", "produccion").order("id", { ascending: true }).range(desde, desde + 999);
+    if (r.error) break;
+    const pagina = (r.data ?? []) as unknown as (ContratoPendiente & { reserva?: unknown })[];
+    firmados.push(...pagina.map((f) => ({ ...f, reserva: f.reserva === true })));
+    if (pagina.length < 1000) break;
+  }
+  return [...(abiertos.error ? [] : ((abiertos.data ?? []) as ContratoPendiente[])), ...firmados];
 }
 
 export const CAMBIO_UN_CONTRATO = "apicanta:contrato";

@@ -10,7 +10,7 @@ import {
 } from "./seguimiento";
 import { crearMotor, numeroComoValor, siNo, SI, NO, uno, varios, type ColumnaCs, type OrdenCs } from "./tabla-cs";
 import { finConPausas, inicioReal, pausaEnCurso, pausasDelCiclo, pausasNormales } from "./pausas";
-import { followUpDeReserva, precioDeLista, reservaSinCompletar } from "./reservas";
+import { followUpDeReserva, precioDeLista, reservaSinCompletar, ventasDeReservaIncobrable } from "./reservas";
 import { esVentaDeBaja } from "./contratos-de-baja";
 import { SITUACION_ALUMNO, situacionDelAlumno, terminoElServicio, type SituacionAlumno } from "./situacion-alumno";
 import { alumnoDeResell, indiceDeAlumnos } from "./resell-alumno";
@@ -559,7 +559,8 @@ export function filasClientes(e: EstadoApp, hoy: string): FilaCliente[] {
   const conReportes = new Set(e.reportes.map((r) => r.alumnoId));
 
   const precioDe = precioDeLista(e);
-  const cuotasDe = new Map<ID, Pick<Cuota, "monto" | "esReserva" | "estado">[]>();
+  const reservasIncobrables = ventasDeReservaIncobrable(e.cuotas);
+  const cuotasDe = new Map<ID, Pick<Cuota, "monto" | "esReserva" | "estado" | "notas">[]>();
   for (const c of e.cuotas) {
     const l = cuotasDe.get(c.ventaId);
     if (l) l.push(c); else cuotasDe.set(c.ventaId, [c]);
@@ -617,7 +618,8 @@ export function filasClientes(e: EstadoApp, hoy: string): FilaCliente[] {
     const atraso = diasEntre(proximo, hoy);
     const testimonio = testimonioDe.get(a.id);
     const ventaDeBaja = Boolean(venta && esVentaDeBaja(venta.estado));
-    const situacionAlumno = situacionDelAlumno({ estado: a.estado, followUp: seg.followUp, enReserva, ventaDeBaja });
+    const reservaIncobrable = Boolean(a.ventaId && reservasIncobrables.has(a.ventaId));
+    const situacionAlumno = situacionDelAlumno({ estado: a.estado, followUp: seg.followUp, enReserva, ventaDeBaja, reservaIncobrable });
 
     return {
       id: a.id, alumno: a, seg, tieneSeg: Boolean(guardado), contacto, venta,
@@ -638,7 +640,7 @@ export function filasClientes(e: EstadoApp, hoy: string): FilaCliente[] {
       closer: closerVenta || seg.closerNombre, closerDeVenta: closerVenta !== "",
       reporte: reporteDeCliente(a, seg, conReportes.has(a.id), rachas.get(a.id)),
       ultimoContacto: seg.ultimoContacto, proximo, atraso,
-      situacion: situacionDe(a.estado, seg.dejoDeContestar, atraso, seg.followUp, enReserva, ventaDeBaja), enReserva,
+      situacion: situacionDe(a.estado, seg.dejoDeContestar, atraso, seg.followUp, enReserva, ventaDeBaja, reservaIncobrable), enReserva,
       cadencia: seg.cadenciaDias, intentos: seg.intentosSinRespuesta,
       cv: seg.cvCorregido, linkedin: seg.linkedinCorregido, responsableCv: seg.responsableCv,
       /* Lo que se ve y se filtra es la situación de verdad (Outboarding o la venta de baja dicen «Baja», la reserva dice «Reserva»):

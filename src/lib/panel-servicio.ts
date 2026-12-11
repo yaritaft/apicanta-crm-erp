@@ -235,7 +235,7 @@ const contactoDe = (c: { telefono: string; email: string; pais: string; programa
   telefono: c.telefono || undefined, email: c.email || undefined, pais: c.pais || undefined, programa: c.programas.join(" · ") || undefined,
 });
 
-/* Un contrato de PandaDoc mandado y sin firmar (components/contratos/cliente.ts → leerContratosPendientes). Los
+/* Un contrato de PandaDoc, mandado y sin firmar o ya firmado (components/contratos/cliente.ts → leerContratosPendientes). Los
    contratos no están en el estado de la app: el panel los recibe aparte. */
 export interface ContratoPendiente {
   alumnoId: ID | null;
@@ -243,6 +243,16 @@ export interface ContratoPendiente {
   estado: string;
   enviadoEn: string | null;
   vistoEn: string | null;
+  /* Los firmados: de la reserva (datos.reserva) o del programa. Sin el dato se toma como del programa. */
+  reserva?: boolean | null;
+}
+
+/** Quién ya firmó lo que le toca, según los contratos de verdad y no según un texto de la ficha (Liliana, 11/12: tres alumnos
+ *  firmaron el contrato de la reserva y seguían «sin firmar»: al firmarse una reserva la ficha no se toca, y el
+ *  panel miraba el campo «Contrato firmado»). Un contrato firmado cubre a la persona; el de la reserva sólo mientras siga siendo una
+ *  reserva: cuando paga el resto le toca el del programa. */
+export function firmoLoQueLeToca(firmados: readonly Pick<ContratoPendiente, "reserva">[] | undefined, enReserva: boolean): boolean {
+  return (firmados ?? []).some((f) => !f.reserva || enReserva);
 }
 
 export function panelDeServicio(e: EstadoApp, hoy: string, ahora: Date = new Date(), pendientes: readonly ContratoPendiente[] = []): PanelDeServicio {
@@ -478,16 +488,28 @@ export function panelDeServicio(e: EstadoApp, hoy: string, ahora: Date = new Dat
   /* ---------- Contratos sin firmar ----------
      El que ya recibió el contrato y no lo firmó aparece desde el día en que se mandó, para hacerle el seguimiento (Lili,
      23/10: Santiago Bancalari lo abrió el 22/10 y no estaba); a los 3 días queda en rojo. Sin contrato mandado, como
-     antes: a los 3 días de empezar. «No se realizaba contrato» (cargado o sugerido para las reservas y el Downsell
-     viejos) no es un contrato pendiente. */
+     antes: a los 3 días de empezar, salvo que ya tenga un contrato firmado (se lee de los contratos, no de la ficha). «No se
+     realizaba contrato» (cargado o sugerido para las reservas y el Downsell viejos) no es un contrato pendiente. */
   const alumnoDeLaVenta = new Map(e.alumnos.filter((a) => a.ventaId).map((a) => [a.ventaId!, a.id] as const));
+  const alumnoDe = (p: ContratoPendiente) => p.alumnoId ?? (p.ventaId ? alumnoDeLaVenta.get(p.ventaId) : undefined);
+  /* Los firmados de cada alumno, y de cuándo es el último envío firmado: un envío abierto anterior a uno firmado quedó atrás (se
+     volvió a mandar y se firmó el nuevo), ya no hay nada que firmar. */
+  const firmados = new Map<ID, ContratoPendiente[]>();
+  for (const p of pendientes) {
+    if (p.estado !== "firmado") continue;
+    const id = alumnoDe(p);
+    if (id) firmados.set(id, [...(firmados.get(id) ?? []), p]);
+  }
   const mandado = new Map<ID, ContratoPendiente & { enviadoEn: string }>();
   for (const p of [...pendientes].sort((x, y) => (y.enviadoEn ?? "").localeCompare(x.enviadoEn ?? ""))) {
-    const id = p.alumnoId ?? (p.ventaId ? alumnoDeLaVenta.get(p.ventaId) : undefined);
-    if (id && p.enviadoEn && !mandado.has(id)) mandado.set(id, { ...p, enviadoEn: p.enviadoEn });
+    if (p.estado === "firmado") continue;
+    const id = alumnoDe(p);
+    if (!id || !p.enviadoEn || mandado.has(id)) continue;
+    if ((firmados.get(id) ?? []).some((f) => (f.enviadoEn ?? "") >= p.enviadoEn!)) continue;
+    mandado.set(id, { ...p, enviadoEn: p.enviadoEn });
   }
   const contratos = activos.filter((c) => c.contrato !== "Firmado" && c.contrato !== NO_SE_HACIA_CONTRATO
-    && (mandado.has(c.id) || (c.inicio && diasEntre(c.inicio, hoy) >= DIAS_PARA_FIRMAR))).map((c): ItemServicio => {
+    && (mandado.has(c.id) || (c.inicio && diasEntre(c.inicio, hoy) >= DIAS_PARA_FIRMAR && !firmoLoQueLeToca(firmados.get(c.id), c.enReserva)))).map((c): ItemServicio => {
     const m = mandado.get(c.id);
     if (m) {
       const enviado = diaDeNegocio(m.enviadoEn);
