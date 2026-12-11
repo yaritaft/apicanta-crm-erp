@@ -1,5 +1,6 @@
 "use client";
 
+import { ajusteDeLoCargadoDespues, anotarEnElConteo, type CargadoDespues } from "./cargado-despues-de-contar";
 import { useCallback, useSyncExternalStore } from "react";
 import type {
   AccionActividad, Actividad, Ad, AdInsight, Adset, Ajustes, Alumno, Campaign,
@@ -2573,6 +2574,27 @@ export const acciones = {
     guardar({ ...e, arqueos: lista, actividad: act });
     empujar({ tipo: "upsert", tabla: "arqueos", filas: [arqueo] });
     empujar({ tipo: "upsert", tabla: "actividad", filas: [nuevo] });
+  },
+
+  /* Lo cargado después de contar su cuenta con fecha de antes (lib/cargado-despues-de-contar.ts). «Descontarlo hoy»: un ajuste de «Sólo en la caja»
+     con la fecha de hoy por lo mismo que movió. «Ya estaba en el conteo»: se anota en el arqueo y no se vuelve a preguntar. */
+  descontarLoCargadoDespues(c: CargadoDespues): ID {
+    const e = snapshot();
+    const ahora = new Date().toISOString();
+    const datos = ajusteDeLoCargadoDespues(c, { base: e.ajustes.monedaBase, tipoCambio: e.ajustes.tipoCambio, ahora });
+    return acciones.crear<Gasto>("gastos", { ...datos, extra: { ...datos.extra, por: nombreDeQuien(e, quienSoy(e)) } }, datos.concepto);
+  },
+
+  dejarEnElConteo(c: CargadoDespues): void {
+    const e = snapshot();
+    const a = (e.arqueos ?? []).find((x) => x.id === c.arqueoId);
+    if (!a) return;
+    const nuevo = anotarEnElConteo(a, c.id, nombreDeQuien(e, quienSoy(e)), new Date().toISOString());
+    const { lista: act, nuevo: registro } = registrar(e, "transaccion", a.id, "Arqueo de caja", "actualizo",
+      `${c.texto} (${c.cuenta}) se cargó después del arqueo del ${a.fecha.slice(0, 10)}: ya estaba en lo que se contó.`);
+    guardar({ ...e, arqueos: (e.arqueos ?? []).map((x) => (x.id === a.id ? nuevo : x)), actividad: act });
+    empujar({ tipo: "upsert", tabla: "arqueos", filas: [nuevo] });
+    empujar({ tipo: "upsert", tabla: "actividad", filas: [registro] });
   },
 
   borrarArqueo(id: ID): void {

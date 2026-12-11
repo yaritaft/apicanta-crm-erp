@@ -1175,6 +1175,9 @@ export interface Arqueo {
   notas?: string;
   por?: string;
   creadoEn: string;
+  /* Lo que se decidió de cada movimiento cargado después de este conteo con fecha de antes («ya estaba en el conteo»): lib/cargado-despues-de-contar.ts.
+     Por id del gasto, cobro o devolución (supabase/arqueos-revisados.sql). */
+  revisados?: Record<ID, { decision: "en-el-conteo"; por?: string; en: string }>;
 }
 
 /* ==================================================================

@@ -2,7 +2,7 @@ import type { Arqueo, DetalleDeSaldo, EstadoApp, ID, Moneda, Procesador } from "
 import { cajaEsperada, cobrosSinVenta, cobrosSinVentaPorCuenta, efectoDelCambio, monedasDelSaldo, ultimoArqueo, type CobrosSinVentaDeCuenta, type MovimientoCaja } from "./caja";
 import { primerConteo, type ResultadoPrimerConteo } from "./primer-conteo";
 import { cuentaDeGasto, gastosSinCuenta, saldosEsperados, type SaldoEsperado } from "./traspasos";
-import { fechaDePago, montoOriginal } from "./gastos";
+import { fechaDePago, montoOriginalConSigno } from "./gastos";
 import { arqueoEnSuCuenta, enSuCuenta } from "./cuenta-unificada";
 import { fechaDeAcreditacion, retenciones } from "./acreditacion";
 import { esDevolucionConfirmada, pesosQueSalieron } from "./devoluciones";
@@ -166,7 +166,7 @@ export function esperadoDelArqueo(
       }
       for (const g of e.gastos) {
         if (g.extra?.traspasoId || cuentaDeGasto(g, e.procesadores) !== id || !enVentana(fechaDePago(g))) continue;
-        const original = montoOriginal(g);
+        const original = montoOriginalConSigno(g);
         const pesos = original?.moneda === "ARS" ? original.monto : tcAjustes > 0 ? g.monto * tcAjustes : NaN;
         cambioDePesos += Number.isFinite(pesos) ? g.monto - pesos / tc : 0;
       }

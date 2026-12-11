@@ -179,6 +179,7 @@ export const CATEGORIAS_GASTO: CategoriaGasto[] = [
   { categoria: "Retiro de beneficios",       grupo: "retiro",    ayuda: "Lo que el dueño saca de la caja (el retiro de fin de año)", claves: ["retiro", "beneficio"] },
   /* Sólo la caja: ni ingreso ni gasto */
   { categoria: "Disputa ganada",             grupo: "caja",      ayuda: "Stripe devolvió la plata que había retenido por una disputa: vuelve a la cuenta, no es un ingreso nuevo (se carga como plata que volvió)", claves: ["disputa ganada", "contracargo ganado"] },
+  { categoria: "Ajuste de saldo",            grupo: "caja",      ayuda: "Corrige el saldo de una cuenta para que dé con el banco o el portal (algo que el arqueo no vio): no es un ingreso ni un gasto", claves: ["ajuste de saldo", "ajuste saldo"] },
 ];
 
 const HOY = new Date();

@@ -1,6 +1,6 @@
 import { fechaDeAcreditacion, retenciones } from "./acreditacion";
 import type { Arqueo, EstadoApp, Gasto, ID, Moneda, Movimiento, Traspaso } from "./types";
-import { aMonedaBase, categoriaDe, fechaDePago, montoOriginal, normalizar } from "./gastos";
+import { aMonedaBase, categoriaDe, fechaDePago, montoOriginalConSigno, normalizar } from "./gastos";
 import { esDevolucionConfirmada, pesosQueSalieron } from "./devoluciones";
 import { arqueoEnSuCuenta, enSuCuenta } from "./cuenta-unificada";
 
@@ -728,7 +728,7 @@ export function saldosEsperados(
     const s = cuenta ? out.get(cuenta) : undefined;
     /* El costo de un pase no sale aparte: ya está en su diferencia. */
     if (!s || g.extra?.traspasoId || !entre(fechaDePago(g), desde, hasta)) continue;
-    const original = montoOriginal(g);
+    const original = montoOriginalConSigno(g);
     if (s.moneda === "ARS") {
       /* Un gasto cargado en dólares que salió de la cuenta en pesos también sale de ella, al cambio del día de Ajustes (el pago a ARCA del 10/10,
          US$ 3.311,69 desde la Financiera ARS, no la bajaba: el total sí lo restaba y la suma de las cuentas no daba). */

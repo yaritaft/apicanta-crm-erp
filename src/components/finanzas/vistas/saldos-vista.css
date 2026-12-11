@@ -71,3 +71,27 @@ dt.sd-concilia__parte { cursor: help; }
 .sd-tope__pista { height: 8px; border-radius: 4px; background: var(--viz-base); overflow: hidden; }
 .sd-tope__relleno { height: 100%; min-width: 3px; border-radius: 4px; background: var(--viz-3); }
 .sd-tope__sub { font-size: 12px; line-height: 17px; color: var(--ink-subtle); overflow-wrap: anywhere; }
+
+/* Lo cargado después de contar la cuenta (lib/cargado-despues-de-contar.ts): una fila por movimiento con sus dos decisiones. */
+.cd-aviso { align-items: flex-start; }
+.cd-aviso > svg { margin-top: 2px; }
+.cd-aviso__cuerpo { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: var(--space-2); align-items: flex-start; }
+.cd-lista { list-style: none; margin: 0; padding: 0; width: 100%; display: flex; flex-direction: column; }
+.cd-fila {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; column-gap: var(--space-3); row-gap: 6px;
+  padding: 8px 0; border-top: 1px solid color-mix(in srgb, var(--warning) 30%, transparent);
+}
+.cd-fila:first-child { border-top: 0; }
+.cd-fila__que { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.cd-fila__texto { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; line-height: 20px; font-weight: 500; color: var(--ink); }
+.cd-fila__sub { font-size: 12px; line-height: 17px; color: var(--ink-muted); overflow-wrap: anywhere; }
+.cd-fila__monto { font-size: 14px; line-height: 20px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--ink); }
+.cd-fila__acciones { display: flex; gap: var(--space-2); flex-wrap: wrap; justify-content: flex-end; }
+@container (max-width: 640px) {
+  .cd-fila { grid-template-columns: minmax(0, 1fr) auto; }
+  .cd-fila__acciones { grid-column: 1 / -1; justify-content: flex-start; }
+}
+@media (max-width: 640px) {
+  .cd-fila { grid-template-columns: minmax(0, 1fr) auto; }
+  .cd-fila__acciones { grid-column: 1 / -1; justify-content: flex-start; }
+}

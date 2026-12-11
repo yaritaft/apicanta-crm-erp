@@ -192,6 +192,14 @@ export function montoOriginal(g: Pick<Gasto, "extra">): MontoOriginal | null {
   return { monto, moneda, tipoCambio };
 }
 
+/** Lo que movió el gasto en la moneda en que se pagó, con su signo: lo que volvió (un ingreso, monto negativo) en negativo. `montoOriginal`
+ *  guarda lo escrito, siempre en positivo; sumarlo tal cual a una cuenta en pesos restaba un ingreso en vez de sumarlo (11/12: la diferencia de
+ *  comisión a favor en la Financiera ARS bajaba el saldo). */
+export function montoOriginalConSigno(g: Pick<Gasto, "extra" | "monto">): MontoOriginal | null {
+  const o = montoOriginal(g);
+  return o ? { ...o, monto: g.monto < 0 ? -Math.abs(o.monto) : Math.abs(o.monto) } : null;
+}
+
 /* leerMonto y escribirMonto viven en monto.ts (junto con lo que se ve en el campo
    mientras se escribe) y se reexportan acá para no tocar a quien ya los importa. */
 export { leerMonto, escribirMonto } from "./monto";
