@@ -977,6 +977,16 @@ export async function ejecutar(nombre, entrada, ctx) {
   return { error: `No conozco la herramienta ${nombre}.` };
 }
 
+/** ¿La respuesta afirma que buscó, que algo no está o que no pudo? (Sólo importa si no usó herramientas.) */
+export function diceQueMiro(texto) {
+  const t = String(texto ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  return /\b(intente|probe|busque|me fije|revise|mire|chequee|consulte)\b/.test(t)
+    || /\bno (me|lo|la|los|las|te lo|te la) (dejo|deja|dejaron|anduvo|anda|responde|respondio|veo|encuentro|encontre|aparece|figura|puedo ver|pude ver)\b/.test(t)
+    || /\bno (pude|puedo|logre) (buscar|ver|leer|entrar|acceder|consultar|encontrar|confirmar)/.test(t)
+    || /\bno (veo|encuentro|encontre|tengo acceso|figura|aparece)\b/.test(t);
+}
+const CONTROL = `[Control automático, no lo escribió la persona] En este turno no usaste ninguna herramienta, así que todavía no buscaste nada. Ese mensaje no se mandó. Si para contestar hace falta un dato del ERP, de las tareas, de la agenda o de los canales, pedí ahora la herramienta y contestá con lo que traiga. Si lo que decís sale de un resultado que ya está más arriba o de lo que se ve en Slack, escribilo de nuevo sin decir que buscaste recién. No menciones este control.`;
+
 /** Una conversación por hilo, para que se acuerde de lo que se habló (2 h, 30 mensajes). */
 const charlas = new Map();
 function historial(clave) {
@@ -1006,7 +1016,7 @@ function calendario(hoy) {
  * - persona: { nombre, mail, cuenta (del ERP o null), miembroId }
  * - lugar: "privado" | "canal"
  */
-export async function atender({ clave, texto, persona, equipoSlack, hoy, esAudio, audios = [], lugar, autonomo = false, esDirector = false, slackId = "", buscarCanales = null, ventasCanal = null, fuente = "", cerebro = null, cambiosDocs = null, soporte = false, correrHabilidad = null }) {
+export async function atender({ clave, texto, persona, equipoSlack, hoy, esAudio, audios = [], lugar, autonomo = false, esDirector = false, slackId = "", buscarCanales = null, ventasCanal = null, fuente = "", cerebro = null, cambiosDocs = null, soporte = false, correrHabilidad = null, contextoSlack = "", exigeConsulta = false }) {
   const codigo = new Map(equipoSlack.map((p, i) => [`p${i + 1}`, p.id]));
   const lista = equipoSlack.map((p, i) => `- p${i + 1}: ${p.nombre}${p.puesto ? ` (${p.puesto})` : ""}`).join("\n");
   const base = hayBase() && persona.cuenta ? comoPersona(persona.cuenta.email) : null;
@@ -1027,7 +1037,8 @@ ${proyectos.length ? `Proyectos del ERP (id: nombre): ${proyectos.map((p) => `${
 ${directo ? `Esta persona es de dirección: lo que te pide se crea DIRECTO con crear_tareas, sin tarjetas para aprobar (no uses proponer_tareas). Una tarea se crea completa: título, responsable, fecha de inicio, fecha de fin y prioridad; si es una entrega o algo con hora (antes de una reunión, un envío, una cena), la hora (horaFin para el deadline o el evento, horaInicio si arranca a una hora); si es para varias personas o todo el equipo, van todos en responsables; y si para hacerla hace falta algo (accesos, presupuesto, material, que otro pase algo), los recursos. La prioridad SIEMPRE se la preguntás a quien te la pide (salvo que ya la haya dicho), en castellano (urgente, alta, normal o baja), y podés sugerir una con el porqué: no la decidas vos. Antes de crear, en UN solo mensaje le proponés lo que falta (quién, de cuándo a cuándo, hora si aplica, recursos si aplica) y le preguntás la prioridad; cuando confirma, la creás. Después contestá con un resumen corto de lo que quedó cargado (quién con qué) y lo que falta.` : ""}
 ${manualPara({ esDirector })}
 ${memoria ? `Lo que tenés en tu memoria (privado, sólo para que te adaptes):\n${memoria}` : ""}
-${config.nivel < 2 ? estiloManu() : ""}`;
+${config.nivel < 2 ? estiloManu() : ""}
+${contextoSlack}`;
 
   const anteriores = historial(clave);
   const mensajes = [...anteriores, { role: "user", content: `${esAudio ? "[audio transcripto]\n" : ""}${texto}` }];
@@ -1047,6 +1058,7 @@ ${config.nivel < 2 ? estiloManu() : ""}`;
   const uso = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0 };
 
   let final = "";
+  let controlado = false;
   for (let vuelta = 0; vuelta < 10; vuelta++) {
     const r = await client.messages.create({
       model: config.modelo,
@@ -1067,6 +1079,13 @@ ${config.nivel < 2 ? estiloManu() : ""}`;
     const pedidos = r.content.filter((b) => b.type === "tool_use");
     if (r.stop_reason !== "tool_use" || !pedidos.length) {
       final = r.content.filter((b) => b.type === "text").map((b) => b.text).join("\n").trim();
+      /* Dice que buscó, que no lo ve o que no la dejó, y no pidió ninguna herramienta: una vuelta más para que mire de
+         verdad (11/12: le dijo a Manu «intenté buscarlo y no me dejó» sin haberlo intentado). Una sola vez. */
+      if (!controlado && herramientas.length && !ctx.usadas.length && (exigeConsulta || diceQueMiro(final))) {
+        controlado = true;
+        mensajes.push({ role: "user", content: CONTROL });
+        continue;
+      }
       break;
     }
     const resultados = [];

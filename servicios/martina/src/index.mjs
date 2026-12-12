@@ -4,6 +4,7 @@
 import { config, enLista, faltantes, hoyAR } from "./config.mjs";
 import { api, bajarArchivo, conectar, equipoDeSlack, idDeManu, subirArchivo } from "./slack.mjs";
 import { iniciarMemoria } from "./memoria.mjs";
+import { contextoDeSlack } from "./contexto-slack.mjs";
 import { crearVerificador } from "./verificar.mjs";
 import { iniciarBorradores, guardarBorradores, versionDeManu, extraerBorradores } from "./borradores.mjs";
 import { iniciarRecordatorios } from "./recordatorios.mjs";
@@ -162,6 +163,8 @@ const verificarDatos = crearVerificador({ api, elEquipo, log, cerebro, cambiosDo
 async function atenderMensaje(ev) {
   if (ev.bot_id || ev.user === yo.user_id) return;
   if (ev.subtype && ev.subtype !== "file_share") return;
+  /* Dónde lo escribió de verdad: si contestó en un hilo del privado, ese hilo es parte del contexto. */
+  const origen = { canal: ev.channel, ts: ev.ts, hilo: ev.thread_ts ?? "" };
   /* Manu le escribe por privado: la charla sigue en #test-julieta (copia de lo que escribió + la respuesta ahí), para
      que Juan pueda auditar todo (Juan, 10/12). */
   if (ev.channel_type === "im" && config.canalManu && ev.user === await idDeManu()) {
@@ -235,8 +238,13 @@ async function atenderMensaje(ev) {
   }
   let cuenta = null;
   if (hayBase()) cuenta = await cuentaDe(autor?.mail).catch((e) => { log(`Cuenta de ${autor?.nombre}: ${e.message}`); return null; });
+  const verSlack = (x) => contextoDeSlack({ api, yoId: yo.user_id, nombreDe, log, ...x }).catch((e) => { log(`Contexto de Slack: ${e.message}`); return ""; });
+  const contextoSlack = (await Promise.all([
+    verSlack({ canal: ev.channel, ts: ev.ts, hilo: ev.thread_ts ?? "" }),
+    origen.canal !== ev.channel && origen.hilo ? verSlack(origen) : "",
+  ])).filter(Boolean).join("\n\n");
   const r = await atender({
-    clave: `${ev.channel}:${hilo}`, texto, esAudio: Boolean(transcripto), audios: crudos, lugar, hoy: hoyAR(), equipoSlack: gente,
+    clave: `${ev.channel}:${hilo}`, texto, contextoSlack, esAudio: Boolean(transcripto), audios: crudos, lugar, hoy: hoyAR(), equipoSlack: gente,
     slackId: ev.user, autonomo: enLista(config.autonomos, autor), esDirector: enLista(config.directores, autor),
     buscarCanales: buscarEn(ev.user), ventasCanal: ventasDe(ev.user), cerebro, cambiosDocs, correrHabilidad: (id) => manualVivo.correrAhora(id),
     persona: { nombre: autor?.nombre ?? "alguien del equipo", mail: autor?.mail ?? "", cuenta },

@@ -33,7 +33,7 @@ Recién con eso decidí. No cambies nada.
 - Si algo no coincide: tu respuesta es EXACTAMENTE el mensaje para el hilo. Corto, como alguien atento del equipo, en minúscula y sin signos de apertura, mencionando a <@${autor.id}>: qué viste en la app y la pregunta («en la app ese número figura en otra ficha, es otro?»). No digas de quién es otra ficha ni datos de otros clientes, no acuses y no corrijas vos.`;
   const r = await atenderCon({
     clave: `verificar:${canal}:${msg.ts}`, texto, lugar: "canal", hoy: hoyAR(), equipoSlack: gente, slackId: autor.id, esDirector: false,
-    cerebro, cambiosDocs, soporte: true, persona: { nombre: autor.nombre, mail: cuenta.email, cuenta },
+    cerebro, cambiosDocs, soporte: true, exigeConsulta: true, persona: { nombre: autor.nombre, mail: cuenta.email, cuenta },
   });
   const respuesta = String(r.texto ?? "").trim();
   if (!respuesta || /^nada\b/i.test(respuesta)) { log(`Verificar en ${nombreCanal} (${autor.nombre}): todo coincide.`); return; }
