@@ -28,7 +28,7 @@ test("«intenté buscarlo y no me dejó» sin herramientas: no sale, va otra vue
   const r = await probar(["intenté buscarlo y no me dejó", "es la del pony, la cierro"]);
   assert.equal(r.vueltas, 2);
   assert.match(r.texto, /pony/);
-  assert.match(JSON.stringify(pedidos[1].messages), /no usaste ninguna herramienta/);
+  assert.match(JSON.stringify(pedidos[1].messages), /Control automático/);
 });
 test("una respuesta común sale de una", async () => {
   assert.equal((await probar(["buen día Manu!"])).vueltas, 1);

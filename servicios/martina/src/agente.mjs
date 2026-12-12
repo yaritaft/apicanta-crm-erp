@@ -4,7 +4,9 @@
    decide qué puede ver cada uno, lo decide la base con las mismas reglas que la app.
    La IA tampoco escribe SQL: sólo pide acciones acotadas (consultar una tabla con filtros,
    crear/editar/comentar una tarea, pedir borrar una tarea con confirmación). */
-import { clienteCharla } from "./motor-charla.mjs";
+import Anthropic from "@anthropic-ai/sdk";
+import { MOTOR_CHARLA } from "./motor-charla.mjs";
+import { charlarConHerramientas, comoMensajes } from "./motor-herramientas.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { config, RAIZ } from "./config.mjs";
@@ -21,7 +23,7 @@ import { programar, listar, cancelar, faltaEnRecordatorio } from "./recordatorio
 import { aprender, ajustar, olvidarDelManual, faltaEnHabilidad, manualPara, manual, cuandoCorre, rest as restServicio } from "./manual.mjs";
 
 /* Cada vuelta de la charla: con la suscripción de Claude si está, si no por la API (motor-charla.mjs). */
-const client = clienteCharla();
+const client = new Anthropic();
 
 /* Tablas que se pueden comentar en un canal: lo de proyectos y tareas lo ve todo el equipo.
    Si la respuesta usó cualquier otra tabla (alumnos, cobros, ventas…), en un canal va por privado. */
@@ -977,15 +979,30 @@ export async function ejecutar(nombre, entrada, ctx) {
   return { error: `No conozco la herramienta ${nombre}.` };
 }
 
-/** ¿La respuesta afirma que buscó, que algo no está o que no pudo? (Sólo importa si no usó herramientas.) */
+const sinTildes = (t) => String(t ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+/** ¿La respuesta afirma que buscó, que algo no está o que no pudo? */
 export function diceQueMiro(texto) {
-  const t = String(texto ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const t = sinTildes(texto);
   return /\b(intente|probe|busque|me fije|revise|mire|chequee|consulte)\b/.test(t)
-    || /\bno (me|lo|la|los|las|te lo|te la) (dejo|deja|dejaron|anduvo|anda|responde|respondio|veo|encuentro|encontre|aparece|figura|puedo ver|pude ver)\b/.test(t)
-    || /\bno (pude|puedo|logre) (buscar|ver|leer|entrar|acceder|consultar|encontrar|confirmar)/.test(t)
-    || /\bno (veo|encuentro|encontre|tengo acceso|figura|aparece)\b/.test(t);
+    || /\bno (me|lo|la|los|las|te lo|te la) (dej|anduv|anda|respond|permit|funcion|carg|veo|encuentr|encontr|aparec|figur|pued|pud)/.test(t)
+    || /\bno (pude|pudo|puedo|logre|veo|encuentro|encontre|tengo acceso|figura|aparece)\b/.test(t)
+    || /\bherramientas?\b/.test(t);
 }
-const CONTROL = `[Control automático, no lo escribió la persona] En este turno no usaste ninguna herramienta, así que todavía no buscaste nada. Ese mensaje no se mandó. Si para contestar hace falta un dato del ERP, de las tareas, de la agenda o de los canales, pedí ahora la herramienta y contestá con lo que traiga. Si lo que decís sale de un resultado que ya está más arriba o de lo que se ve en Slack, escribilo de nuevo sin decir que buscaste recién. No menciones este control.`;
+/** ¿Afirma que hizo (o que va a hacer sola más tarde) un cambio? */
+export function diceQueHizo(texto) {
+  const t = sinTildes(texto);
+  return /\b(cerre|complete|cree|agende|anote|borre|edite|cambie|cargue|marque|actualice|programe|agregue|reprograme)\b/.test(t)
+    || /\b(la|lo|las|los) (doy|dejo|deje|di|paso|pase) (por |a |como |en |anotad|cerrad|completad|pendiente|cargad|marcad|agendad)/.test(t)
+    || /\b(quedo|queda|quedaron|ya esta|esta) (cerrad|completad|anotad|cread|agendad|cargad|marcad|actualizad)/.test(t)
+    || /\bte aviso (cuando|apenas|en cuanto)\b/.test(t);
+}
+/** Las que sólo miran: usar una de éstas no prueba que haya hecho un cambio. */
+const SOLO_MIRAN = new Set([...PARA_SOPORTE, "ver_recordatorios", "ver_aprendido", "buscar_eventos", "estado_calendarios", "buscar_en_canales", "ventas_canal_vs_erp"]);
+export function faltoUsar(respuesta, usadas, { exigeConsulta = false, puedeEscribir = true } = {}) {
+  if (!usadas.length && (exigeConsulta || diceQueMiro(respuesta))) return true;
+  return puedeEscribir && diceQueHizo(respuesta) && !usadas.some((u) => !SOLO_MIRAN.has(u.replace(" (error)", "")));
+}
+const CONTROL = `[Control automático, no lo escribió la persona] Ese mensaje NO se mandó: decís que buscaste, que hiciste un cambio o que algo no se pudo, y en este mensaje no usaste la herramienta que hace falta. Las herramientas funcionan. Usala ahora (por ejemplo: consultar la tarea y pasarla a completada) y contestá con lo que devuelva. Si de verdad no hace falta ninguna (lo que decís ya salió de un resultado de más arriba, o es un borrador para otra persona), escribí de nuevo el mensaje. No menciones este control.`;
 
 /** Una conversación por hilo, para que se acuerde de lo que se habló (2 h, 30 mensajes). */
 const charlas = new Map();
@@ -1059,14 +1076,42 @@ ${contextoSlack}`;
 
   let final = "";
   let controlado = false;
-  for (let vuelta = 0; vuelta < 10; vuelta++) {
+  const usar = async (nombre, entrada) => {
+    let res;
+    try { res = await ejecutar(nombre, entrada ?? {}, ctx); } catch (e) { res = { error: e.message }; }
+    ctx.usadas.push(`${nombre}${res?.error ? " (error)" : ""}`);
+    return res;
+  };
+  /* ¿Afirma algo que no hizo? Entonces ese mensaje no sale y va otra vuelta (una sola). */
+  const controlar = (respuesta) => {
+    if (controlado || !herramientas.length || !faltoUsar(respuesta, ctx.usadas, { exigeConsulta, puedeEscribir: herramientas.some((h) => !SOLO_MIRAN.has(h.name)) })) return false;
+    controlado = true;
+    mensajes.push({ role: "user", content: CONTROL });
+    return true;
+  };
+  const system = [
+    { type: "text", text: SISTEMA + CEREBRO + COACHING + REGLAS, cache_control: { type: "ephemeral" } },
+    { type: "text", text: contexto },
+  ];
+  /* Por la suscripción, con las herramientas conectadas de verdad. Si falla, sigue por la API desde donde quedó. */
+  if (MOTOR_CHARLA === "suscripcion") {
+    try {
+      do {
+        const r = await charlarConHerramientas({ system, tools: herramientas, mensajes, ejecutar: usar });
+        mensajes.push(...comoMensajes(r.hechas), { role: "assistant", content: r.texto });
+        final = r.texto;
+      } while (controlar(final));
+    } catch (e) {
+      console.log(`Charla: la suscripción falló (${String(e.message).slice(0, 200)}); sigo por la API${e.hechas?.length ? `, con ${e.hechas.length} herramienta(s) ya usada(s)` : ""}.`);
+      mensajes.push(...comoMensajes(e.hechas ?? []));
+      final = "";
+    }
+  }
+  for (let vuelta = 0; vuelta < 10 && !final; vuelta++) {
     const r = await client.messages.create({
       model: config.modelo,
       max_tokens: 4000,
-      system: [
-        { type: "text", text: SISTEMA + CEREBRO + COACHING + REGLAS, cache_control: { type: "ephemeral" } },
-        { type: "text", text: contexto },
-      ],
+      system,
       tools: herramientas,
       output_config: { effort: "medium" },
       messages: mensajes,
@@ -1081,18 +1126,12 @@ ${contextoSlack}`;
       final = r.content.filter((b) => b.type === "text").map((b) => b.text).join("\n").trim();
       /* Dice que buscó, que no lo ve o que no la dejó, y no pidió ninguna herramienta: una vuelta más para que mire de
          verdad (11/12: le dijo a Manu «intenté buscarlo y no me dejó» sin haberlo intentado). Una sola vez. */
-      if (!controlado && herramientas.length && !ctx.usadas.length && (exigeConsulta || diceQueMiro(final))) {
-        controlado = true;
-        mensajes.push({ role: "user", content: CONTROL });
-        continue;
-      }
+      if (controlar(final)) { final = ""; continue; }
       break;
     }
     const resultados = [];
     for (const p of pedidos) {
-      let res;
-      try { res = await ejecutar(p.name, p.input ?? {}, ctx); } catch (e) { res = { error: e.message }; }
-      ctx.usadas.push(`${p.name}${res?.error ? " (error)" : ""}`);
+      const res = await usar(p.name, p.input);
       resultados.push({ type: "tool_result", tool_use_id: p.id, content: JSON.stringify(res).slice(0, 30_000), is_error: Boolean(res?.error) });
     }
     mensajes.push({ role: "user", content: resultados });

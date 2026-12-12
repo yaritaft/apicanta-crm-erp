@@ -8,6 +8,8 @@
      herramientas que quiere usar. Eso se devuelve como bloques text / tool_use, y el lazo de agente.mjs sigue igual
      (ejecuta las herramientas, manda los resultados y pide otra vuelta).
    - motor «api» (CHARLA_MOTOR=api, o sin token): la API de Anthropic, como antes.
+   Las charlas (agente.mjs) ya no van por acá desde el 11/12: usan motor-herramientas.mjs, con las herramientas conectadas de
+   verdad. Lo del JSON queda para lo demás que pida herramientas sin ser una charla.
    Si la suscripción falla (cupo agotado, token vencido, respuesta rota), esa vuelta sale por la API y queda dicho en el
    log: Julieta no deja de contestar. */
 import { randomBytes } from "node:crypto";
@@ -43,7 +45,7 @@ const ESQUEMA = {
   },
 };
 
-const textoDe = (c) => (typeof c === "string" ? c : (c ?? []).map((b) => (b.type === "text" ? b.text : "")).join("\n"));
+export const textoDe = (c) => (typeof c === "string" ? c : (c ?? []).map((b) => (b.type === "text" ? b.text : "")).join("\n"));
 
 /** Las herramientas, explicadas para `claude -p`. */
 function describirHerramientas(tools) {
@@ -51,7 +53,7 @@ function describirHerramientas(tools) {
 }
 
 /** La charla hasta ahora (con las herramientas que se usaron y lo que devolvieron) como texto. */
-function transcribir(mensajes) {
+export function transcribir(mensajes) {
   const partes = [];
   for (const m of mensajes) {
     if (typeof m.content === "string") { partes.push(`${m.role === "user" ? "PERSONA" : "VOS (Julieta)"}:\n${m.content}`); continue; }
