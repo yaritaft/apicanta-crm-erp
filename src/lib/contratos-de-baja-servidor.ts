@@ -80,7 +80,7 @@ async function contratosDeLaVenta(db: SupabaseClient, venta: VentaFila, alumno: 
 }
 
 /** Anula uno: en PandaDoc y en la app. Si PandaDoc no lo deja y nunca le llegó al alumno (o PandaDoc ya no lo tiene), alcanza con la app. */
-async function anularUno(db: SupabaseClient, c: Contrato, motivo: string, quien: string, anularFn: Anular): Promise<string | null> {
+export async function anularUno(db: SupabaseClient, c: Contrato, motivo: string, quien: string, anularFn: Anular): Promise<string | null> {
   try {
     await anularFn(db, c, motivo, quien);
     return null;
@@ -173,7 +173,7 @@ export async function salidaPorBaja(
 }
 
 /* A Customer Success: uno por cosa contada (si la pasada vuelve a correr con lo mismo, no se repite). */
-async function avisar(db: SupabaseClient, a: { ventaId: string; contactoId: string | null; nombre: string; titulo: string; cuerpo: string }): Promise<boolean> {
+export async function avisar(db: SupabaseClient, a: { ventaId: string; contactoId: string | null; nombre: string; titulo: string; cuerpo: string }): Promise<boolean> {
   try {
     const filas = (await mailsDeServicio(db)).map((para) => ({
       id: `av_bajaventa_${a.ventaId}_${createHash("sha1").update(`${para}|${a.titulo}|${a.cuerpo}`).digest("hex").slice(0, 12)}`,

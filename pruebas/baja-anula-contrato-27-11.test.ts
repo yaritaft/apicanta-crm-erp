@@ -290,13 +290,13 @@ test("alFirmar mira la baja antes de la bienvenida, la ficha y los accesos; «Da
 
 test("la baja se resuelve sola: el store le avisa al servidor desde los dos lugares que dan de baja, y la pasada de cada hora la repasa", () => {
   const store = leer("src/lib/store.ts");
-  assert.equal((store.match(/pedirSalidaPorBaja\(/g) ?? []).length, 3, "la definición + actualizar + registrarDevolucion");
+  assert.equal((store.match(/pedirSalidaPorBaja\(/g) ?? []).length, 4, "la definición + actualizar + registrarDevolucion + la reserva dada por incobrable (11/12)");
   assert.match(store, /if \(baja && esBaja\(baja\.venta\)\) pedirSalidaPorBaja\(id\);/);
   assert.match(store, /if \(baja\) pedirSalidaPorBaja\(venta\.id\);/);
   const cron = leer("src/app/api/cron/contratos/route.ts");
   assert.match(cron, /pasarBajasDeVentas\(db\)/);
   assert.ok(cron.indexOf("sincronizar(db, c") < cron.indexOf("pasarBajasDeVentas(db)"), "después de sincronizar los contratos");
-  assert.match(cron, /ventasDeBaja, outboarding/);
+  assert.match(cron, /ventasDeBaja, reservasIncobrables, outboarding/);
   const ruta = leer("src/app/api/contratos/baja/route.ts");
   assert.match(ruta, /exigirArea\(peticion, \["ventas", "finanzas"\], 2, \{ cerrado: true \}\)/);
   assert.match(ruta, /mia\.from\("ventas"\)/, "mira con la sesión de quien pide que la vea");

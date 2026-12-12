@@ -58,7 +58,7 @@ import { atarPropuesta, conciliarReembolsos, quienDelReembolso, type ReembolsoCr
 import { porcentajeDelSetterMarcado, setterDeAgendas } from "./setter-agendas";
 import { paseDeLaVenta, responsableTrasPase } from "./pasar-llamadas";
 import { rearmarPlan } from "./cambio-de-plan";
-import { planParaCompletar, problemaDeCompletar, FOLLOW_UP_AL_COMPLETAR, saleDeReserva } from "./reservas";
+import { planParaCompletar, problemaDeCompletar, FOLLOW_UP_AL_COMPLETAR, reservaCerradaPorIncobrable, saleDeReserva } from "./reservas";
 import { estadoPorFollowUp } from "./situacion-alumno";
 import { esVentaDeBaja } from "./contratos-de-baja";
 import { anotarRechazo, motivoDeLaBase, olvidarRechazo } from "./rechazos";
@@ -1303,20 +1303,22 @@ export function alResolverseUnaBaja(f: (r: ResultadoDeBaja) => void): () => void
   oyentesBaja.add(f);
   return () => { oyentesBaja.delete(f); };
 }
-function pedirSalidaPorBaja(ventaId: ID) {
+function pedirSalidaPorBaja(ventaId: ID, ruta = "/api/contratos/baja") {
   if (!nube || typeof window === "undefined") return;
   const cliente = nube;
   void (async () => {
     await esperarGuardado(20_000);
     const token = (await cliente.auth.getSession()).data.session?.access_token;
     if (!token) return;
-    const r = await fetch("/api/contratos/baja", {
+    const r = await fetch(ruta, {
       method: "POST", cache: "no-store",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ ventaId }),
     });
     const j = (await r.json().catch(() => ({}))) as { resultado?: { aviso?: ResultadoDeBaja | null } | null; error?: string };
     const aviso = r.ok ? j.resultado?.aviso ?? null
-      : { texto: `La venta quedó dada de baja, pero no pude anular su contrato ni revisar sus accesos (${j.error ?? `error ${r.status}`}). Se vuelve a intentar solo en menos de una hora.`, error: true };
+      : { texto: ruta === "/api/contratos/baja"
+        ? `La venta quedó dada de baja, pero no pude anular su contrato ni revisar sus accesos (${j.error ?? `error ${r.status}`}). Se vuelve a intentar solo en menos de una hora.`
+        : `Quedó como incobrable, pero no pude anular su contrato (${j.error ?? `error ${r.status}`}). Se vuelve a intentar solo en menos de una hora.`, error: true };
     if (aviso) oyentesBaja.forEach((f) => f(aviso));
   })().catch(() => { /* Sin red: lo hace la pasada de cada hora. */ });
 }
@@ -1790,6 +1792,8 @@ export const acciones = {
     guardar({ ...e, cuotas, actividad: act });
     empujar({ tipo: "update", tabla: "cuotas", ids: [id], cambios: { estado: "cancelada", notas } });
     empujar({ tipo: "upsert", tabla: "actividad", filas: [nuevo] });
+    /* Sólo la reserva y lo que faltaba dado por incobrable: su contrato sin firmar se anula (Liliana, 11/12). Lo hace el servidor. */
+    if (reservaCerradaPorIncobrable(cuotas.filter((x) => x.ventaId === c.ventaId))) pedirSalidaPorBaja(c.ventaId, "/api/contratos/incobrable");
   },
 
   reactivarCuota(id: ID) {

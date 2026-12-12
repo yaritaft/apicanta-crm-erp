@@ -113,3 +113,33 @@ export function avisoParaQuienDioDeBaja(r: { anulados: number; noAnulados: numbe
   const texto = `Por la baja: ${inicio}${falla}${r.avisado ? `. Le avisamos a Servicio${error ? " qué falta" : ""}.` : "."}`;
   return { texto: texto.charAt(0).toUpperCase() + texto.slice(1), error };
 }
+
+
+/* ==================================================================
+   Una reserva dada por incobrable también anula su contrato sin firmar (Liliana, 11/12: «si cuando sea incobrable lo anulamos»).
+
+   El closer da por incobrable lo que le faltaba pagar a alguien que sólo dejó la reserva (lib/reservas.ts → reservaCerradaPorIncobrable):
+   no va a pagar ni a firmar, y el contrato mandado seguía abierto en PandaDoc. Mismo trato que la baja de una venta, sin accesos que sacar
+   (con sólo la reserva no se dan). Lo hace el servidor apenas se marca (/api/contratos/incobrable) y la pasada de cada hora.
+   ================================================================== */
+
+export const MOTIVO_RESERVA_INCOBRABLE = "Se dio por incobrable lo que faltaba de la reserva";
+
+/** El aviso a Customer Success por un contrato anulado (o que no se pudo anular) al dar por incobrable una reserva. null si no había contrato abierto. */
+export function avisoDeLaReservaIncobrable(a: { nombre: string; anulados: readonly string[]; noAnulados: readonly string[] }): { titulo: string; cuerpo: string } | null {
+  if (!a.anulados.length && !a.noAnulados.length) return null;
+  const partes: string[] = [];
+  if (a.anulados.length) partes.push(`Anulamos su contrato de ${unirConY(a.anulados)}, que no había firmado: ya no lo puede firmar.`);
+  if (a.noAnulados.length) partes.push(`No pudimos anular en PandaDoc su contrato de ${unirConY(a.noAnulados)}: anulalo a mano desde su ficha → Contrato.`);
+  return { titulo: `Se dio por incobrable la reserva de ${a.nombre}`, cuerpo: partes.join(" ") };
+}
+
+/** El cartel para quien la dio por incobrable. null si no había contrato que anular. */
+export function avisoParaQuienLoDioPorIncobrable(r: { anulados: number; noAnulados: number; avisado: boolean }): { texto: string; error: boolean } | null {
+  if (!r.anulados && !r.noAnulados) return null;
+  const hecho = r.anulados ? (r.anulados === 1 ? "anulamos su contrato sin firmar" : `anulamos sus ${r.anulados} contratos sin firmar`) : "";
+  const error = r.noAnulados > 0;
+  const falla = error ? `${hecho ? ", pero " : ""}no pudimos anular un contrato solo` : "";
+  const texto = `Por incobrable: ${hecho}${falla}${r.avisado ? `. Le avisamos a Servicio${error ? " qué falta" : ""}.` : "."}`;
+  return { texto: texto.charAt(0).toUpperCase() + texto.slice(1), error };
+}
