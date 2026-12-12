@@ -73,6 +73,14 @@ export const PERMISO_AGENDAR = `${G}calendar.events`;
 export const PERMISOS_CALENDARIO = ["openid", "email", `${G}calendar.readonly`, PERMISO_AGENDAR];
 /** ¿Con ese permiso se pueden crear y mover eventos? */
 export const puedeAgendar = (permisos: string | null | undefined): boolean => (permisos ?? "").split(/\s+/).includes(PERMISO_AGENDAR);
+/** Al reconectar el Google de la empresa, ¿se puede guardar lo que volvió de Google? (11/12). Con otra cuenta o con permisos
+    destildados se pisaría una conexión que anda, y la app perdería el Drive, el correo o el calendario. null = se guarda. */
+export function reparoAlReconectar(antes: { cuenta: string | null; cliente: string | null } | null, cuenta: string | null, permisos: string | null | undefined): "otra-cuenta" | "permiso-incompleto" | null {
+  if (antes?.cliente !== "empresa") return null;
+  if (antes.cuenta && cuenta?.toLowerCase() !== antes.cuenta.toLowerCase()) return "otra-cuenta";
+  const dados = new Set((permisos ?? "").split(/\s+/));
+  return PERMISOS_EMPRESA.some((p) => p.startsWith(G) && !dados.has(p)) ? "permiso-incompleto" : null;
+}
 /** El calendario tiene que ser de la cuenta de la empresa (Juan, 10/12). */
 export const DOMINIO_CALENDARIO = "apicanta.com";
 
@@ -97,7 +105,7 @@ export function permisosPara(cliente: ClienteGoogle, soloDrive: string): string 
 /** La URL de Google para dar el permiso. offline + consent: sin eso Google no repite el refresh token. */
 /* sumarAnteriores: Google suma al permiso nuevo lo que la cuenta ya había dado. Para la copia va en false: si no,
    el permiso «de sólo lectura» vendría con el de edición adentro. */
-export function urlDePermiso(cliente: ClienteGoogle, origen: string, permisos: string, estado: string, sumarAnteriores = true): string {
+export function urlDePermiso(cliente: ClienteGoogle, origen: string, permisos: string, estado: string, sumarAnteriores = true, cuentaSugerida?: string | null): string {
   const u = new URL("https://accounts.google.com/o/oauth2/v2/auth");
   u.searchParams.set("client_id", cliente.id);
   u.searchParams.set("redirect_uri", vueltaDe(cliente, origen));
@@ -107,6 +115,7 @@ export function urlDePermiso(cliente: ClienteGoogle, origen: string, permisos: s
   u.searchParams.set("include_granted_scopes", sumarAnteriores ? "true" : "false");
   u.searchParams.set("prompt", "consent select_account");
   u.searchParams.set("state", estado);
+  if (cuentaSugerida) u.searchParams.set("login_hint", cuentaSugerida);
   /* El de cada persona: Google ofrece primero las cuentas de la empresa (igual se controla a la vuelta). */
   if (permisos === PERMISOS_CALENDARIO.join(" ")) u.searchParams.set("hd", DOMINIO_CALENDARIO);
   return u.toString();

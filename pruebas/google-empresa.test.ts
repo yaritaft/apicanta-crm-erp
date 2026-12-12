@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { clienteDe, clienteParaConectar, PERMISOS_EMPRESA, permisosPara, permiteEditar, urlDePermiso, vueltaDe } from "@/lib/google-empresa";
+import { clienteDe, clienteParaConectar, PERMISOS_EMPRESA, permisosPara, permiteEditar, reparoAlReconectar, urlDePermiso, vueltaDe } from "@/lib/google-empresa";
 
 /* El Google de la empresa (08/12): Yari crea su propio cliente OAuth en el Workspace nuevo. Con ése se pide todo lo de la
    empresa (documentos para editar, lo demás sólo lectura) y la vuelta es /api/google/callback; sin él, el Drive sigue con el cliente de YouTube, como antes. */
@@ -62,4 +62,15 @@ test("el permiso de edición se reconoce sólo con drive completo (el de sólo l
   assert.equal(permiteEditar(`openid ${G}drive.readonly ${G}documents.readonly`), false);
   assert.equal(permiteEditar(null), false);
   assert.equal(permiteEditar(""), false);
+});
+
+test("al reconectar no se pisa la conexión que anda con otra cuenta ni con permisos destildados (11/12)", () => {
+  const antes = { cuenta: "empresa@ejemplo.com", cliente: "empresa" };
+  const todo = PERMISOS_EMPRESA.join(" ");
+  assert.equal(reparoAlReconectar(antes, "Empresa@ejemplo.com", todo), null);
+  assert.equal(reparoAlReconectar(antes, "otra@ejemplo.com", todo), "otra-cuenta");
+  assert.equal(reparoAlReconectar(antes, null, todo), "otra-cuenta");
+  assert.equal(reparoAlReconectar(antes, "empresa@ejemplo.com", todo.replace(/\S+gmail\.readonly/, "")), "permiso-incompleto");
+  assert.equal(reparoAlReconectar(null, "empresa@ejemplo.com", ""), null, "la primera vez, como siempre");
+  assert.equal(reparoAlReconectar({ cuenta: "x@ejemplo.com", cliente: null }, "empresa@ejemplo.com", todo), null, "pasar del cliente de YouTube al de la empresa");
 });

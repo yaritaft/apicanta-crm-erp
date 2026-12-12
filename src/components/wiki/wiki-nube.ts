@@ -271,6 +271,8 @@ export interface EstadoDrive {
   conectadoCon?: "empresa" | "youtube" | null;
   /** El permiso guardado deja editar los documentos (para los cambios que aprueba la gente). */
   puedeEditar?: boolean;
+  /** Julieta puede crear eventos en ese calendario. */
+  puedeAgendar?: boolean;
   conectado: boolean;
   cuenta: string | null;
   conectadoPor: string | null;

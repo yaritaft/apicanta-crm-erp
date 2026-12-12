@@ -12,14 +12,28 @@ import { conexionDrive, tokenDrive } from "@/lib/wiki-drive-servidor";
 const CAL = "https://www.googleapis.com/calendar/v3";
 const ZONA = "America/Argentina/Buenos_Aires";
 
+export const COMO_DAR_PERMISO = (cuenta: string | null) => `El calendario de la empresa está conectado sólo para leer. Lo arregla quien tenga la cuenta de Google ${cuenta ?? "de la empresa"} (Yari), de cualquiera de estas dos formas: entrar al ERP y tocar «Conectar mi calendario» (abajo a la izquierda), o en Documentación → Editar → «Drive de la empresa» tocar «Dar permiso para agendar». Mientras tanto el evento se puede crear ya en el calendario de quien lo pide, invitando a ${cuenta ?? "Yari"}: le aparece igual en el suyo.`;
+
 export class ErrorCalendario extends Error { constructor(public status: number, mensaje: string) { super(mensaje); } }
+
+/** El calendario de la empresa es el de una persona (Yari): si la conexión general es sólo para leer pero esa persona conectó
+    el suyo con «Conectar mi calendario» y dio el permiso de agendar, es el mismo calendario y se usa ése (11/12). */
+export async function personalDeLaEmpresa(db: SupabaseClient, cuenta: string | null): Promise<string | null> {
+  if (!cuenta) return null;
+  const r = await db.from("google_calendarios").select("email, permisos").eq("cuenta", cuenta.toLowerCase()).limit(5);
+  return ((r.data ?? []) as { email: string; permisos: string | null }[]).find((c) => puedeAgendar(c.permisos))?.email ?? null;
+}
 
 /** El acceso al calendario: "empresa" o el mail (del ERP) de alguien que lo conectó. */
 export async function accesoCalendario(db: SupabaseClient, de: string): Promise<{ acceso: string; cuenta: string }> {
   if (de === "empresa") {
     const c = await conexionDrive(db);
     if (!c || c.cliente !== "empresa") throw new ErrorCalendario(409, "No está conectado el Google de la empresa.");
-    if (!puedeAgendar(c.permisos)) throw new ErrorCalendario(409, "El Google de la empresa está conectado sólo para leer el calendario: hay que volver a conectarlo en Ajustes → Integraciones para que pueda agendar.");
+    if (!puedeAgendar(c.permisos)) {
+      const suya = await personalDeLaEmpresa(db, c.cuenta);
+      if (suya) return accesoCalendario(db, suya);
+      throw new ErrorCalendario(409, COMO_DAR_PERMISO(c.cuenta));
+    }
     const t = await tokenDrive(c.refreshToken, c.cliente);
     if (typeof t !== "string") throw new ErrorCalendario(409, t.error);
     return { acceso: t, cuenta: c.cuenta ?? "empresa" };

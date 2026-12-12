@@ -4,7 +4,7 @@ import { baseDelPedido, exigirArea } from "@/lib/permisos-servidor";
 import { nubeServidor } from "@/lib/servidor";
 import { puedeAgendar } from "@/lib/google-empresa";
 import { conexionDrive } from "@/lib/wiki-drive-servidor";
-import { accesoCalendario, borrarEvento, cambiarEvento, crearEvento, ErrorCalendario, eventosEntre, ocupado, type DatosEvento } from "@/lib/google-calendario-servidor";
+import { accesoCalendario, borrarEvento, cambiarEvento, crearEvento, ErrorCalendario, eventosEntre, ocupado, personalDeLaEmpresa, COMO_DAR_PERMISO, type DatosEvento } from "@/lib/google-calendario-servidor";
 
 /* ==================================================================
    Julieta y los calendarios (Juan, 10/12: «que pueda editar calendarios, agregar eventos» + «que si Manu le pregunta
@@ -91,9 +91,9 @@ export async function GET(req: Request) {
           const estado = !c ? "sin conectar" : c.ultimoError && /volver a conectar/i.test(c.ultimoError) ? "vencido" : puedeAgendar(c.permisos) ? "puede agendar" : "sólo lectura (tiene que reconectar)";
           return { nombre: e.nombre, email: e.email, puesto: e.puesto, estado, ultimaLectura: c?.ultimaPasada ?? null };
         });
-      const empresa = !emp || emp.cliente !== "empresa" ? "sin conectar" : puedeAgendar(emp.permisos) ? "puede agendar" : "sólo lectura (hay que reconectar el Google de la empresa en Ajustes)";
+      const empresa = !emp || emp.cliente !== "empresa" ? "sin conectar" : puedeAgendar(emp.permisos) || await personalDeLaEmpresa(db, emp.cuenta) ? "puede agendar" : "sólo lectura";
       const cuenta = (estado: string) => gente.filter((g) => g.estado === estado).map((g) => g.nombre);
-      return NextResponse.json({ empresa: { cuenta: emp?.cuenta ?? null, estado: empresa }, gente,
+      return NextResponse.json({ empresa: { cuenta: emp?.cuenta ?? null, estado: empresa, ...(empresa === "sólo lectura" ? { comoSeArregla: COMO_DAR_PERMISO(emp?.cuenta ?? null) } : {}) }, gente,
         resumen: { puedenAgendar: cuenta("puede agendar"), soloLectura: cuenta("sólo lectura (tiene que reconectar)"), vencidos: cuenta("vencido"), sinConectar: cuenta("sin conectar") } }, { headers: sinCache });
     }
     const de = await calendarioPedido(p.persona, p.email, q.get("de"));

@@ -93,6 +93,8 @@ export function Wiki() {
     const texto: Record<string, string> = {
       conectado: "Drive conectado. Ahora elegí qué carpetas seguir.",
       cancelado: "No se conectó el Drive: se canceló en Google.",
+      "otra-cuenta": "No se cambió nada: elegiste otra cuenta de Google. Tiene que ser la misma que ya estaba conectada.",
+      "permiso-incompleto": "No se cambió nada: faltó tildar algún permiso en Google. Probá de nuevo y aceptá todos.",
       "sin-permiso-largo": "Google no dio el permiso permanente. Probá de nuevo y aceptá todo.",
       "respaldo-conectado": "Listo: la copia semanal del Drive ya tiene su permiso de sólo lectura.",
       "respaldo-con-edicion": "Google mandó el permiso con edición incluida y la copia sólo acepta lectura: no se guardó. Probá de nuevo.",
@@ -1025,6 +1027,7 @@ function PanelDrive({ local, secciones, quien, onCerrar, onCambio }: {
                   {!estado.configurado ? "Falta el cliente de Google de la empresa en el proyecto (GOOGLE_EMPRESA_CLIENT_ID y GOOGLE_EMPRESA_CLIENT_SECRET)."
                     : estado.conectado && estado.clienteEmpresa && estado.conectadoCon !== "empresa" ? `Con ${estado.cuenta ?? "una cuenta de Google"}, por el cliente de YouTube (sólo el Drive). Ya está el de la empresa: volvé a conectar con la cuenta de la empresa para sumar Docs, Planillas, Calendario y Gmail.`
                     : estado.conectado && estado.conectadoCon === "empresa" && estado.puedeEditar === false ? `Con ${estado.cuenta ?? "una cuenta de Google"}, sólo para leer. Para que Julieta pueda aplicar los cambios que se aprueban, volvé a conectar y aceptá el permiso de edición.`
+                    : estado.conectado && estado.conectadoCon === "empresa" && estado.puedeAgendar === false ? `Con ${estado.cuenta ?? "una cuenta de Google"}. Falta un permiso: el calendario está sólo para leer. Para que Julieta pueda agendar, volvé a conectar con esa misma cuenta y aceptá todo.`
                     : estado.conectado ? `Con ${estado.cuenta ?? "una cuenta de Google"}${estado.conectadoEn ? `, ${relativo(estado.conectadoEn)}` : ""}${estado.conectadoPor ? ` (lo conectó ${estado.conectadoPor})` : ""}.`
                       : "Entrá con la cuenta de Google que tiene las carpetas de la empresa."}
                 </p>
@@ -1035,10 +1038,10 @@ function PanelDrive({ local, secciones, quien, onCerrar, onCambio }: {
                     onClick={() => void correr("actualizar", async () => { const r = await actualizarDesdeDrive(); toast(r.resultado.errores[0] ?? resumen(r.resultado), r.resultado.errores.length ? "err" : "ok"); onCambio(); })}>
                     Actualizar ahora
                   </Button>
-                  {estado.clienteEmpresa && (estado.conectadoCon !== "empresa" || estado.puedeEditar === false) && (
+                  {estado.clienteEmpresa && (estado.conectadoCon !== "empresa" || estado.puedeEditar === false || estado.puedeAgendar === false) && (
                     <Button sm variante="brand" icono={<HardDrive size={14} />} cargando={ocupado === "conectar"}
                       onClick={() => void correr("conectar", async () => { const r = await conectarDrive(quien); window.location.href = r.url; })}>
-                      {estado.conectadoCon === "empresa" ? "Dar permiso para editar" : "Conectar con la empresa"}
+                      {estado.conectadoCon !== "empresa" ? "Conectar con la empresa" : estado.puedeEditar === false ? "Dar permiso para editar" : "Dar permiso para agendar"}
                     </Button>
                   )}
                   <Button sm variante="ghost" onClick={() => setDesconectar(true)} disabled={!!ocupado}>Desconectar</Button>

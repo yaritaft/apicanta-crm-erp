@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { exigirArea } from "@/lib/permisos-servidor";
 import { hayServidor, nubeServidor } from "@/lib/servidor";
 import { crearEstado } from "@/lib/youtube-analytics";
-import { clienteParaConectar, esSoloLectura, permisosPara, PERMISOS_RESPALDO, urlDePermiso, permiteEditar } from "@/lib/google-empresa";
+import { clienteParaConectar, esSoloLectura, permisosPara, PERMISOS_RESPALDO, puedeAgendar, urlDePermiso, permiteEditar } from "@/lib/google-empresa";
 import { conexionDrive, driveConfigurado, PERMISO_DRIVE } from "@/lib/wiki-drive-servidor";
 import type { CarpetaWiki } from "@/lib/wiki";
 
@@ -34,6 +34,8 @@ export async function GET(peticion: Request) {
     conectadoCon: c?.cliente === "empresa" ? "empresa" : c ? "youtube" : null,
     /* Si el permiso guardado deja editar (para los cambios que propone Julieta). */
     puedeEditar: c?.cliente === "empresa" && permiteEditar(c.permisos),
+    /* Si Julieta puede crear eventos en ese calendario (los de antes del 10/12 son sólo para leerlo). */
+    puedeAgendar: c?.cliente === "empresa" && puedeAgendar(c.permisos),
     conectado: Boolean(c),
     cuenta: c?.cuenta ?? null,
     conectadoPor: c?.conectadoPor ?? null,
@@ -68,7 +70,9 @@ export async function POST(peticion: Request) {
     if (cliente.cual !== "empresa") return NextResponse.json({ error: "La copia necesita el cliente de Google de la empresa." }, { status: 503 });
     return NextResponse.json({ url: urlDePermiso(cliente, origen, PERMISOS_RESPALDO.join(" "), crearEstado(volver, cuerpo.quien?.slice(0, 120), "respaldo"), false) });
   }
-  const url = urlDePermiso(cliente, origen, permisosPara(cliente, PERMISO_DRIVE), crearEstado(volver, cuerpo.quien?.slice(0, 120), "drive"));
+  const db = nubeServidor();
+  const antes = db ? await conexionDrive(db) : null;
+  const url = urlDePermiso(cliente, origen, permisosPara(cliente, PERMISO_DRIVE), crearEstado(volver, cuerpo.quien?.slice(0, 120), "drive"), true, antes?.cliente === "empresa" ? antes.cuenta : null);
   return NextResponse.json({ url });
 }
 

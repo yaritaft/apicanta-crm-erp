@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import { nubeServidor } from "@/lib/servidor";
 import { leerEstado } from "@/lib/youtube-analytics";
-import { canjearConCliente, clienteDe, cuentaDeGoogle, DOMINIO_CALENDARIO, esSoloLectura } from "@/lib/google-empresa";
-import { cuentaDeDrive } from "@/lib/wiki-drive-servidor";
+import { canjearConCliente, clienteDe, cuentaDeGoogle, DOMINIO_CALENDARIO, esSoloLectura, reparoAlReconectar } from "@/lib/google-empresa";
+import { conexionDrive, cuentaDeDrive } from "@/lib/wiki-drive-servidor";
 
 /* Vuelta de Google con el permiso de la cuenta de la empresa (cliente propio, lib/google-empresa.ts).
    Se canjea por un refresh token y se guarda en drive_conexion (sólo la lee el servidor). El state
@@ -46,6 +46,8 @@ export async function GET(req: Request) {
     });
     return volver(g.error ? "error-base" : "respaldo-conectado");
   }
+  const reparo = reparoAlReconectar(await conexionDrive(db), cuenta, t.permisos);
+  if (reparo) return volver(reparo);
   const r = await db.from("drive_conexion").upsert({
     id: "drive", refreshToken: t.refresh, cuenta, cliente: "empresa", permisos: t.permisos ?? null,
     conectadoPor: estado.quien ?? null, conectadoEn: new Date().toISOString(),
