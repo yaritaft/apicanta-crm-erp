@@ -76,6 +76,8 @@ test("decir que la cerró sin haberla tocado no pasa; habiéndola editado, sí",
   assert.equal(faltoUsar("la doy por terminada 🙌", ["consultar"]), true);
   assert.equal(faltoUsar("la dejo pendiente, te aviso cuando esté", []), true);
   assert.equal(faltoUsar("listo, la cerré", ["consultar", "editar_tarea"]), false);
+  assert.equal(faltoUsar("el domingo te pregunto si quedó", []), true);
+  assert.equal(faltoUsar("el domingo te pregunto si quedó", ["programar_recordatorio"]), false);
   assert.equal(faltoUsar("buen día Manu!", []), false);
   assert.equal(faltoUsar("listo, la cerré", ["consultar"], { puedeEscribir: false }), false);
 });
