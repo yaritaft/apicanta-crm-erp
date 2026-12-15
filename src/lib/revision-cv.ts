@@ -1,4 +1,5 @@
 import { sinTildes } from "./crm";
+import { textoNormal } from "./texto-parecido";
 import { crearMotor, siNo, uno, type ColumnaCs, type OrdenCs } from "./tabla-cs";
 import type { Alumno, EstadoApp, ID, RevisionCv } from "./types";
 
@@ -38,6 +39,55 @@ export function revisionCvNormal(r: Partial<RevisionCv> & Pick<RevisionCv, "id">
     actualizadoEn: r.actualizadoEn ?? ahora,
     actualizadoPor: textoLimpio(r.actualizadoPor),
   };
+}
+
+/* ---------- De qué alumno es una revisión ---------- */
+
+/* Aldana (15/12): los CVs que carga a mano no quedaban atados a la ficha de la persona (sólo los del importador). Ahora se elige el alumno
+   de los cargados, y para no depender de eso se sugiere solo por el teléfono o el nombre. Lo dudoso no se ata: se ofrece. */
+
+const digitos = (t: string | null | undefined): string => String(t ?? "").replace(/\D/g, "");
+const palabrasDe = (t: string): string[] => textoNormal(t).split(/[^a-z0-9ñ]+/).filter(Boolean);
+
+export interface CandidatoCv {
+  alumno: Alumno;
+  /* «telefono» y «nombre» (las mismas palabras, en cualquier orden) alcanzan para atarla sola si es la única; «parecido» sólo se ofrece. */
+  motivo: "telefono" | "nombre" | "parecido";
+}
+
+/** Los alumnos que pueden ser de esa revisión, del más seguro al menos. Sin React ni base. */
+export function candidatosParaCv(
+  e: Pick<EstadoApp, "alumnos" | "leads" | "contactos">, d: { nombre: string; telefono?: string }, max = 4,
+): CandidatoCv[] {
+  const tel = digitos(d.telefono);
+  const claveTel = tel.length >= 8 ? tel.slice(-8) : "";
+  const buscadas = palabrasDe(d.nombre);
+  if (!claveTel && buscadas.length < 2) return [];
+  const leads = new Map((e.leads ?? []).map((l) => [l.id, l] as const));
+  const contactos = new Map((e.contactos ?? []).map((c) => [c.id, c] as const));
+  const salida: CandidatoCv[] = [];
+  for (const a of e.alumnos) {
+    const lead = a.leadId ? leads.get(a.leadId) : undefined;
+    const contacto = lead?.contactoId ? contactos.get(lead.contactoId) : undefined;
+    const tels = [lead?.telefono, contacto?.telefono].map(digitos).filter((t) => t.length >= 8);
+    if (claveTel && tels.some((t) => t.slice(-8) === claveTel)) { salida.push({ alumno: a, motivo: "telefono" }); continue; }
+    const suyas = palabrasDe(a.nombre);
+    if (buscadas.length < 2 || suyas.length < 2) continue;
+    const mismas = buscadas.length === suyas.length && buscadas.every((p) => suyas.includes(p));
+    if (mismas) { salida.push({ alumno: a, motivo: "nombre" }); continue; }
+    const [corta, larga] = buscadas.length <= suyas.length ? [buscadas, suyas] : [suyas, buscadas];
+    if (corta.length >= 2 && corta.every((p) => larga.includes(p))) salida.push({ alumno: a, motivo: "parecido" });
+  }
+  const peso = { telefono: 0, nombre: 1, parecido: 2 } as const;
+  return salida.sort((x, y) => peso[x.motivo] - peso[y.motivo]).slice(0, max);
+}
+
+/** El alumno al que se puede atar sola: el único con ese teléfono (el teléfono es de una persona), o, sin teléfono que coincida, el único con
+ *  ese nombre completo y nadie más que se le parezca. Dos con el mismo nombre y sin teléfono: no se sabe cuál es, lo elige una persona. */
+export function alumnoSeguroParaCv(candidatos: readonly CandidatoCv[]): Alumno | null {
+  const porTelefono = candidatos.filter((c) => c.motivo === "telefono");
+  if (porTelefono.length) return porTelefono.length === 1 ? porTelefono[0].alumno : null;
+  return candidatos.length === 1 && candidatos[0].motivo === "nombre" ? candidatos[0].alumno : null;
 }
 
 /* ---------- La tabla ---------- */
@@ -91,12 +141,12 @@ export const COLUMNAS_REVISIONES_CV: ColumnaCs<FilaRevisionCv, ClaveRevisionCv>[
   { clave: "notas", titulo: "Notas", grupo: "Seguimiento", valores: (f) => [f.revision.notas.trim() ? "Con notas" : "Sin notas"], texto: (f) => f.revision.notas, ancho: 240 },
 ];
 
-/* Las de su base de Notion; el CV, el LinkedIn y el alumno atado se pueden sumar desde «Columnas». */
+/* Las de su base de Notion más el alumno de la app al que está atada (Aldana, 15/12: que se vea cuáles faltan atar); el CV y el LinkedIn se suman desde «Columnas». */
 export const VISIBLES_REVISIONES_CV: ClaveRevisionCv[] = [
-  "nombre", "estado", "cvRecibido", "correccion1", "correccion2", "fechaInicio", "linkCorreccion", "linkLoom", "telefono", "mensajes", "notas",
+  "nombre", "alumno", "estado", "cvRecibido", "correccion1", "correccion2", "fechaInicio", "linkCorreccion", "linkLoom", "telefono", "mensajes", "notas",
 ];
 export const JUEGOS_REVISIONES_CV: { id: string; nombre: string; claves: readonly ClaveRevisionCv[] }[] = [
-  { id: "avance", nombre: "Avance", claves: ["nombre", "estado", "cvRecibido", "correccion1", "correccion2", "fechaInicio", "notas"] },
+  { id: "avance", nombre: "Avance", claves: ["nombre", "alumno", "estado", "cvRecibido", "correccion1", "correccion2", "fechaInicio", "notas"] },
   { id: "links", nombre: "Links", claves: ["nombre", "linkCv", "linkLinkedin", "linkCorreccion", "linkLoom", "telefono"] },
   { id: "todas", nombre: "Todas", claves: VISIBLES_REVISIONES_CV },
 ];

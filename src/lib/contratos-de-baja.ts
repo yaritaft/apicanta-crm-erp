@@ -31,6 +31,13 @@ export const DESDE_BAJAS_AUTOMATICAS = "2026-11-27T16:00:00.000Z";
 /* Lo hecho queda en la venta (extra), así la pasada de cada hora no lo repite. */
 export const CLAVE_SALIDA_POR_BAJA = "salidaPorBaja";
 
+/* Lo que la baja de una venta deja anotado para poder deshacerla (lib/store.ts → efectoDeBaja, y la baja que hace el servidor al
+   reembolsarse todo: lib/devoluciones-totales-servidor.ts). */
+export const CLAVE_CUOTAS_DE_LA_BAJA = "cuotasCanceladasConLaBaja";
+export const CLAVE_ESTADO_ANTES_DE_LA_BAJA = "estadoAntesDeLaBaja";
+/* Las devoluciones que ya dieron de baja la venta sola: si alguien la reactiva a propósito, no se vuelve a dar de baja. */
+export const CLAVE_BAJA_POR_DEVOLUCION = "bajaPorDevolucion";
+
 export interface SalidaPorBaja {
   en: string;
   /* Por qué: «reembolsada» o «cancelada». */

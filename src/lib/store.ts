@@ -60,7 +60,7 @@ import { paseDeLaVenta, responsableTrasPase } from "./pasar-llamadas";
 import { rearmarPlan } from "./cambio-de-plan";
 import { planParaCompletar, problemaDeCompletar, FOLLOW_UP_AL_COMPLETAR, reservaCerradaPorIncobrable, saleDeReserva } from "./reservas";
 import { estadoPorFollowUp } from "./situacion-alumno";
-import { esVentaDeBaja } from "./contratos-de-baja";
+import { CLAVE_CUOTAS_DE_LA_BAJA, CLAVE_ESTADO_ANTES_DE_LA_BAJA, esVentaDeBaja } from "./contratos-de-baja";
 import { anotarRechazo, motivoDeLaBase, olvidarRechazo } from "./rechazos";
 import {
   cambiosDeChequeo, conChequeo, conComprobanteNuevo, puedeCambiarComprobante, puedeUsarCasillero,
@@ -1289,8 +1289,8 @@ function empujarMovimientos(tocados: Map<ID, Movimiento>) {
    está activa. Si la venta vuelve a activarse, esas mismas cuotas vuelven
    a estar pendientes y el servicio, al estado que tenía. */
 
-const CUOTAS_DE_LA_BAJA = "cuotasCanceladasConLaBaja";
-const ESTADO_ANTES_DE_LA_BAJA = "estadoAntesDeLaBaja";
+const CUOTAS_DE_LA_BAJA = CLAVE_CUOTAS_DE_LA_BAJA;
+const ESTADO_ANTES_DE_LA_BAJA = CLAVE_ESTADO_ANTES_DE_LA_BAJA;
 
 export const esBaja = (v: Pick<Venta, "estado">) => v.estado === "cancelada" || v.estado === "reembolsada";
 

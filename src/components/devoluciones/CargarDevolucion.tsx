@@ -137,8 +137,9 @@ function Formulario({ pedido }: { pedido: PedidoDevolucion }) {
   const [comprobante, setComprobante] = useState<Comprobante | undefined>(base?.comprobante);
   const [subiendo, setSubiendo] = useState(false);
   const [noDescontar, setNoDescontar] = useState(base?.noDescontarAlCloser ?? false);
-  const [darDeBaja, setDarDeBaja] = useState(false);
-  const bajaSaca = puedeBaja && darDeBaja && venta?.estado === "activa" && !otraVigente;
+  /* Sin que nadie lo toque, la baja viene prendida cuando se devuelve TODO lo cobrado (Liliana, 15/12: la devolución total de Whop de un alumno que
+     había firmado y recibido sus accesos se confirmó con la venta todavía activa, y siguió con los 11 accesos hasta que Servicio los sacó a mano). */
+  const [bajaElegida, setBajaElegida] = useState<boolean | null>(null);
   /* «¿Le quitamos los accesos?»: no va solo (a veces se reembolsa sólo para cambiar el medio de pago). */
   const [quitarAccesos, setQuitarAccesos] = useState(false);
   const [marcarLlamada, setMarcarLlamada] = useState(!previa);
@@ -159,6 +160,11 @@ function Formulario({ pedido }: { pedido: PedidoDevolucion }) {
 
   const montoNum = leerMonto(monto) || 0;
   const esTotal = Boolean(devolvible) && montoNum > 0 && Math.abs(montoNum - (devolvible?.queda ?? 0)) < 0.01;
+  /* Devolver todo lo cobrado de una venta activa es darla de baja. Si ya se había devuelto algo antes, también cuenta que esta lo complete. */
+  const devuelveTodo = esTotal && Boolean(devolvible) && Math.abs((devolvible?.cobrado ?? 0) - (devolvible?.devuelto ?? 0) - montoNum) < 0.01;
+  const darDeBaja = bajaElegida ?? (devuelveTodo && !previa);
+  const setDarDeBaja = (v: boolean) => setBajaElegida(v);
+  const bajaSaca = puedeBaja && darDeBaja && venta?.estado === "activa" && !otraVigente;
 
   /* Si la plata sale de una cuenta en pesos hay que saber cuántos pesos fueron. Arrancan en monto ×
      el cambio con el que se cobró esa venta por esa cuenta (o el de Ajustes) y se pueden escribir:

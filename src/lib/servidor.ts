@@ -297,6 +297,11 @@ export async function guardarReembolsos(
     const ins = await db.from("devoluciones").upsert(r.nuevas, { onConflict: "id", ignoreDuplicates: true, defaultToNull: false }).select("id");
     if (ins.error) return { ...vacio, yaEstaban: r.yaEstaban, error: ins.error.message };
     nuevas = (ins.data ?? []).length;
+    /* Apenas la pasarela informa un reembolso, Customer Success se entera (Liliana, 15/12). Si falla, no frena el guardado. */
+    const entraron = new Set((ins.data ?? []).map((x) => (x as { id: string }).id));
+    await import("./devoluciones-totales-servidor")
+      .then((m) => m.avisarReembolsosDePasarela(db, r.nuevas.filter((d) => entraron.has(d.id))))
+      .catch(() => 0);
   }
   for (const a of r.atadas) {
     const u = await db.from("devoluciones").update(a.cambios).eq("id", a.devolucionId);

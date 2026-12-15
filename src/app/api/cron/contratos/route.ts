@@ -10,6 +10,7 @@ import { pasarOutboardings } from "@/lib/outboarding-servidor";
 import { pasarBajasPorFaltaDePago } from "@/lib/bajas-falta-de-pago-servidor";
 import { pasarReanudaciones } from "@/lib/reanudar-accesos-servidor";
 import { pasarBajasDeVentas } from "@/lib/contratos-de-baja-servidor";
+import { pasarDevolucionesTotales } from "@/lib/devoluciones-totales-servidor";
 import { pasarIncobrables } from "@/lib/contratos-incobrable-servidor";
 import { pasarCortes } from "@/lib/accesos-vencimientos-servidor";
 import { avisarFinesDeBaja } from "@/lib/baja-a-downsell-servidor";
@@ -75,6 +76,8 @@ export async function GET(req: Request) {
   const reintentos = await reintentarContratosQueNoSalieron(db).catch((e) => ({ error: e instanceof Error ? e.message : String(e) }));
   /* Las ventas canceladas o reembolsadas: su contrato sin firmar se anula y los accesos de la app se sacan (Liliana, 27/11). Apenas se da
      de baja lo hace /api/contratos/baja desde la pantalla; esto es por si ese pedido no salió. */
+  /* Primero: una venta a la que ya se le devolvió todo y nadie dio de baja se da de baja sola (Liliana, 15/12) y sigue por la misma salida. */
+  const devolucionesTotales = await pasarDevolucionesTotales(db).catch((e) => ({ error: e instanceof Error ? e.message : String(e) }));
   const ventasDeBaja = await pasarBajasDeVentas(db).catch((e) => ({ error: e instanceof Error ? e.message : String(e) }));
   /* Las reservas dadas por incobrable con el contrato todavía abierto (Liliana, 11/12): se anula; lo normal lo hace /api/contratos/incobrable. */
   const reservasIncobrables = await pasarIncobrables(db).catch((e) => ({ error: e instanceof Error ? e.message : String(e) }));
@@ -88,7 +91,7 @@ export async function GET(req: Request) {
   const cortes = await pasarCortes(db).catch((e) => ({ error: e instanceof Error ? e.message : String(e) }));
   /* Quien pasó a Downsell por falta de pago con accesos que no dio la app: el día que termina, Customer Success saca el contenido a mano. */
   const finesDeBaja = await avisarFinesDeBaja(db).catch((e) => ({ error: e instanceof Error ? e.message : String(e) }));
-  return NextResponse.json({ ok: true, aviso, bot, grupos, cuentas, desbloqueados, salieron, revisados: lista.length, cambiaron, fallaron, reintentos, ventasDeBaja, reservasIncobrables, outboarding, bajas, reanudar, cortes, finesDeBaja, ...(sueltos.error ? { sueltos: sueltos.error.message } : {}) });
+  return NextResponse.json({ ok: true, aviso, bot, grupos, cuentas, desbloqueados, salieron, revisados: lista.length, cambiaron, fallaron, reintentos, devolucionesTotales, ventasDeBaja, reservasIncobrables, outboarding, bajas, reanudar, cortes, finesDeBaja, ...(sueltos.error ? { sueltos: sueltos.error.message } : {}) });
 }
 
 /* El aviso de PandaDoc de producción se conecta solo la primera vez (Juan Cruz, 20/10: «dejalo listo»): la clave

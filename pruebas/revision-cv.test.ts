@@ -169,8 +169,9 @@ test("la tabla: las columnas visibles existen, las claves no se repiten, el orde
   assert.equal(new Set(claves).size, claves.length);
   for (const v of VISIBLES_REVISIONES_CV) assert.ok(claves.includes(v), `la columna visible ${v} no existe`);
   assert.deepEqual(ORDEN_REVISIONES_CV, [{ clave: "fechaInicio", desc: true }]);
-  /* Lo que ya tenía Notion está a la vista; el CV, el LinkedIn y el alumno atado se suman desde «Columnas». */
-  for (const oculta of ["linkCv", "linkLinkedin", "alumno"]) assert.equal(VISIBLES_REVISIONES_CV.includes(oculta as never), false, oculta);
+  /* Lo que ya tenía Notion está a la vista, más el alumno atado (Aldana, 15/12: ver cuáles faltan atar); el CV y el LinkedIn se suman desde «Columnas». */
+  for (const oculta of ["linkCv", "linkLinkedin"]) assert.equal(VISIBLES_REVISIONES_CV.includes(oculta as never), false, oculta);
+  assert.equal(VISIBLES_REVISIONES_CV.includes("alumno"), true, "el alumno atado se ve de entrada");
   const f = filasRevisionesCv({
     revisionesCv: [rev("1", "En proceso", { nombre: "Valentín Núñez", telefono: "+54 9 11 5555-0000", notas: "No tiene experiencia real", linkCorreccion: "https://docs.google.com/document/d/abc" })],
     alumnos: [],

@@ -4,6 +4,8 @@ import { PRODUCTOS_WISBOO } from "./accesos-alumnos";
 import { PROGRAMAS_DOWNSELL, cambiarGrupoEnProgramas, esProgramaDownsell, mesesDeCorte, sumarMeses, type Programa } from "./programas";
 import { marcaDeBaja } from "./baja-a-downsell";
 import { idSeguimiento } from "./seguimiento";
+import { completarMailsDeAlumnos, mailsDeAlumnoEnBase, sumarMailsAlAlumno } from "./mails-de-alumnos-servidor";
+import { mailLimpio, mailsDelAlumno } from "./mails-de-alumnos";
 import { DIAS_DEL_LINK_DE_TELEGRAM, necesitaLinkNuevo } from "./telegram-links";
 
 /* ==================================================================
@@ -95,16 +97,19 @@ async function conReintentos(hacer: () => Promise<{ status: number; json: Record
 }
 
 /** La cuenta de Wisboo que ya se le conoce al alumno, sin preguntarle a Wisboo: la de otro curso suyo que la app ya dio (o que encontró que
-    tenía), o la de su mail en la última lectura completa de Wisboo (el cruce de Servicio, una vez por día). Si no hay, null. */
+    tenía), o la de CUALQUIERA de sus mails (el de su ficha, el de este alta y sus «Otros mails») en la última lectura completa de Wisboo (el
+    cruce de Servicio, una vez por día). Si tiene más de una cuenta, la más vieja: ahí está su historia y su avance (Lili, 15/12: un alumno antiguo
+    que al renovar se habilitó con otro mail quedaba con dos cuentas de Wisboo). Si no hay, null. */
 export async function usuarioWisbooConocido(db: SupabaseClient, alumnoId: string, email: string): Promise<string | null> {
   try {
     const propios = ((await db.from("accesos_alumno").select("externo").eq("alumnoId", alumnoId).eq("plataforma", "wisboo")).data ?? []) as { externo?: Record<string, unknown> | null }[];
     const propio = propios.map((f) => f.externo?.usuarioId).find((x): x is string => typeof x === "string" && x !== "");
     if (propio) return propio;
-    const mail = email.trim().toLowerCase();
-    if (!mail) return null;
-    const cruce = ((await db.from("wisboo_cruce").select("usuarios:datos->usuarios").eq("id", 1)).data ?? []) as { usuarios?: { id?: string; email?: string }[] | null }[];
-    return cruce[0]?.usuarios?.find((u) => (u.email ?? "").trim().toLowerCase() === mail && u.id)?.id ?? null;
+    const mails = new Set([...mailsDelAlumno(email), ...(await mailsDeAlumnoEnBase(db, alumnoId))]);
+    if (!mails.size) return null;
+    const cruce = ((await db.from("wisboo_cruce").select("usuarios:datos->usuarios").eq("id", 1)).data ?? []) as { usuarios?: { id?: string; email?: string; creadoEn?: string }[] | null }[];
+    const suyas = (cruce[0]?.usuarios ?? []).filter((u) => u.id && mails.has(mailLimpio(u.email)));
+    return suyas.sort((x, y) => (x.creadoEn ?? "9").localeCompare(y.creadoEn ?? "9"))[0]?.id ?? null;
   } catch { return null; }
 }
 
@@ -571,6 +576,10 @@ export async function darAccesos(db: SupabaseClient, a: {
     const meses = mesesDeCorte(a.programa, pl, rec);
     return meses ? sumarMeses(empieza, meses) : null;
   };
+  /* El mail con el que se le abren Zoom y Wisboo es con el que va a entrar: queda entre sus «Otros mails» (si no, su asistencia a las clases y su
+     cuenta de Wisboo no se le reconocían cuando renovaba con otro mail; Liliana, 10/12 y 15/12), junto con el de su lead y el de su contrato. */
+  await sumarMailsAlAlumno(db, a.alumnoId, [a.persona.email], a.quien).catch((e) => console.error("[accesos] no se anotó el mail", e instanceof Error ? e.message : String(e)));
+  await completarMailsDeAlumnos(db, "Automático (al darle los accesos)", [a.alumnoId]).catch((e) => console.error("[accesos] no se completaron los mails", e instanceof Error ? e.message : String(e)));
   const previos = await accesosDe(db, a.alumnoId);
   const previo = (pl: Plataforma, rec: string) => previos.find((x) => x.plataforma === pl && x.recurso === rec);
   const quiere = (pl: Plataforma, rec: string) => !a.solo || a.solo.some((s) => s.plataforma === pl && s.recurso === rec);

@@ -1,4 +1,8 @@
 import { diaDeNegocio } from "./dia-negocio";
+import { claveEmail } from "./contactos";
+import { mailsDelAlumno } from "./mails-de-alumnos";
+
+export { mailsDelAlumno };
 
 /* ==================================================================
    La asistencia a las clases de Zoom (Yari, 22/10): «para ver si una persona
@@ -42,7 +46,7 @@ export interface ClaseZoom {
   traidoEn?: string;
 }
 
-const clave = (s: string) => s.trim().toLowerCase();
+const clave = (s: string) => claveEmail(s);
 
 /** El id de una asistencia: la clase y la persona. Traer dos veces la misma clase no la repite. */
 export const idDeAsistencia = (instancia: string, email: string) =>
@@ -179,12 +183,6 @@ export interface ResumenAsistencia {
   lista: { id: string; tema: string; inicio: string; fue: boolean; minutos: number }[];
 }
 
-/** Todos los mails con los que puede entrar un alumno a Zoom, en minúsculas y sin repetir: el principal y los «Otros mails» de su
- *  ficha (Lili, 10/12: un alumno que va a todas figuraba sin ingresos porque entraba a Zoom con su otro mail). */
-export function mailsDelAlumno(principal: string, otros: readonly string[] = []): string[] {
-  return [...new Set([principal, ...otros].map((m) => (m ?? "").trim().toLowerCase()).filter((m) => m.includes("@")))];
-}
-
 /** Lo que se ve de un alumno: a cuántas clases fue de las que hubo desde `desde` (el día que empezó el servicio, si se sabe). */
 export function resumirAsistencia(
   clases: readonly ClaseZoom[],
@@ -252,7 +250,7 @@ export function resumenGeneralZoom(
   for (const a of asistencias) {
     const cid = claseDe.get(a.instancia);
     if (!cid) continue;
-    const mail = a.email.trim().toLowerCase();
+    const mail = claveEmail(a.email);
     (asistentesPorClase.get(cid) ?? asistentesPorClase.set(cid, new Set()).get(cid)!).add(mail);
     (porMail.get(mail) ?? porMail.set(mail, []).get(mail)!).push({ instancia: a.instancia, minutos: a.minutos });
   }

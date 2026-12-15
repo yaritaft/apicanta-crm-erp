@@ -2,7 +2,7 @@
 
 import React, { useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { ExternalLink, FileDown, Pencil, Plus, Trash2 } from "lucide-react";
+import { ExternalLink, FileDown, Link2, Pencil, Plus, Trash2 } from "lucide-react";
 import { Button, Chip, Field, IconButton, Input, Select, Textarea } from "@/components/ui/ui";
 import { Confirmar, ModalForm } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
@@ -16,8 +16,9 @@ import { sinTildes } from "@/lib/crm";
 import { formatoDia, hoyDelNegocio } from "@/lib/seguimiento";
 import { diaDeNegocio } from "@/lib/dia-negocio";
 import { listasCs } from "@/lib/clientes-cs";
+import { SelectorAlumno } from "@/components/alumnos/SelectorAlumno";
 import {
-  coincideRevisionCv, contadoresCv, filasRevisionesCv, JUEGOS_REVISIONES_CV, MOTOR_REVISIONES_CV, ORDEN_REVISIONES_CV, revisionCvNormal,
+  alumnoSeguroParaCv, candidatosParaCv, coincideRevisionCv, contadoresCv, filasRevisionesCv, JUEGOS_REVISIONES_CV, MOTOR_REVISIONES_CV, ORDEN_REVISIONES_CV, revisionCvNormal,
   type ClaveRevisionCv, type FilaRevisionCv,
 } from "@/lib/revision-cv";
 import { Check } from "lucide-react";
@@ -71,9 +72,23 @@ export function RevisionCvCs() {
   const [form, setForm] = useState<{ r?: RevisionCv } | null>(null);
   const [borrar, setBorrar] = useState<RevisionCv | null>(null);
   const [importando, setImportando] = useState(false);
+  const [atarTodas, setAtarTodas] = useState(false);
   const ordenValores = useMemo(() => ({ estado: listas.estadosCv }), [listas]);
 
   const enCurso = contadores.reduce((n, c) => n + c.n, 0);
+
+  /* Las que todavía no tienen alumno y se saben de quién son (su teléfono o su nombre completo, y nadie más igual de posible). */
+  const parejas = useMemo(() => filas.flatMap((f) => {
+    if (f.alumno || f.revision.alumnoId) return [];
+    const alumno = alumnoSeguroParaCv(candidatosParaCv(e, { nombre: f.revision.nombre, telefono: f.revision.telefono }));
+    return alumno ? [{ revision: f.revision, alumno }] : [];
+  }), [filas, e]);
+  const atarLasQueCoinciden = () => {
+    for (const p of parejas) acciones.guardarRevisionCv({ ...p.revision, alumnoId: p.alumno.id });
+    toast(`${parejas.length === 1 ? "Quedó atada 1 revisión" : `Quedaron atadas ${parejas.length} revisiones`} a su alumno.`, "ok", {
+      texto: "Deshacer", onClick: () => { for (const p of parejas) acciones.guardarRevisionCv(p.revision); },
+    });
+  };
 
   /* ---------- Corregir en la celda ---------- */
   const guardar = (r: RevisionCv, cambios: Partial<RevisionCv>, titulo: string, texto: string) => {
@@ -128,7 +143,7 @@ export function RevisionCvCs() {
     switch (clave) {
       case "nombre": return <Recorte texto={r.nombre} />;
       case "telefono": return <Recorte texto={r.telefono} />;
-      case "alumno": return f.alumno ? <Recorte texto={f.alumno.nombre} /> : <span className="t-subtle">Sin atar</span>;
+      case "alumno": return f.alumno ? <Recorte texto={f.alumno.nombre} /> : <span className="t-subtle">{puede ? "Atar a un alumno" : "Sin atar"}</span>;
       case "estado": return <Pastilla texto={f.estado} tono={tonoDeEstado(f.estado)} />;
       case "cvRecibido": case "correccion1": case "correccion2": {
         const si = clave === "cvRecibido" ? r.cvRecibido : clave === "correccion1" ? r.correccion1 : r.correccion2;
@@ -167,6 +182,15 @@ export function RevisionCvCs() {
             <button type="button" className="crm-t__lapiz" onClick={() => setForm({ r })} aria-label={`Editar la revisión de ${r.nombre || "este alumno"}`} title="Editar la revisión"><Pencil size={12} /></button>
           )}
         </span>
+      );
+    }
+    /* Atar la revisión a un alumno de las fichas (o cambiarlo): un clic abre el formulario en ese campo. */
+    if (clave === "alumno" && puede) {
+      return (
+        <button type="button" className="cs-si-no" title={f.alumno ? "Cambiar el alumno atado" : "Atarla a un alumno de las fichas"}
+          onClick={(ev) => { ev.stopPropagation(); setForm({ r }); }}>
+          {contenido(clave, f)}
+        </button>
       );
     }
     const editor = EDITOR[clave];
@@ -225,6 +249,12 @@ export function RevisionCvCs() {
         singular="revisión" plural="revisiones" placeholder="Buscar por nombre, teléfono o notas"
         acciones={puede ? (
           <>
+            {parejas.length > 0 && (
+              <Button sm variante="secondary" icono={<Link2 size={15} />} onClick={() => setAtarTodas(true)}
+                title="Revisiones que todavía no tienen alumno y coinciden con una ficha por teléfono o por nombre completo">
+                Atar a su alumno ({parejas.length})
+              </Button>
+            )}
             <Button sm variante="ghost" icono={<FileDown size={15} />} onClick={() => setImportando(true)} title="Trae la tabla de Notion (un CSV o un Excel): se ve qué entra antes de escribir">Importar</Button>
             <Button sm variante="primary" icono={<Plus size={15} />} onClick={() => setForm({})}>Nuevo CV</Button>
           </>
@@ -242,6 +272,12 @@ export function RevisionCvCs() {
       />
       {form && <FormRevisionCv revision={form.r} onCerrar={() => setForm(null)} />}
       {importando && <ImportarCs onCerrar={() => setImportando(false)} />}
+      <Confirmar
+        abierto={atarTodas} onCerrar={() => setAtarTodas(false)} variante="primary" confirmarTexto="Atarlas"
+        titulo={`¿Atar ${parejas.length === 1 ? "1 revisión" : `${parejas.length} revisiones`} a su alumno?`}
+        texto={`Coinciden por teléfono o por nombre completo con una sola ficha: ${parejas.slice(0, 4).map((p) => `${p.revision.nombre || "sin nombre"} → ${p.alumno.nombre}`).join("; ")}${parejas.length > 4 ? `; y ${parejas.length - 4} más` : ""}. Se pueden deshacer.`}
+        onConfirmar={atarLasQueCoinciden}
+      />
       <Confirmar
         abierto={borrar !== null} onCerrar={() => setBorrar(null)}
         titulo="¿Borrar esta revisión?" texto={`Se borra la fila de ${borrar?.nombre || "este alumno"} de la revisión de CVs. El documento de corrección y el CV no se tocan.`}
@@ -262,13 +298,16 @@ function FormRevisionCv({ revision, onCerrar }: { revision?: RevisionCv; onCerra
     fechaInicio: r0 ? (r0.fechaInicio ?? "") : diaDeNegocio(new Date().toISOString()),
     cvRecibido: r0 ? r0.cvRecibido : true, correccion1: r0?.correccion1 ?? false, correccion2: r0?.correccion2 ?? false,
     linkCv: r0?.linkCv ?? "", linkLinkedin: r0?.linkLinkedin ?? "", linkCorreccion: r0?.linkCorreccion ?? "", linkLoom: r0?.linkLoom ?? "",
-    mensajes: r0?.mensajes ?? "", notas: r0?.notas ?? "",
+    mensajes: r0?.mensajes ?? "", notas: r0?.notas ?? "", alumnoId: r0?.alumnoId ?? null as string | null,
   });
   const set = <K extends keyof typeof b>(k: K, v: (typeof b)[K]) => setB((x) => ({ ...x, [k]: v }));
   const linkOk = (t: string) => !t.trim() || esLink(t);
   const todosLosLinksOk = LINKS.every((k) => linkOk(b[k as "linkCv"]));
   const fechaOk = !b.fechaInicio || diaValido(b.fechaInicio);
   const puedeGuardar = Boolean(b.nombre.trim()) && todosLosLinksOk && fechaOk;
+  /* A quién se parece: sin alumno elegido se sugiere por teléfono o nombre; lo seguro se ata solo al guardar. */
+  const candidatos = useMemo(() => (b.alumnoId ? [] : candidatosParaCv(e, { nombre: b.nombre, telefono: b.telefono })), [e, b.alumnoId, b.nombre, b.telefono]);
+  const elegido = b.alumnoId ? e.alumnos.find((a) => a.id === b.alumnoId) : undefined;
   const estados = b.estado && !listas.estadosCv.includes(b.estado) ? [b.estado, ...listas.estadosCv] : listas.estadosCv;
 
   return (
@@ -276,20 +315,42 @@ function FormRevisionCv({ revision, onCerrar }: { revision?: RevisionCv; onCerra
       abierto onCerrar={onCerrar} titulo={revision ? "Editar la revisión de CV" : "Nuevo CV para revisar"} ancho puedeGuardar={puedeGuardar}
       sub={r0?.origen === "importado" ? "Viene de la base de Notion de Aldana." : "Cargada a mano."}
       onGuardar={() => {
+        const solo = b.alumnoId ? null : alumnoSeguroParaCv(candidatos);
         acciones.guardarRevisionCv(revisionCvNormal({
-          ...(r0 ?? {}), id: r0?.id ?? nuevoId("cv"), alumnoId: r0?.alumnoId ?? null,
+          ...(r0 ?? {}), id: r0?.id ?? nuevoId("cv"), alumnoId: b.alumnoId ?? solo?.id ?? null,
           nombre: b.nombre, telefono: b.telefono, estado: b.estado, fechaInicio: b.fechaInicio || null,
           cvRecibido: b.cvRecibido, correccion1: b.correccion1, correccion2: b.correccion2,
           linkCv: b.linkCv, linkLinkedin: b.linkLinkedin, linkCorreccion: b.linkCorreccion, linkLoom: b.linkLoom,
           mensajes: b.mensajes, notas: b.notas, origen: r0?.origen ?? "manual", creadoEn: r0?.creadoEn,
         }));
-        toast(revision ? "Revisión actualizada." : "CV cargado para revisar.");
+        toast(`${revision ? "Revisión actualizada" : "CV cargado para revisar"}${solo ? `, atado a ${solo.nombre}` : ""}.`);
         onCerrar();
       }}
     >
       <div className="form-grid">
         <Field label="Nombre" span2><Input value={b.nombre} onChange={(ev) => set("nombre", ev.target.value)} autoFocus /></Field>
         <Field label="Teléfono"><Input value={b.telefono} onChange={(ev) => set("telefono", ev.target.value)} /></Field>
+        <Field label="Alumno en la app" span2 ayuda="Elegilo de los cargados en las fichas: así el CV queda en su ficha y se ve en Servicio.">
+          <SelectorAlumno
+            value={b.alumnoId} ariaLabel="Alumno en la app" vacio="Sin atar"
+            onChange={(id) => setB((x) => {
+              const a = id ? e.alumnos.find((y) => y.id === id) : undefined;
+              return { ...x, alumnoId: id, nombre: x.nombre.trim() || a?.nombre || "" };
+            })}
+          />
+          {candidatos.length > 0 && (
+            <div className="row" style={{ gap: 6, flexWrap: "wrap", marginTop: 8 }} role="group" aria-label="Alumnos que se le parecen">
+              <span className="t-subtle">¿Es alguno de estos?</span>
+              {candidatos.map((c) => (
+                <Chip key={c.alumno.id} activo={false} onClick={() => set("alumnoId", c.alumno.id)}
+                  title={c.motivo === "telefono" ? "Tiene el mismo teléfono" : c.motivo === "nombre" ? "Tiene el mismo nombre" : "Tiene un nombre parecido"}>
+                  {c.alumno.nombre}
+                </Chip>
+              ))}
+            </div>
+          )}
+          {elegido && <div className="t-subtle" style={{ marginTop: 6 }}>Atado a la ficha de {elegido.nombre}.</div>}
+        </Field>
         <Field label="Fecha de inicio" error={fechaOk ? undefined : "Esa fecha no es válida."}>
           <Input type="date" value={b.fechaInicio} onChange={(ev) => set("fechaInicio", ev.target.value)} error={!fechaOk} />
         </Field>

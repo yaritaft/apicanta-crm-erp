@@ -11,6 +11,10 @@ import { useToast } from "@/components/ui/Toast";
 import { useAbrirFicha } from "@/components/ficha/abrir";
 import { cabeceras } from "@/components/webinars/useYoutube";
 import { useEstado } from "@/lib/store";
+import { useAcceso } from "@/lib/acceso";
+import { puedeEditar } from "@/lib/permisos";
+import { ZoomSinAtar } from "./ZoomSinAtar";
+import type { SinAtar } from "@/lib/zoom-sin-atar-servidor";
 import { nube } from "@/lib/supabase";
 import { num } from "@/lib/format";
 import { formatoDia, hoyDelNegocio } from "@/lib/seguimiento";
@@ -51,8 +55,20 @@ export function SesionesZoomGeneral() {
   const [trayendo, setTrayendo] = useState(false);
   const [q, setQ] = useState("");
   const [filtro, setFiltro] = useState<Filtro>("todos");
-  const [ver, setVer] = useState<"alumnos" | "clases">("alumnos");
+  const [ver, setVer] = useState<"alumnos" | "clases" | "sin-atar">("alumnos");
+  const [sinAtar, setSinAtar] = useState<SinAtar | null>(null);
+  const { acceso } = useAcceso();
+  const puedeAtar = puedeEditar(acceso, "seguimiento_alumnos");
   const hoy = hoyDelNegocio();
+
+  /* Los mails de Zoom que no son de ningún alumno: se piden aparte (el servidor los cruza con todas las fichas y sus «Otros mails»). */
+  const leerSinAtar = useCallback(async () => {
+    try {
+      const r = await fetch("/api/zoom/sin-atar", { cache: "no-store", headers: await cabeceras() });
+      if (r.ok) setSinAtar((await r.json()) as SinAtar);
+    } catch { /* sin conexión: la solapa no muestra número */ }
+  }, []);
+  useEffect(() => { void leerSinAtar(); }, [leerSinAtar]);
 
   const leer = useCallback(async () => {
     const [clases, asistencias] = await Promise.all([
@@ -72,7 +88,7 @@ export function SesionesZoomGeneral() {
       else toast(j.clases ? `Listo: ${j.clases} ${j.clases === 1 ? "clase nueva" : "clases nuevas"}.` : "Está al día: no hay clases nuevas para traer.");
     } catch { toast("No se pudo hablar con el servidor.", "err"); }
     setTrayendo(false);
-    await leer();
+    await Promise.all([leer(), leerSinAtar()]);
   }
 
   const programas = useMemo(() => programasDe(e.ajustes), [e.ajustes]);
@@ -160,7 +176,10 @@ export function SesionesZoomGeneral() {
       <Card className="cs-t" style={{ padding: 0, overflow: "hidden" }}>
         <div style={{ padding: "var(--space-4) var(--space-4) 0" }}>
           <div className="toolbar">
-            <Segmentado etiqueta="Qué ver" valor={ver} onCambiar={(v) => setVer(v as "alumnos" | "clases")} opciones={[{ valor: "alumnos", texto: "Por alumno" }, { valor: "clases", texto: `Por clase · ${num(g.clases.length)}` }]} />
+            <Segmentado etiqueta="Qué ver" valor={ver} onCambiar={(v) => setVer(v as "alumnos" | "clases" | "sin-atar")} opciones={[
+              { valor: "alumnos", texto: "Por alumno" }, { valor: "clases", texto: `Por clase · ${num(g.clases.length)}` },
+              ...(sinAtar && (sinAtar.filas.length > 0 || sinAtar.ignorados.length > 0 || ver === "sin-atar") ? [{ valor: "sin-atar", texto: `Sin atar · ${num(sinAtar.filas.length)}` }] : []),
+            ]} />
             {ver === "alumnos" && (
               <>
                 <Input value={q} onChange={(ev) => setQ(ev.target.value)} placeholder="Buscar alumno" aria-label="Buscar alumno" icono={<Search size={15} />} />
@@ -178,6 +197,8 @@ export function SesionesZoomGeneral() {
             onFila={(f) => abrirFicha(f.alumnoId, "servicio", { hoja: "zoom" })} etiquetaFila={(f) => `Ver las sesiones de Zoom de ${f.nombre}`}
             vacio={<Empty icono={<Video size={22} />} titulo="Nadie en esta lista" texto="Probá con otro filtro o búsqueda." />}
           />
+        ) : ver === "sin-atar" && sinAtar ? (
+          <ZoomSinAtar datos={sinAtar} onDatos={setSinAtar} puede={puedeAtar} alAtar={() => void leer()} />
         ) : (
           <DataTable filas={g.clases} columnas={columnasClases} alto={560} porPagina={30} ordenInicial={{ clave: "dia", desc: true }} vacio={<Empty icono={<Video size={22} />} titulo="Sin clases" texto="Todavía no hay clases." />} />
         )}
