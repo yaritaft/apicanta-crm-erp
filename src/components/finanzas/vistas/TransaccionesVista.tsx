@@ -12,6 +12,7 @@ import { Confirmar } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import { CopiarLink } from "@/components/ui/Filtros";
 import { FichaGasto } from "@/components/finanzas/FichaGasto";
+import { cartelDeBorrarRetiro } from "@/lib/retiros";
 import { AsistenteGasto } from "@/components/finanzas/AsistenteGasto";
 import { CargaDeGastosMasiva } from "@/components/finanzas/CargaDeGastosMasiva";
 import { AyudaDeFinanzas } from "@/components/finanzas/AyudaDeFinanzas";
@@ -418,13 +419,13 @@ export function TransaccionesVista({ embebido = false }: { embebido?: boolean })
 
       <Confirmar
         abierto={borrar !== null} onCerrar={() => setBorrar(null)}
-        titulo={borrar && borrar.monto < 0 ? "¿Eliminar este ingreso?" : "¿Eliminar este gasto?"}
-        texto={`Se borra «${borrar?.concepto}» y el estado de resultados se recalcula.`}
+        titulo={borrar?.grupo === "retiro" ? "¿Eliminar este retiro?" : borrar && borrar.monto < 0 ? "¿Eliminar este ingreso?" : "¿Eliminar este gasto?"}
+        texto={borrar?.grupo === "retiro" ? cartelDeBorrarRetiro(borrar, e.procesadores).texto : `Se borra «${borrar?.concepto}» y el estado de resultados se recalcula.`}
         onConfirmar={() => {
           if (!borrar) return;
           acciones.eliminar("gastos", borrar.id, borrar.concepto);
           if (verId === borrar.id) setVerId(null);
-          toast(borrar.monto < 0 ? "Ingreso eliminado." : "Gasto eliminado.");
+          toast(borrar.grupo === "retiro" ? "Retiro eliminado." : borrar.monto < 0 ? "Ingreso eliminado." : "Gasto eliminado.");
         }}
       />
     </div>

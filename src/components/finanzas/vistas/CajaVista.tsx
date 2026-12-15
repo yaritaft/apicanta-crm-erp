@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, ArrowRightLeft, Check, ChevronRight, HandCoins, Landmark, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { AlertTriangle, ArrowRightLeft, Check, ChevronRight, HandCoins, Landmark, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { CabeceraVista } from "@/components/finanzas/vistas/CabeceraVista";
 import { Ayuda, Badge, Button, Card, CardHead, Empty, Field, IconButton, Input, Select, Textarea } from "@/components/ui/ui";
 import { InputMonto } from "@/components/ui/InputMonto";
@@ -33,6 +33,10 @@ import { FormTraspaso, PasesEntreCuentas } from "@/components/finanzas/PasesEntr
 import { PlataEnCamino } from "@/components/finanzas/PlataEnCamino";
 import { MovimientosDeLaCuenta } from "@/components/finanzas/MovimientosDeLaCuenta";
 import { useTablaURL } from "@/lib/useParamsURL";
+import { FichaGasto } from "@/components/finanzas/FichaGasto";
+import { AsistenteGasto } from "@/components/finanzas/AsistenteGasto";
+import { cartelDeBorrarRetiro, cuentaDelRetiro, retirosParecidos } from "@/lib/retiros";
+import { AvisoRetiroParecido } from "@/components/finanzas/AvisoRetiroParecido";
 
 /* ==================================================================
    Caja: cuánta plata hay de verdad, cuántos meses de vida le da al
@@ -65,13 +69,17 @@ export function CajaVista({ embebido = false, rangoFijo }: {
   /* «traer»: el arqueo se abre ya con los saldos reales leídos de las cuentas. */
   const [arqueando, setArqueando] = useState<false | "vacio" | "traer">(false);
   const [retirando, setRetirando] = useState(false);
+  /* Un retiro ya cargado: verlo, corregirlo o borrarlo (antes la tabla no dejaba tocar nada). */
+  const [retiroVer, setRetiroVer] = useState<string | null>(null);
+  const [retiroEditar, setRetiroEditar] = useState<Gasto | null>(null);
+  const [retiroBorrar, setRetiroBorrar] = useState<Gasto | null>(null);
   /* El movimiento entre cuentas que se corrige, o uno nuevo. */
   const [pase, setPase] = useState<Traspaso | "nuevo" | null>(null);
   const [ver, setVer] = useState<Arqueo | null>(null);
   const [borrar, setBorrar] = useState<Arqueo | null>(null);
   /* El orden de cada cuadro va en el link: ?orden-arqueos y ?orden-retiros. */
   const tablaArqueos = useTablaURL("arqueos", { clave: "fecha", desc: true }, ["fecha", "total", "esperado", "dif", "por"]);
-  const tablaRetiros = useTablaURL("retiros", { clave: "fecha", desc: true }, ["fecha", "concepto", "monto"]);
+  const tablaRetiros = useTablaURL("retiros", { clave: "fecha", desc: true }, ["fecha", "cuenta", "monto", "concepto"]);
 
   const ultimo = ultimoArqueo(e);
   const mov = useMemo(() => (ultimo ? cajaEsperada(e, ultimo, hoyIso()) : null), [e, ultimo]);
@@ -86,6 +94,7 @@ export function CajaVista({ embebido = false, rangoFijo }: {
     [e.gastos],
   );
   const anio = new Date().getFullYear();
+  const retiroVerGasto = retiroVer ? e.gastos.find((g) => g.id === retiroVer) ?? null : null;
   const retirosDelAnio = retiros.filter((g) => new Date(fechaDePago(g)).getFullYear() === anio).reduce((a, g) => a + g.monto, 0);
 
   return (
@@ -219,9 +228,18 @@ export function CajaVista({ embebido = false, rangoFijo }: {
           orden={tablaRetiros.orden} onOrden={tablaRetiros.onOrden}
           columnas={[
             { clave: "fecha", titulo: "Fecha", tipo: "primary", orden: (g) => fechaDePago(g), celda: (g) => fechaLarga(fechaDePago(g)) },
-            { clave: "concepto", titulo: "Concepto", tipo: "secondary", orden: (g) => g.concepto, celda: (g) => g.concepto },
+            /* La cuenta y el monto primero: «Retiro de beneficios» es casi siempre el mismo y en el celular no queda lugar para todo. */
+            { clave: "cuenta", titulo: "Cuenta", tipo: "secondary", orden: (g) => cuentaDelRetiro(g, e.procesadores), celda: (g) => cuentaDelRetiro(g, e.procesadores) },
             { clave: "monto", titulo: "Monto", tipo: "num", orden: (g) => g.monto, celda: (g) => M(g.monto, 2) },
+            { clave: "concepto", titulo: "Concepto", tipo: "secondary", orden: (g) => g.concepto, celda: (g) => g.concepto },
           ]}
+          onFila={(g) => setRetiroVer(g.id)} etiquetaFila={(g) => `Ver el retiro del ${fechaLarga(fechaDePago(g))} de ${cuentaDelRetiro(g, e.procesadores)}`}
+          acciones={(g) => (
+            <>
+              <IconButton etiqueta="Editar" onClick={() => setRetiroEditar(g)}><Pencil size={15} /></IconButton>
+              <IconButton etiqueta="Eliminar" onClick={() => setRetiroBorrar(g)}><Trash2 size={15} /></IconButton>
+            </>
+          )}
           vacio={<p className="t-sm t-muted" style={{ padding: 16 }}>Sin retiros cargados.</p>}
         />
       </Card>}
@@ -250,6 +268,32 @@ export function CajaVista({ embebido = false, rangoFijo }: {
         />
       )}
       {retirando && <NuevoRetiro e={e} onCerrar={() => setRetirando(false)} onListo={() => { setRetirando(false); toast("Retiro registrado."); }} />}
+      {retiroVerGasto && !retiroEditar && (
+        <FichaGasto
+          gasto={retiroVerGasto} e={e}
+          onCerrar={() => setRetiroVer(null)}
+          onEditar={() => setRetiroEditar(retiroVerGasto)}
+          onBorrar={() => setRetiroBorrar(retiroVerGasto)}
+        />
+      )}
+      {retiroEditar && (
+        <AsistenteGasto
+          gasto={retiroEditar}
+          onCerrar={() => setRetiroEditar(null)}
+          onListo={() => { setRetiroEditar(null); toast("Retiro actualizado."); }}
+        />
+      )}
+      <Confirmar
+        abierto={retiroBorrar !== null} onCerrar={() => setRetiroBorrar(null)} confirmarTexto="Eliminar el retiro"
+        titulo="¿Eliminar este retiro?"
+        texto={retiroBorrar ? cartelDeBorrarRetiro(retiroBorrar, e.procesadores).texto : ""}
+        onConfirmar={() => {
+          if (!retiroBorrar) return;
+          acciones.eliminar("gastos", retiroBorrar.id, retiroBorrar.concepto);
+          if (retiroVer === retiroBorrar.id) setRetiroVer(null);
+          toast("Retiro eliminado.");
+        }}
+      />
       {ver && <VerArqueo e={e} a={ver} onCerrar={() => setVer(null)} />}
       <Confirmar
         abierto={borrar !== null} onCerrar={() => setBorrar(null)} confirmarTexto="Borrar el arqueo"
@@ -885,6 +929,14 @@ function NuevoRetiro({ e, onCerrar, onListo }: { e: EstadoApp; onCerrar: () => v
   const [cuenta, setCuenta] = useState("");
   const [concepto, setConcepto] = useState("Retiro de beneficios");
   const n = leerMonto(monto);
+  /* Un retiro igual (mismo monto, a pocos días, en cualquier cuenta): hay que decir que es otro para registrarlo. */
+  const parecidos = useMemo(
+    () => retirosParecidos(e.gastos, { monto: n, fecha: new Date(`${dia}T15:00:00.000Z`).toISOString() }),
+    [e.gastos, n, dia],
+  );
+  const claveParecidos = parecidos.map((g) => g.id).join(",");
+  const [confirmadoDe, setConfirmadoDe] = useState("");
+  const confirmado = claveParecidos !== "" && confirmadoDe === claveParecidos;
   function guardar() {
     const g: Gasto = {
       id: nuevoId("gas"), categoria: "Retiro de beneficios", grupo: "retiro", concepto: concepto.trim() || "Retiro de beneficios",
@@ -897,7 +949,7 @@ function NuevoRetiro({ e, onCerrar, onListo }: { e: EstadoApp; onCerrar: () => v
   }
   return (
     <ModalForm
-      abierto onCerrar={onCerrar} onGuardar={guardar} guardarTexto="Registrar retiro" puedeGuardar={n > 0}
+      abierto onCerrar={onCerrar} onGuardar={guardar} guardarTexto="Registrar retiro" puedeGuardar={n > 0 && (parecidos.length === 0 || confirmado)}
       titulo="Retiro del dueño" sub="Plata que sacás de la caja del negocio. No es un gasto: no resta del profit, sí de la caja."
     >
       <div className="form-grid">
@@ -909,6 +961,7 @@ function NuevoRetiro({ e, onCerrar, onListo }: { e: EstadoApp; onCerrar: () => v
         </Field>
         <Field label="Concepto"><Input value={concepto} onChange={(ev) => setConcepto(ev.target.value)} /></Field>
       </div>
+      <AvisoRetiroParecido e={e} parecidos={parecidos} confirmado={confirmado} onConfirmar={(si) => setConfirmadoDe(si ? claveParecidos : "")} />
     </ModalForm>
   );
 }
