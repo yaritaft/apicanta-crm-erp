@@ -72,6 +72,9 @@
 .wa-panel__conexion--danger { color: var(--danger); border-color: var(--danger); }
 .wa-panel__conexion--danger .wa-panel__punto { background: var(--danger); }
 .wa-panel__aviso { margin: 0; padding: var(--space-3) var(--space-4); border-radius: var(--radius-md); background: var(--warning-soft, var(--surface-200)); border: 1px solid var(--warning); color: var(--ink); font-size: 13.5px; line-height: 20px; }
+.wa-accion { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+.wa-accion__sin-permiso { display: inline-flex; align-items: center; gap: 6px; }
+.wa-panel .wa-accion { margin-top: calc(var(--space-2) * -1); }
 
 .wa-panel__cifras { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-3); }
 .wa-cifra {

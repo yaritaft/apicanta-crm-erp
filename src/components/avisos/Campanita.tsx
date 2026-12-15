@@ -12,6 +12,7 @@ import { useAcceso } from "@/lib/acceso";
 import { useEstado } from "@/lib/store";
 import { personaDe } from "@/lib/persona";
 import { fotoDe, mapaDeFotos } from "@/lib/fotos-perfil";
+import { TIPO_AVISO_LECTOR } from "@/lib/whatsapp-vigia";
 import { alCambiarAvisos, dondeEs, hace, hojaDelAviso, marcarEnLista, mesDeAvisoOrigen, sinLeer, sumarAviso, TIPO_AVISO_ORIGEN, type Aviso } from "@/lib/avisos";
 import { leerAvisos, marcarLeidos, marcarTodosLeidos } from "./avisos-nube";
 import "./avisos.css";
@@ -127,6 +128,8 @@ export function Campanita() {
     if (a.tipo === "reporte-semanal") { router.push("/reportes?seccion=alumnos"); return; }
     /* Al token de Meta le falta un permiso (lib/meta-permisos.ts): la lista y los pasos están en la conexión. */
     if (a.tipo === "meta") { router.push("/ajustes?seccion=integraciones"); return; }
+    /* El lector de WhatsApp se cayó o perdió la vinculación (lib/whatsapp-vigia.ts): el código para vincularlo está en Ajustes → WhatsApp. */
+    if (a.tipo === TIPO_AVISO_LECTOR) { router.push("/ajustes?seccion=whatsapp"); return; }
     /* Las grabaciones de Fathom que no llegan: quien puede, ve la lista por closer en Ajustes; el closer, sus llamadas en la Agenda. */
     if (a.tipo === "fathom") { router.push(esDueno ? "/ajustes?seccion=integraciones" : "/agenda"); return; }
     /* Finanzas pide conciliar el origen de un mes: lleva a esa lista, en el panel de quien la resuelve. */

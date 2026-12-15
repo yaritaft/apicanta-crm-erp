@@ -240,6 +240,7 @@ export function WhatsappLector() {
                       <li>Cuando se conecta, el código desaparece y acá dice «Conectado».</li>
                     </ol>
                     <p className="t-sm t-subtle">El código se renueva solo cada pocos segundos: dejá esta pantalla abierta hasta que se conecte.</p>
+                    <p className="t-sm t-subtle">Lo tiene que escanear quien tenga el teléfono del número del lector. Si no sos vos, compartile esta pantalla en una videollamada y que lo escanee desde ahí.</p>
                     <p className="wa-qr__cuidado"><Lock size={14} aria-hidden /> Este código da acceso a ese WhatsApp. No lo compartas ni le saques una captura.</p>
                     {datos.qrSinTabla && (
                       <p className="t-sm" style={{ color: "var(--warning)" }}>

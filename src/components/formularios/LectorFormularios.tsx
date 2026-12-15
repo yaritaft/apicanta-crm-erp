@@ -6,6 +6,7 @@ import { Check, Copy, Download, MessageCircle } from "lucide-react";
 import { Badge, Button, Card } from "@/components/ui/ui";
 import { useToast } from "@/components/ui/Toast";
 import { InfoMetrica } from "@/components/ui/InfoMetrica";
+import { AccionVincularLector } from "@/components/webinars/AccionVincularLector";
 import { useEstadoDelLector } from "@/components/webinars/EstadoLector";
 import { useAcceso } from "@/lib/acceso";
 import { fecha, num, pct } from "@/lib/format";
@@ -227,6 +228,7 @@ export function BarraDelLector({ lector, registros, visibles, filtro, onFiltro, 
       </div>
 
       {conexion.aviso && <p className="wa-panel__aviso" role="status">{conexion.aviso}</p>}
+      <AccionVincularLector estado={estado} />
 
       {/* Los números son los filtros: un clic en uno deja en la tabla sólo a esas personas, otro clic lo saca. */}
       <div className="wa-panel__cifras" role="group" aria-label="Según WhatsApp">

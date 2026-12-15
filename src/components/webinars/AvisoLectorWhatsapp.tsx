@@ -23,8 +23,8 @@ const textos = (puedeVincular: boolean): Partial<Record<TipoEstadoLector, [strin
   "esperando-qr": [
     "El lector de WhatsApp necesita que lo vuelvan a vincular",
     puedeVincular
-      ? "Entrá a Ajustes → WhatsApp y escaneá el código QR con el teléfono del número del lector. "
-      : "Hay que escanear un código QR con el teléfono del número del lector: avisale a un dueño. ",
+      ? "Lo arregla quien tenga el teléfono del número del lector: entrá a Ajustes → WhatsApp y escaneá el código QR con WhatsApp → Dispositivos vinculados. "
+      : "Lo arregla quien tenga el teléfono del número del lector, escaneando un código QR que sólo ve un dueño: avisale que abra Ajustes → WhatsApp. ",
   ],
   "reconectando": ["El lector de WhatsApp no logra reconectarse", "El servidor está prendido, pero WhatsApp no lo deja conectar. "],
   "cerrado": ["El lector de WhatsApp perdió la sesión", "Hay que revisar el servidor del lector. "],

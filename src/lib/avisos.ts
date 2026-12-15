@@ -74,6 +74,7 @@ export const dondeEs = (a: Pick<Aviso, "persona"> & Partial<Pick<Aviso, "tipo">>
     : a.tipo === "testimonio-pendiente" ? "Testimonio sin completar · se resuelve en tu panel"
     : a.tipo === "resell-pendiente" ? "Llamada de resell sin cerrar · se resuelve en tu panel"
     : a.tipo === "wisboo" ? "Alumnos · Wisboo"
+    : a.tipo === "whatsapp-lector" ? "Ajustes · WhatsApp"
     : a.tipo === "reporte-semanal" ? "Formularios de alumnos" : a.tipo === "fathom" ? "Grabaciones de Fathom" : a.tipo === "meta" ? "Ajustes · Formularios de Meta" : a.tipo === "calendly" ? "Formulario de agenda (Calendly)" : "En el chat de una ficha";
 
 /** Un aviso nuevo en la lista: arriba, sin repetir (llega por Realtime y también al volver a leer). */

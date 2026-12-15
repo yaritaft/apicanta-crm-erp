@@ -371,6 +371,21 @@ export function duracionTexto(min: number): string {
   return `${Math.round(h / 24)} días`;
 }
 
+const dosCifras = (n: number) => String(n).padStart(2, "0");
+const partesAr = (ms: number) => {
+  const d = new Date(ms - 3 * 60 * MIN);
+  return { dia: `${d.getUTCFullYear()}-${dosCifras(d.getUTCMonth() + 1)}-${dosCifras(d.getUTCDate())}`, hora: `${dosCifras(d.getUTCHours())}:${dosCifras(d.getUTCMinutes())}`, ddmm: `${dosCifras(d.getUTCDate())}/${dosCifras(d.getUTCMonth() + 1)}` };
+};
+
+/** «hoy a las 01:27», «ayer a las 23:10», «el 12/12 a las 01:27»: cuándo pasó algo, siempre en hora argentina (el servidor corre en UTC). */
+export function cuandoPasoTexto(iso: string, ahoraMs: number): string {
+  const t = Date.parse(iso);
+  if (!Number.isFinite(t)) return "";
+  const a = partesAr(t);
+  const dia = a.dia === partesAr(ahoraMs).dia ? "hoy" : a.dia === partesAr(ahoraMs - 24 * 60 * MIN).dia ? "ayer" : `el ${a.ddmm}`;
+  return `${dia} a las ${a.hora}`;
+}
+
 /** Cómo está el lector, a partir de su último latido. */
 export function estadoDelLector(l: LatidoLector | null | undefined, ahora: number = Date.now()): EstadoLector {
   if (!l) {
@@ -407,16 +422,21 @@ export function estadoDelLector(l: LatidoLector | null | undefined, ahora: numbe
   const sinWhatsapp = Number.isFinite(referencia) ? Math.max(0, Math.floor((ahora - referencia) / MIN)) : 0;
   const alarma = sinWhatsapp > ALARMA_DESDE_MIN;
   const tono = alarma ? "danger" : "warning";
+  /* Cuándo dejó de estar conectado: sólo si alguna vez lo estuvo (si no, es la primera vinculación). */
+  const corte = l.ultimaConexion && Number.isFinite(Date.parse(l.ultimaConexion)) ? l.ultimaConexion : null;
+  const desdeCuando = corte ? `${cuandoPasoTexto(corte, ahora)} (hace ${duracionTexto(sinWhatsapp)})` : "";
   if (conexion === "esperando_qr") {
     return {
       tipo: "esperando-qr", minutos: min, alarma, tono, titulo: "Esperando que lo escaneen",
-      detalle: "Hay que vincular el número del lector: se escanea un código QR con el teléfono de ese número, como al abrir WhatsApp Web.",
+      detalle: corte
+        ? `WhatsApp dejó de tener vinculado al número del lector ${desdeCuando}. Hay que vincularlo de nuevo: lo hace quien tenga el teléfono de ese número dedicado, escaneando un código QR (WhatsApp → Dispositivos vinculados), como al abrir WhatsApp Web. Mientras tanto «quién entró al grupo» no se actualiza.`
+        : "Hay que vincular el número del lector: se escanea un código QR con el teléfono de ese número, como al abrir WhatsApp Web.",
     };
   }
   if (conexion === "cerrado") {
     return {
       tipo: "cerrado", minutos: min, alarma, tono, titulo: "Sesión cerrada",
-      detalle: "WhatsApp cerró la sesión del lector y no pudo empezar otra sola. Hay que revisar el servidor: puede haber otra copia del lector usando el mismo número.",
+      detalle: `WhatsApp cerró la sesión del lector${corte ? ` ${desdeCuando}` : ""} y no pudo empezar otra sola. Hay que revisar el servidor: puede haber otra copia del lector usando el mismo número.`,
     };
   }
   return {
