@@ -67,7 +67,9 @@ sesión, el lector empieza otra vinculación solo y vuelve a mostrar el código 
 6. **Si WhatsApp cierra la sesión** (se desvinculó el dispositivo desde el teléfono), el lector mueve la carpeta `auth`
    a `auth.vieja` y empieza una vinculación nueva: queda `esperando_qr`. Si se vuelve a cerrar apenas empezada, no la
    mueve otra vez (esperaría tirar una vinculación a medias) y reintenta con espera creciente. También empieza una
-   vinculación nueva si WhatsApp cierra la conexión tres veces seguidas por una sesión rota (códigos 500 u 411).
+   vinculación nueva si WhatsApp cierra la conexión por una sesión rota (códigos 500 u 411) al menos tres veces seguidas
+   **y durante más de 15 minutos** sin una conexión estable en el medio: un 500 también lo manda WhatsApp cuando él mismo
+   anda mal (el 14/12/2026 pasó en un minuto), y en ese caso el lector reintenta con espera creciente y se recupera solo.
 7. **La hora de cada foto** es la de cuando se le pidió la lista a WhatsApp, no la de cuando se manda (entre una cosa
    y la otra pasan segundos): así la app ordena bien a quien entra o sale justo en el medio.
 
@@ -332,7 +334,7 @@ Si el código sale cortado, agrandá la ventana de la terminal.
 | `APP_URL tiene que empezar con https://` | La dirección de la app tiene que ser `https://` (`http://` sólo para localhost). |
 | `El modo simulado escribe grupos y teléfonos inventados…` | Es el freno de `--simulado`: probalo contra una app en tu compu, o agregá `--en-produccion` sabiendo que escribe de verdad. |
 | `WhatsApp rechazó la conexión (código 403)` | El número puede estar bloqueado. Mirá el teléfono y WhatsApp. El lector no insiste (seguir golpeando lo empeora); cuando lo resuelvas, `systemctl restart apicanta-whatsapp-lector`. |
-| `WhatsApp cerró la conexión 3 veces seguidas porque la sesión guardada no sirve` | Pasa con una sesión rota: el lector aparta `auth` en `auth.vieja` y pide escanear de nuevo en Ajustes → WhatsApp. |
+| `WhatsApp cerró la conexión 3 veces seguidas durante N minutos porque la sesión guardada no sirve` | Pasa con una sesión rota durante más de 15 minutos: el lector aparta `auth` en `auth.vieja` y pide escanear de nuevo en Ajustes → WhatsApp. Antes de escanear, probá recuperar la sesión: `systemctl stop apicanta-whatsapp-lector; mv auth auth.nueva; cp -a auth.vieja auth; chown -R lector:lector auth; systemctl start apicanta-whatsapp-lector`; si conecta, no hace falta escanear. |
 | `la app no aplicó la foto (…)` o `…el aviso (…)` | Informativo: la app ya tenía algo más nuevo de ese grupo; no se reintenta. |
 | En la app: «Sin señal hace N minutos» | El servicio no está corriendo o el servidor no tiene internet. `systemctl status`. |
 | En la app: «Reconectando» que no termina | WhatsApp no lo deja conectar. Mirá los registros; si dura, puede pedir vincular de nuevo. |

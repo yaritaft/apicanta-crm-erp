@@ -47,8 +47,13 @@ const ESTABLE_MS = 60_000;
 /* «Reiniciá la conexión» (515) pasa una vez después de vincular. Si se repite, las primeras veces se atienden con
    poca espera y después se trata como una falla (con espera creciente). */
 const ESPERAS_DE_REINICIO_MS = [0, 1000, 3000];
-/* Cierres seguidos por sesión rota (500 o 411) antes de empezar una vinculación nueva. */
+/* Cierres seguidos por sesión rota (500 o 411) antes de empezar una vinculación nueva… */
 const CIERRES_DE_SESION_ROTA = 3;
+/* …y cuánto tiempo tienen que llevar así, sin una conexión estable en el medio. Un 500 también lo manda WhatsApp
+   cuando él mismo anda mal (el 14/12/2026 dio 503 y 500 durante un minuto y el lector tiró una sesión sana: hubo que
+   recuperarla a mano). Una sesión realmente rota sigue rota pasados los 15 minutos; una caída de WhatsApp no. Cuando
+   WhatsApp de verdad cierra la sesión manda 401 (loggedOut), que se atiende al instante. */
+const SESION_ROTA_DESDE_MS = 15 * 60_000;
 /* La versión de WhatsApp Web que pide Baileys no cambia a cada rato: se consulta a lo sumo cada tanto. */
 const VERSION_VIGENTE_MS = 6 * 3_600_000;
 /* Al apagarlo, vaciar los avisos y mandar el último latido tienen tope: systemd mata a los 30 segundos y, a mitad de
@@ -92,6 +97,8 @@ export function crearLector({
     vivaDesde: null,
     /** Reinicios (515) y cierres por sesión rota (500 / 411) seguidos, sin una conexión estable en el medio. */
     reinicios: 0, cierresDeSesion: 0,
+    /** Cuándo (ms) fue el primero de esos cierres por sesión rota; null si la racha está en cero. */
+    primerCierreDeSesion: null,
   };
   let versionDeBaileys = null;   // { version, en }: la última que se pidió
   const conectado = () => estado.conexion === 'conectado';
@@ -355,7 +362,7 @@ export function crearLector({
     }
     estado.ultimaRotacion = ahora().getTime();
     /* Una vinculación nueva: la cuenta de fallas vuelve a cero. */
-    estado.intento = 0; estado.reinicios = 0; estado.cierresDeSesion = 0;
+    estado.intento = 0; estado.reinicios = 0; estado.cierresDeSesion = 0; estado.primerCierreDeSesion = null;
     cambiarConexion('reconectando');
     programarReconexion({ fijaMs: 0 });
   }
@@ -376,7 +383,7 @@ export function crearLector({
       /* Si la conexión había aguantado, esta caída es nueva y la espera arranca de cero. Si se cae a los pocos segundos
          de abrir (o de recibir un código), una y otra vez, la espera sigue creciendo hasta el tope. */
       if (estado.vivaDesde !== null && ahora().getTime() - estado.vivaDesde >= ESTABLE_MS) {
-        estado.intento = 0; estado.reinicios = 0; estado.cierresDeSesion = 0;
+        estado.intento = 0; estado.reinicios = 0; estado.cierresDeSesion = 0; estado.primerCierreDeSesion = null;
       }
       estado.vivaDesde = null;
       const codigoDeCierre = lastDisconnect?.error?.output?.statusCode;
@@ -397,11 +404,15 @@ export function crearLector({
         return;
       }
       if (es(motivos.badSession) || es(motivos.multideviceMismatch)) {
-        /* Las llaves guardadas no sirven: no se arregla esperando. A la tercera seguida, se empieza una vinculación nueva. */
+        /* Puede ser que las llaves guardadas no sirvan, o que WhatsApp ande mal un rato. Se reintenta con espera creciente
+           y sólo si sigue así pasados SESION_ROTA_DESDE_MS (y al menos 3 cierres) se empieza una vinculación nueva. */
+        const ahoraMs = ahora().getTime();
         estado.cierresDeSesion += 1;
-        if (estado.cierresDeSesion >= CIERRES_DE_SESION_ROTA) {
-          log.warn(`WhatsApp cerró la conexión ${estado.cierresDeSesion} veces seguidas porque la sesión guardada no sirve (código ${codigoDeCierre}).`);
-          estado.cierresDeSesion = 0;
+        estado.primerCierreDeSesion ??= ahoraMs;
+        const llevaMs = ahoraMs - estado.primerCierreDeSesion;
+        if (estado.cierresDeSesion >= CIERRES_DE_SESION_ROTA && llevaMs >= SESION_ROTA_DESDE_MS) {
+          log.warn(`WhatsApp cerró la conexión ${estado.cierresDeSesion} veces seguidas durante ${Math.round(llevaMs / 60_000)} minutos porque la sesión guardada no sirve (código ${codigoDeCierre}).`);
+          estado.cierresDeSesion = 0; estado.primerCierreDeSesion = null;
           await reiniciarVinculacion();
           return;
         }

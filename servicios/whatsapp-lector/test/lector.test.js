@@ -849,18 +849,39 @@ test('sesión rota (500 o 411) tres veces seguidas: se empieza una vinculación 
   await emitir(a, 'connection.update', { connection: 'open' });
   await a.r.avanzar(61_000);
   await emitir(a, 'connection.update', cierre(500));
-  await a.r.avanzar(300_000);
+  await a.r.avanzar(500_000);
   assert.equal(a.movidas.length, 0);
 
-  /* Dos más sin aguantar, y la tercera seguida. */
+  /* Dos más sin aguantar, y la tercera seguida, ya pasados los 15 minutos de la primera. */
   await emitir(a, 'connection.update', cierre(411));
-  await a.r.avanzar(300_000);
+  await a.r.avanzar(500_000);
   await emitir(a, 'connection.update', cierre(500));
   assert.deepEqual(a.movidas, ['./auth-de-prueba'], 'aparta la sesión que no sirve');
   assert.ok(a.lineas.some(([n, m]) => n === 'warn' && /3 veces seguidas/.test(m)));
   await a.r.avanzar(0);
   await emitir(a, 'connection.update', { qr: 'CODIGO-NUEVO' }, socket(a));
   assert.equal(a.lector.estado().conexion, 'esperando_qr', 'y queda esperando que lo escaneen');
+});
+
+test('una caída de WhatsApp (500 tres veces en menos de un minuto, como el 14/12) NO aparta la sesión: reintenta y se recupera sola', async () => {
+  const a = armar();
+  await abrir(a);
+  await emitir(a, 'connection.update', cierre(503));
+  await a.r.avanzar(9_000);
+  await emitir(a, 'connection.update', cierre(500));
+  await a.r.avanzar(24_000);
+  await emitir(a, 'connection.update', cierre(500));
+  await a.r.avanzar(30_000);
+  await emitir(a, 'connection.update', cierre(500));
+  assert.equal(a.movidas.length, 0, 'tres 500 en menos de un minuto no tiran la sesión');
+  assert.ok(!a.lineas.some(([, m]) => /auth\.vieja/.test(m)), 'ni lo anuncia');
+  assert.ok(a.lineas.some(([n, m]) => n === 'warn' && /Se cortó la conexión con WhatsApp \(código 500\)/.test(m)), 'lo trata como un corte común');
+  assert.equal(a.lector.estado().conexion, 'reconectando');
+  /* Se pasa la caída: vuelve a abrir con la misma sesión, sin QR de por medio. */
+  await a.r.avanzar(300_000);
+  await emitir(a, 'connection.update', { connection: 'open' });
+  assert.equal(a.lector.estado().conexion, 'conectado');
+  assert.equal(a.movidas.length, 0);
 });
 
 test('al apagarlo con la app sin contestar, no espera más de unos segundos y cierra el socket', async () => {
