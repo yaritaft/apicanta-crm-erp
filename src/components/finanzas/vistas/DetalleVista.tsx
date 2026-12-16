@@ -19,6 +19,7 @@ import { cartelDeBorrarRetiro } from "@/lib/retiros";
 import { AsistenteGasto } from "@/components/finanzas/AsistenteGasto";
 import { GastosFijos } from "@/components/finanzas/GastosFijos";
 import { SoftwareVista } from "@/components/finanzas/SoftwareVista";
+import { CeldaNotasCobro, NotasDeCobro } from "@/components/finanzas/NotasDeCobro";
 import { cobrosTrasLaBaja } from "@/lib/software";
 import { ListaDevoluciones } from "@/components/finanzas/ListaDevoluciones";
 import { llamadasEnDevolucionSinCargar } from "@/lib/devoluciones";
@@ -40,7 +41,8 @@ import { SIN_CLOSER } from "@/lib/buscar-cliente";
 import { useAbrirFicha } from "@/components/ficha/abrir";
 import { CobrosProcesador, PARAMS_PROCESADORES } from "@/components/finanzas/CobrosProcesador";
 import { CuadroComisiones } from "@/components/finanzas/CuadroComisiones";
-import { useNivelAcceso } from "@/lib/acceso";
+import { useAcceso, useNivelAcceso } from "@/lib/acceso";
+import { puedeEditar } from "@/lib/permisos";
 import { reglaDeCierre } from "@/lib/cierre-del-dia";
 import { Telefono } from "@/components/ui/Telefono";
 import { contactoDeVenta, cuotasQuePagaronVencidas, textoDeSeguimiento, tonoDeSeguimiento } from "@/lib/cobranza-seguimiento";
@@ -85,6 +87,7 @@ export function DetalleVista({ embebido = false, seccion: seccionFija, rangoFijo
   /* El asistente abierto: con un gasto edita, con null carga uno nuevo. */
   const [asistente, setAsistente] = useState<{ gasto: Gasto | null } | null>(null);
   const [verId, setVerId] = useState<string | null>(null);
+  const [notasDe, setNotasDe] = useState<string | null>(null);
   /* Los gastos fijos que ya le tocaba pagar y nadie aprobó (lib/gastos-recurrentes). */
   const fijosPorAprobar = useMemo(() => cuantosFaltan(e, new Date().toISOString()), [e.gastos, e.gastosRecurrentes, e.equipo, e.honorarios]); // eslint-disable-line react-hooks/exhaustive-deps
   const [borrar, setBorrar] = useState<Gasto | null>(null);
@@ -173,6 +176,7 @@ export function DetalleVista({ embebido = false, seccion: seccionFija, rangoFijo
   const tablaCobros = useTablaURL("", { clave: "dias", desc: true }, ["contacto", "servicio", "cuota", "vence", "dias", "closer", "saldo"]);
   const tablaComisiones = useTablaURL("", { clave: "cobrado", desc: true }, ["closer", "servicio", "cobrado", "neto", "tasa", "comiCloser", "comiDir"]);
   const { esDueno } = useNivelAcceso();
+  const { acceso } = useAcceso();
   const setRef = useMemo(() => comisionesSetterYReferidor(e, mes), [e, mes]);
 
   return (
@@ -335,6 +339,12 @@ export function DetalleVista({ embebido = false, seccion: seccionFija, rangoFijo
                   },
                 },
                 {
+                  /* La bitácora del cobro (Aldana, 15/12): la última nota y, al tocarla, todas y una nueva. */
+                  clave: "notas", titulo: "Notas", tipo: "secondary",
+                  orden: (c) => e.cuotas.find((x) => x.id === c.cuotaId)?.notasCobro?.reduce((m, n) => (n.en > m ? n.en : m), "") ?? "",
+                  celda: (c) => <CeldaNotasCobro cuota={e.cuotas.find((x) => x.id === c.cuotaId)} onAbrir={() => setNotasDe(c.cuotaId)} />,
+                },
+                {
                   clave: "saldo", titulo: "Saldo", tipo: "num", orden: (c) => c.saldo, celda: (c) => M(c.saldo, 2),
                   pie: <strong className="t-num">{M(moraVista.saldo, 2)}</strong>,
                   info: {
@@ -489,6 +499,16 @@ export function DetalleVista({ embebido = false, seccion: seccionFija, rangoFijo
           </div>
         </div>
       )}
+
+      {notasDe && (() => {
+        const c = e.cuotas.find((x) => x.id === notasDe);
+        const v = c ? e.ventas.find((x) => x.id === c.ventaId) : undefined;
+        return (
+          <NotasDeCobro cuotaId={notasDe} puede={puedeEditar(acceso, "cuotas")} onCerrar={() => setNotasDe(null)}
+            titulo={`Notas · ${v?.contactoNombre ?? "Cuota"}`}
+            sub={c ? `${c.esReserva ? "Reserva" : `Cuota ${c.numero}`} · ${nombreServicio(v?.productoId) ?? "—"}` : undefined} />
+        );
+      })()}
 
       {/* ---------------- Ficha, alta y edición de gastos ---------------- */}
       {gVista && !asistente && (

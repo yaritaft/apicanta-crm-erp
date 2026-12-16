@@ -1,9 +1,10 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { AlertTriangle, Check } from "lucide-react";
+import { AlertTriangle, Check, MessageSquareText } from "lucide-react";
 import { Badge, Select } from "@/components/ui/ui";
 import { Telefono } from "@/components/ui/Telefono";
+import { NotasDeCobro, ultimaNotaCobro } from "@/components/finanzas/NotasDeCobro";
 import { useAbrirFicha } from "@/components/ficha/abrir";
 import { useAcceso } from "@/lib/acceso";
 import { puedeEditar } from "@/lib/permisos";
@@ -85,6 +86,9 @@ function FilaVencida({ f, puede, producto, ahora }: { f: FilaDeCobranza; puede: 
   const abrirFicha = useAbrirFicha();
   const seg = f.cuota.seguimientoCobro;
   const v = f.vencida;
+  const [notas, setNotas] = useState(false);
+  const nNotas = f.cuota.notasCobro?.length ?? 0;
+  const ultima = ultimaNotaCobro(f.cuota);
   return (
     <li className={`mp-cobranza__fila${v.diasAtraso >= 15 ? " mp-cobranza__fila--roja" : ""}`}>
       <div className="mp-cobranza__quien">
@@ -95,6 +99,11 @@ function FilaVencida({ f, puede, producto, ahora }: { f: FilaDeCobranza; puede: 
       </div>
       <div className="mp-cobranza__acciones">
         <Telefono valor={f.telefono} pais={f.pais} vacio="Sin teléfono cargado" />
+        {/* La bitácora del cobro (Aldana, 15/12): la misma que ve Finanzas. */}
+        <button type="button" className="link t-sm mp-cobranza__notas" onClick={() => setNotas(true)}
+          title={ultima ? `Última: ${ultima.texto}` : undefined}>
+          <MessageSquareText size={14} aria-hidden /> {nNotas ? `Notas · ${nNotas}` : "Anotar"}
+        </button>
         {puede ? (
           <>
             <div className="mp-cobranza__estado">
@@ -121,6 +130,10 @@ function FilaVencida({ f, puede, producto, ahora }: { f: FilaDeCobranza; puede: 
           {/* La base le avisa a Customer Success apenas se marca (supabase/baja-por-falta-de-pago.sql): que el closer sepa que llegó. */}
           {seg.estado === "baja" && " · le avisamos a Servicio para el outboarding"}
         </span>
+      )}
+      {notas && (
+        <NotasDeCobro cuotaId={f.cuota.id} puede={puede} onCerrar={() => setNotas(false)}
+          titulo={`Notas · ${f.venta.contactoNombre}`} sub={`${f.cuota.esReserva ? "Reserva" : `Cuota ${f.cuota.numero}`} · ${producto}`} />
       )}
     </li>
   );

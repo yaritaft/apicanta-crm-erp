@@ -1502,6 +1502,17 @@ export interface Cuota {
   /* Cómo va el cobro de una cuota vencida: lo marca quien la va a cobrar (el closer) y lo ve Finanzas
      (Aldana, 28/10: «un estado de contactado / no responde / dar de baja por falta de pago»). */
   seguimientoCobro?: SeguimientoCobro;
+  /* La bitácora del cobro (Aldana, 15/12: «dejar notas en la lista de cuotas vencidas, así voy dejando asentado en qué estado
+     está cada uno»). Se suman, no se pisan: cada nota con quién y cuándo. La escriben Finanzas y el closer. */
+  notasCobro?: NotaCobro[];
+}
+
+export interface NotaCobro {
+  id: ID;
+  texto: string;
+  /* Quién la escribió y cuándo (ISO). */
+  por: string;
+  en: string;
 }
 
 export type EstadoSeguimientoCobro = "contactado" | "no-responde" | "baja";

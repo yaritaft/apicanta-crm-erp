@@ -330,3 +330,23 @@ button.fz-linea:hover { background: var(--surface-200); }
 .sw-cifra[data-tono="mal"] { border-color: var(--danger); }
 .sw-cifra[data-tono="mal"] .sw-cifra__num { color: var(--danger); }
 @media (max-width: 640px) { .sw-cifras { grid-template-columns: 1fr; } }
+
+/* ---------- Notas del cobro de una cuota vencida (NotasDeCobro.tsx) ---------- */
+.notas-cobro__celda {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; max-width: 240px;
+  background: none; border: 0; padding: 4px 6px; margin: -4px -6px; border-radius: var(--radius-sm, 6px);
+  color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.notas-cobro__celda:hover { background: var(--surface-300); }
+.notas-cobro__celda:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+.notas-cobro__celda .t-subtle { display: inline-flex; align-items: center; gap: 6px; }
+.notas-cobro__texto { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+.notas-cobro { display: flex; flex-direction: column; gap: 16px; }
+.notas-cobro__marca { margin: 0; }
+.notas-cobro__nueva { display: flex; flex-direction: column; gap: 8px; }
+.notas-cobro__boton { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.notas-cobro__lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; max-height: 360px; overflow-y: auto; }
+.notas-cobro__nota { border: 1px solid var(--border-strong); border-radius: var(--radius-md, 10px); padding: 10px 12px; background: var(--surface-200); }
+.notas-cobro__cuerpo { margin: 0 0 6px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
+.notas-cobro__pie { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; }
+.mp-cobranza__notas { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }

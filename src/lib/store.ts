@@ -15,7 +15,7 @@ import { resellNormal, retiroDelTestimonioAgendado, seguimientoCompleto, siguien
 import { revisionCvNormal } from "./revision-cv";
 import type { BajaSoftware, PagadoPorFuera } from "./types";
 import { cierrePorFuera, tienePagadoPorFuera } from "./pagado-por-fuera";
-import type { EsquemaPago, EstadoSeguimientoCobro, SeguimientoCobro, EstadoTraspaso, EtapaServicio, ExtraLiquidacion, Gasto, GastoRecurrente, ID as IdMiembro, Liquidacion, MiembroEquipo, ResultadoLiquidacion, TipoCuenta, Traspaso } from "./types";
+import type { EsquemaPago, EstadoSeguimientoCobro, NotaCobro, SeguimientoCobro, EstadoTraspaso, EtapaServicio, ExtraLiquidacion, Gasto, GastoRecurrente, ID as IdMiembro, Liquidacion, MiembroEquipo, ResultadoLiquidacion, TipoCuenta, Traspaso } from "./types";
 import { alDesmarcar, gastoDelPago, type PagoARegistrar } from "./pagos-liquidacion";
 import { cobroDeLaLlegada, conciliarPuntas, esMotivoDeMovimiento, motivoDelMovimiento, paseDelCobro, paseDelDeposito, paseDesdeCobro, porQueNoEsMovimiento, rutaDe, type Punta } from "./traspasos";
 import { gastoAprobado, loPagaLaLiquidacion, plantillasDesdeGastos } from "./gastos-recurrentes";
@@ -364,6 +364,8 @@ if (nube && typeof window !== "undefined") {
 const quienSoy = (e: EstadoApp): string => correoDeSesion ?? (e.ajustes.responsable || "Apicanta");
 /* Quién firma la actividad: quien entró (control-cobros.ts → quienFirma). */
 const firma = (e: EstadoApp): string => quienFirma(e.equipo, correoDeSesion, nombreEnAccesos, e.ajustes.responsable);
+/** Con qué nombre firma la sesión las notas y marcas (para saber cuáles son propias). */
+export const miFirma = (e: EstadoApp): string => firma(e);
 /* Cómo se lee en la actividad: el nombre que tiene en Equipo, no el correo. */
 const nombreDeQuien = (e: EstadoApp, por: string): string => quienEs(e.equipo, por) || por;
 /* Los cobros que se cargan en esta sesión llevan quién los cargó. */
@@ -1743,6 +1745,36 @@ export const acciones = {
     guardar({ ...e, cuotas, actividad: act });
     empujar({ tipo: "update", tabla: "cuotas", ids: [cuotaId], cambios: { seguimientoCobro: seguimiento ?? null } });
     empujar({ tipo: "upsert", tabla: "actividad", filas: [nuevo] });
+  },
+
+  /* Una nota en la bitácora del cobro de una cuota (Aldana, 15/12). Se suma a las anteriores; queda en la actividad de la venta. */
+  anotarCobro(cuotaId: ID, texto: string): NotaCobro | null {
+    const t = texto.trim();
+    const e = snapshot();
+    const c = e.cuotas.find((x) => x.id === cuotaId);
+    if (!c || !t) return null;
+    const nota: NotaCobro = { id: nuevoId("nc"), texto: t.slice(0, 1000), por: firma(e), en: ahora() };
+    const notasCobro = [...(c.notasCobro ?? []), nota];
+    const venta = e.ventas.find((v) => v.id === c.ventaId);
+    const nombre = c.esReserva ? "la reserva" : `la cuota ${c.numero}`;
+    const cuotas = e.cuotas.map((x) => (x.id === cuotaId ? { ...x, notasCobro } : x));
+    const { lista: act, nuevo } = registrar(e, "transaccion", c.ventaId, venta?.contactoNombre ?? "Venta", "actualizo", `Nota del cobro de ${nombre}: ${nota.texto}`);
+    guardar({ ...e, cuotas, actividad: act });
+    empujar({ tipo: "update", tabla: "cuotas", ids: [cuotaId], cambios: { notasCobro } });
+    empujar({ tipo: "upsert", tabla: "actividad", filas: [nuevo] });
+    return nota;
+  },
+
+  /* Borrar una nota propia de la bitácora del cobro (la de otro no: es lo que quedó asentado). */
+  borrarNotaCobro(cuotaId: ID, notaId: ID) {
+    const e = snapshot();
+    const c = e.cuotas.find((x) => x.id === cuotaId);
+    const nota = c?.notasCobro?.find((n) => n.id === notaId);
+    if (!c || !nota || nota.por !== firma(e)) return;
+    const notasCobro = (c.notasCobro ?? []).filter((n) => n.id !== notaId);
+    const cuotas = e.cuotas.map((x) => (x.id === cuotaId ? { ...x, notasCobro } : x));
+    guardar({ ...e, cuotas });
+    empujar({ tipo: "update", tabla: "cuotas", ids: [cuotaId], cambios: { notasCobro } });
   },
 
   /* Cambiar el plan de pagos de una venta (Aldana, 28/10: el cliente que pagaba en dos cuotas va a pagar en tres). Lo que falta
