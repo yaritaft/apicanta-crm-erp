@@ -1,10 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  aplicarEscritura, coincideCliente, COLUMNAS_CLIENTES, escrituraCliente, filasClientes, filasResells, filasTestimonios,
+  aplicarEscritura, coincideCliente, COLUMNAS_CLIENTES, COLUMNAS_RESELLS, escrituraCliente, filasClientes, filasResells, filasTestimonios,
   LISTAS_POR_DEFECTO, listasCs, MOTOR_CLIENTES, MOTOR_RESELLS, MOTOR_TESTIMONIOS, planDePagoDe, programasDeTexto, reporteDeCliente,
   resellNormal, resumenClientes, seguimientoCompleto, siguienteNumero, sumarMeses, testimonioNormal, valorDeLista, valorEditableCliente,
-  VISIBLES_CLIENTES, type ClaveCliente, type FilaCliente,
+  VISIBLES_CLIENTES, type ClaveCliente, type FilaCliente, type FilaResell,
 } from "@/lib/clientes-cs";
 import { CONFIG_POR_DEFECTO, configSeguimiento, seguimientoVacio } from "@/lib/seguimiento";
 import { hoyDelNegocio, lunesDelDia, sumarDias } from "@/lib/reportes";
@@ -495,8 +495,24 @@ test("la agenda de resells muestra «Agendada» o «Cancelada» hasta que Custom
   assert.equal(filas[0].alumno?.id, "a1", "el mail es de un alumno (sin importar mayúsculas)");
   assert.equal(filas[1].alumno, undefined);
   assert.equal(filas[1].dia, "2026-10-07", "las 23:30 de Argentina todavía son el 7");
-  assert.equal(MOTOR_RESELLS.columnas.length, 16, "las 9 de Lili, la grabación (Mariano, 21/10), las del testimonio: si grabó, su link y el del pitch (Lili, 24/10), cuándo se agendó (26/10), qué falta para cerrarla (Mariano, 20/11) y cómo le fue en la mentoría (Santi, 04/12)");
+  assert.equal(MOTOR_RESELLS.columnas.length, 17, "las 9 de Lili, la grabación (Mariano, 21/10), las del testimonio: si grabó, su link y el del pitch (Lili, 24/10), cuándo se agendó (26/10), qué falta para cerrarla (Mariano, 20/11) y cómo le fue en la mentoría (Santi, 04/12) y si el alumno sigue activo o es baja (Lili, 16/12)");
   assert.equal(MOTOR_RESELLS.pasaFiltros(filas[2], { caso: { modo: "solo", valores: ["Sí"] } }), true);
   assert.equal(MOTOR_RESELLS.pasaFiltros(filas[0], { caso: { modo: "solo", valores: ["Sí"] } }), false);
   assert.deepEqual(MOTOR_RESELLS.ordenarFilas(filas, [{ clave: "cash", desc: true }]).map((f) => f.id), ["r3", "r1", "r2"], "lo sin cash, al final");
+});
+
+test("la agenda de resells dice si el alumno sigue activo o es baja (Lili, 16/12), con la regla de «Alumnos activos»", () => {
+  const col = COLUMNAS_RESELLS.find((c) => c.clave === "alumno")!;
+  const valor = (situacion?: FilaResell["situacion"]) => col.valores({ situacion } as FilaResell);
+  assert.deepEqual([valor("activo"), valor("baja"), valor("reserva"), valor(undefined)], [["Activo"], ["Baja"], ["Reserva"], ["No es alumno"]]);
+  const e = {
+    alumnos: [{ id: "a1", email: "ana@x.com", estado: "activo", ventaId: null }, { id: "a2", email: "beto@x.com", estado: "activo", ventaId: null }],
+    seguimientos: [{ alumnoId: "a2", followUp: "OUTBOARDING" }],
+    resells: [
+      { id: "r1", email: "ana@x.com", fechaHora: "2026-12-07T15:00:00Z", nombre: "Ana", closer: "Mariano", estado: "", cancelada: false },
+      { id: "r2", email: "beto@x.com", fechaHora: "2026-12-08T15:00:00Z", nombre: "Beto", closer: "Mariano", estado: "", cancelada: false },
+      { id: "r3", email: "nadie@x.com", fechaHora: "2026-12-09T15:00:00Z", nombre: "Nadie", closer: "Mariano", estado: "", cancelada: false },
+    ],
+  } as unknown as Parameters<typeof filasResells>[0];
+  assert.deepEqual(filasResells(e).map((f) => [f.id, f.situacion]), [["r1", "activo"], ["r2", "baja"], ["r3", undefined]]);
 });

@@ -250,7 +250,7 @@ export async function ingresarInvitado(
     estado, enlace: enlaceDe(ev), origen: "calendly",
     /* Lo que otras pantallas guardan en extra (la atribución a un webinar
        corregida a mano) no se borra al volver a traerla. */
-    creadoEn: inv.created_at, extra: { ...(antes?.extra ?? {}), ...(closer.pasada ? { pasada: closer.pasada } : {}) },
+    creadoEn: inv.created_at, extra: { ...(antes?.extra ?? {}), ...(closer.pasada ? { pasada: closer.pasada } : {}), ...quienCancelo(inv) },
     canal, utm, respuestas: qa.length ? qa : undefined, anfitrion: closer.anfitrion,
     calendlyEventoUri: ev.uri, calendlyInvitadoUri: inv.uri,
     reprogramadaDe: inv.old_invitee ? idSesionCalendly(inv.old_invitee) : undefined,
@@ -302,6 +302,18 @@ export async function ingresarInvitado(
   }
 
   return { sesionId, contactoId: contacto.id, leadId, contactoNuevo: !previo, leadNuevo, estado, resell };
+}
+
+/** Quién canceló, si Calendly lo dice (16/12, Lili: «saber si el alumno desistió»): el aviso de resell cancelado lo cuenta
+    (supabase/resells-avisos-cancelacion-16-12.sql). */
+export function quienCancelo(inv: Pick<InvitadoCalendly, "status" | "cancellation">): { canceladaPor?: string; canceloElInvitado?: boolean } {
+  const c = inv.status === "canceled" ? inv.cancellation : null;
+  if (!c) return {};
+  const por = String(c.canceled_by ?? "").trim();
+  return {
+    ...(por ? { canceladaPor: por } : {}),
+    ...(c.canceler_type === "invitee" || c.canceler_type === "host" ? { canceloElInvitado: c.canceler_type === "invitee" } : {}),
+  };
 }
 
 const hashCorto = (t: string) => createHash("sha1").update(t).digest("hex").slice(0, 10);

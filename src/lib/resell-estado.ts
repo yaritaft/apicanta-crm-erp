@@ -21,3 +21,8 @@ export const resellResuelto = (estado: string | null | undefined): boolean =>
 export const ESTADO_NO_SE_PRESENTO = "No se presentó";
 export const resellNoSePresento = (estado: string | null | undefined): boolean =>
   estadosDeResell(estado).some((x) => sinTildesResell(x) === "no se presento");
+
+/** El estado sin «No se presentó» (16/12, Manuela Sanchez): al reprogramar, la llamada nueva no hereda el no-show de la que no se
+    hizo. La base usa la misma regla al unir agendas (supabase/resells-avisos-cancelacion-16-12.sql, estado_resell_sin_no_show). */
+export const sinNoSePresento = (estado: string | null | undefined): string =>
+  estadosDeResell(estado).filter((x) => sinTildesResell(x) !== "no se presento").join(", ");

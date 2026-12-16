@@ -12,7 +12,7 @@ import { crearMotor, numeroComoValor, siNo, SI, NO, uno, varios, type ColumnaCs,
 import { finConPausas, inicioReal, pausaEnCurso, pausasDelCiclo, pausasNormales } from "./pausas";
 import { followUpDeReserva, precioDeLista, reservaSinCompletar, ventasDeReservaIncobrable } from "./reservas";
 import { esVentaDeBaja } from "./contratos-de-baja";
-import { SITUACION_ALUMNO, situacionDelAlumno, terminoElServicio, type SituacionAlumno } from "./situacion-alumno";
+import { indiceDeSituaciones, SITUACION_ALUMNO, situacionDelAlumno, terminoElServicio, type SituacionAlumno } from "./situacion-alumno";
 import { alumnoDeResell, indiceDeAlumnos } from "./resell-alumno";
 import { estadosDeResell, resellNoSePresento, resellResuelto } from "./resell-estado";
 import { eleccionDeVigencia, estadoDelContrato, GARANTIA_EXTENDIDA, SEGUIMIENTO_PARA_LLAMADA, vigenciaAMano, type EstadoDelContrato } from "./vigencia-contrato";
@@ -1039,6 +1039,8 @@ export interface FilaResell {
   grabacion: string;
   /* Si el mail es de un alumno de la app. */
   alumno?: Alumno;
+  /* Si ese alumno sigue activo o ya es baja (Lili, 16/12), con la regla de toda la app (lib/situacion-alumno.ts). */
+  situacion?: SituacionAlumno;
 }
 
 /* Los estados de un resell viven en lib/resell-estado.ts (los usa también el estado de la llamada: lib/estados.ts). */
@@ -1161,24 +1163,27 @@ export function alternarEstadoResell(texto: string | null | undefined, estado: s
   return (hay.includes(estado) ? hay.filter((x) => x !== estado) : [...hay, estado]).join(", ");
 }
 
-export function filasResells(e: Pick<EstadoApp, "resells" | "alumnos"> & Partial<Pick<EstadoApp, "sesiones" | "contactos" | "leads">>): FilaResell[] {
+export function filasResells(e: Pick<EstadoApp, "resells" | "alumnos"> & Partial<Pick<EstadoApp, "sesiones" | "contactos" | "leads" | "seguimientos" | "cuotas" | "ventas" | "productos">>): FilaResell[] {
   const grabacionDeSesion = new Map<string, string>();
   for (const x of e.sesiones ?? []) if (x.grabacion) grabacionDeSesion.set(x.id, x.grabacion);
   /* El alumno de cada llamada: el vínculo que guarda la base, el mail de su ficha o la persona con ese mail (lib/resell-alumno.ts). */
   const indice = indiceDeAlumnos(e);
+  const situacionDe = indiceDeSituaciones(e);
   return (e.resells ?? []).map((r0) => {
     const r = resellNormal(r0);
+    const alumno = alumnoDeResell(indice, r);
     return {
       id: r.id, resell: r, dia: diaDeNegocio(r.fechaHora) || "",
       estado: r.estado || (r.cancelada ? "Cancelada" : "Agendada"),
       /* La que cargaron a mano y, si no, la que trajo Fathom a la llamada. */
       grabacion: r.grabacion || (r.sesionId ? grabacionDeSesion.get(r.sesionId) ?? "" : ""),
-      alumno: alumnoDeResell(indice, r),
+      alumno,
+      situacion: alumno ? situacionDe(alumno) : undefined,
     };
   });
 }
 
-export type ClaveResell = "fechaHora" | "agendado" | "nombre" | "email" | "telefono" | "closer" | "estado" | "mentoria" | "falta" | "cash" | "caso" | "grabacion" | "notas"
+export type ClaveResell = "fechaHora" | "agendado" | "nombre" | "alumno" | "email" | "telefono" | "closer" | "estado" | "mentoria" | "falta" | "cash" | "caso" | "grabacion" | "notas"
   | "testimonio" | "linkTestimonio" | "linkPitch";
 
 /** Lo que le falta a la llamada de una fila, si ya pasó y no se canceló (la columna «Falta»). */
@@ -1191,6 +1196,10 @@ export const COLUMNAS_RESELLS: ColumnaCs<FilaResell, ClaveResell>[] = [
   { clave: "agendado", titulo: "Agendado el", grupo: "Agenda", ayuda: "El día en que se reservó la llamada (la reserva original, si se reprogramó). Los importados del Airtable no lo tienen.",
     valores: (f) => uno(f.resell.agendadoEn ? diaDeNegocio(f.resell.agendadoEn) : ""), orden: (f) => f.resell.agendadoEn ?? "", fecha: true, ancho: 130 },
   { clave: "nombre", titulo: "Nombre completo", corto: "Nombre", grupo: "Agenda", valores: (f) => uno(f.resell.nombre), orden: (f) => sinTildes(f.resell.nombre), ancho: 220 },
+  /* Lili, 16/12: «si el alumno me confirma que no va a renovar, verificar rápido si ya fue dado de baja». */
+  { clave: "alumno", titulo: "Estado del alumno", corto: "Alumno", grupo: "Agenda",
+    ayuda: "Si sigue activo o ya es baja, con la misma regla que «Alumnos activos» (Outboarding o venta cancelada/reembolsada = baja).",
+    valores: (f) => [f.situacion ? SITUACION_ALUMNO[f.situacion].texto : "No es alumno"], ancho: 140 },
   { clave: "email", titulo: "Mail", grupo: "Agenda", valores: (f) => uno(f.resell.email), ancho: 220 },
   { clave: "telefono", titulo: "Teléfono", grupo: "Agenda", valores: (f) => uno(f.resell.telefono), ancho: 150 },
   { clave: "closer", titulo: "Closer", grupo: "Agenda", valores: (f) => uno(f.resell.closer), ancho: 140 },
@@ -1226,11 +1235,12 @@ export const COLUMNAS_SUMADAS_RESELLS: { id: string; despuesDe: string; claves: 
   { id: "agendado-2610", despuesDe: "fechaHora", claves: ["agendado"] },
   { id: "falta-2011", despuesDe: "estado", claves: ["falta"] },
   { id: "mentoria-0412", despuesDe: "estado", claves: ["mentoria"] },
+  { id: "alumno-1612", despuesDe: "nombre", claves: ["alumno"] },
 ];
 
 export const VISIBLES_RESELLS: ClaveResell[] = COLUMNAS_RESELLS.map((c) => c.clave);
 export const JUEGOS_RESELLS: { id: string; nombre: string; claves: readonly ClaveResell[] }[] = [
-  { id: "agenda", nombre: "Agenda", claves: ["fechaHora", "nombre", "closer", "estado", "mentoria", "falta", "cash", "telefono"] },
+  { id: "agenda", nombre: "Agenda", claves: ["fechaHora", "nombre", "alumno", "closer", "estado", "mentoria", "falta", "cash", "telefono"] },
   { id: "testimonio", nombre: "Testimonio", claves: ["fechaHora", "nombre", "caso", "testimonio", "linkTestimonio", "linkPitch", "falta", "grabacion"] },
   { id: "todas", nombre: "Todas", claves: VISIBLES_RESELLS },
 ];

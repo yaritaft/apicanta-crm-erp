@@ -2,7 +2,8 @@
 
 import React, { useMemo, useState } from "react";
 import { Bell, ExternalLink, Pencil, Plus, RefreshCw, ShoppingBag, Trash2 } from "lucide-react";
-import { Button, Field, IconButton, Input, Select, Textarea } from "@/components/ui/ui";
+import { Badge, Button, Field, IconButton, Input, Select, Textarea } from "@/components/ui/ui";
+import { SITUACION_ALUMNO } from "@/lib/situacion-alumno";
 import { Confirmar, ModalForm } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import { CeldaEditable } from "@/components/crm-tabla/CeldaEditable";
@@ -191,6 +192,12 @@ export function ResellsCs() {
       case "email": return <Recorte texto={r.email} />;
       case "telefono": return r.telefono ? <Telefono valor={r.telefono} pais={paisDe(r)} compacto /> : NADA;
       case "closer": return <Recorte texto={r.closer} />;
+      /* Si sigue activo o ya es baja (Lili, 16/12). */
+      case "alumno": {
+        if (!f.situacion) return <span className="t-subtle t-sm">No es alumno</span>;
+        const s = SITUACION_ALUMNO[f.situacion];
+        return <span title={s.ayuda}><Badge variante={s.variante}>{s.texto}</Badge></span>;
+      }
       default: return NADA;
     }
   };

@@ -55,7 +55,7 @@ export interface InvitadoCalendly {
   text_reminder_number?: string | null;
   rescheduled?: boolean;
   old_invitee?: string | null;
-  cancellation?: { reason?: string | null; created_at?: string | null } | null;
+  cancellation?: { reason?: string | null; created_at?: string | null; canceled_by?: string | null; canceler_type?: "host" | "invitee" | string | null } | null;
   no_show?: { created_at?: string } | null;
 }
 

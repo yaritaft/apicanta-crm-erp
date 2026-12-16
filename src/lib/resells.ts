@@ -9,6 +9,8 @@
    usar el webhook, el cron y las pruebas.
    ================================================================== */
 
+import { resellNoSePresento, sinNoSePresento } from "./resell-estado";
+
 const sinTildes = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 
 /** Si una llamada de Calendly es de resell: el evento se llama «auditoría», «resell» o «próximos pasos» (el que usan para
@@ -113,6 +115,13 @@ export async function registrarResell(db: BaseDeResells, a: AgendaDeResell): Pro
         const vieja = (v.data?.[0] ?? null) as Record<string, unknown> | null;
         if (!v.error && vieja) {
           for (const k of [...DE_CUSTOMER_SUCCESS, "grabacion"]) if (vieja[k] !== undefined && vieja[k] !== null) fila[k] = vieja[k];
+          /* «No se presentó» es de la llamada que no se hizo: la nueva arranca sin ese resultado y queda en las notas (16/12). */
+          const estadoViejo = String(vieja.estado ?? "");
+          if (resellNoSePresento(estadoViejo)) {
+            fila.estado = sinNoSePresento(estadoViejo);
+            const notas = String(vieja.notas ?? "");
+            fila.notas = notas ? `${notas}\nAntes: ${estadoViejo}` : `Antes: ${estadoViejo}`;
+          }
           const r = await t.upsert(fila, { defaultToNull: false });
           if (r.error) return { hecho: false, motivo: r.error.message };
           await t.delete().eq("id", String(vieja.id));

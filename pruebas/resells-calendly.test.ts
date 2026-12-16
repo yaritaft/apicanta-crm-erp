@@ -144,3 +144,12 @@ test("una agenda de testimonio entra como caso de éxito, y si Customer Success 
   await registrarResell(db, { ...AGENDA, testimonio: true, fechaHora: "2026-10-08T19:00:00.000Z" });
   assert.deepEqual([filas.get("rs_ses_1")!.casoDeExito, filas.get("rs_ses_1")!.fechaHora], [false, "2026-10-08T19:00:00.000Z"]);
 });
+
+test("una reprogramación no hereda «No se presentó»: es de la llamada que no se hizo y queda en las notas (Manuela Sanchez, 16/12)", async () => {
+  const { db, filas } = baseDeMentira();
+  await registrarResell(db, AGENDA);
+  filas.set("rs_ses_1", { ...filas.get("rs_ses_1"), estado: "Seguimiento, No se presentó", notas: "Avisó tarde" });
+  await registrarResell(db, { ...AGENDA, sesionId: "ses_2", fechaHora: "2026-10-22T18:30:00.000Z", reprogramadaDe: "ses_1" });
+  const f = filas.get("rs_ses_2")!;
+  assert.deepEqual([f.estado, f.notas], ["Seguimiento", "Avisó tarde\nAntes: Seguimiento, No se presentó"]);
+});

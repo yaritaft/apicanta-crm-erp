@@ -55,6 +55,9 @@ export function hace(iso: string, ahora: number = Date.now()): string {
 /** El renglón de abajo del título: de qué ficha es. */
 /** La solapa de la ficha (vista Servicio) que abre cada aviso: el contrato, los accesos del outboarding (también el resell que
     termina en Outboarding: si es alumno viejo, se sacan a mano), la llamada cerrada en Testimonio y la sesión 1 a 1 en Bonos. */
+/** Los avisos de la agenda de resells que no son el cierre: cancelada, reprogramada o borrada (Lili, 16/12). */
+export const TIPOS_AVISO_AGENDA_RESELL: readonly string[] = ["resell-cancelado", "resell-reprogramado", "resell-borrado"];
+
 export function hojaDelAviso(tipo: string): "contrato" | "accesos" | "testimonio" | "bonos" | "seguimiento" | undefined {
   /* Una venta nueva (supabase/avisos-de-ventas.sql): donde Lili marca la bienvenida. */
   if (tipo === "venta-nueva") return "seguimiento";
@@ -65,6 +68,9 @@ export function hojaDelAviso(tipo: string): "contrato" | "accesos" | "testimonio
   if (tipo === "outboarding" || tipo === "resell-outboarding" || tipo === "reanudar") return "accesos";
   if (tipo === "resell-cerrado") return "testimonio";
   if (tipo === "sesion-1a1") return "bonos";
+  /* Su llamada de resell se canceló, se reprogramó o se borró (supabase/resells-avisos-cancelacion-16-12.sql): ahí se ve el Follow Up y
+     se gestiona la baja si desistió. */
+  if (TIPOS_AVISO_AGENDA_RESELL.includes(tipo)) return "seguimiento";
   return undefined;
 }
 
