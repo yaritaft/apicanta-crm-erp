@@ -1522,6 +1522,8 @@ export interface SeguimientoCobro {
   /* Quién lo marcó y cuándo (ISO). */
   por: string;
   en: string;
+  /* La marcó la app sola porque pasaron los 30 días de tolerancia (lib/tolerancia-de-pago.ts; Liliana, 16/12). */
+  automatica?: boolean;
 }
 
 /* El archivo que prueba un pago: foto de la transferencia, PDF del recibo.

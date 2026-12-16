@@ -8,6 +8,10 @@ export const maxDuration = 60;
    después si siguen sin cobrarse (Mariano, 28/10: «¿el sistema te avisa cuando tenemos que cobrar cuotas?»). Lo arma la
    base (supabase/avisos-cuotas.sql → avisar_cuotas_por_cobrar), una vez por cuota y por aviso: correrla de nuevo no repite.
 
+   Desde el 16/12 (Liliana y Santi) también hace cumplir los 30 días de tolerancia (supabase/tolerancia-de-pago-16-12.sql,
+   lib/tolerancia-de-pago.ts): aviso 2 a los 10 días, aviso 3 a los 20, y a los 30 el aviso 4 al closer, Dirección, Finanzas y
+   Servicio + la baja por falta de pago marcada por la app (la pasada de cada hora de api/cron/contratos le saca los accesos).
+
    Cada corrida deja asentado en `cron_estado` cuándo fue y cuántos avisos mandó. Corre a las 12:00 UTC (9 de Argentina). */
 
 const CLAVE = "cuotas-a-cobrar";

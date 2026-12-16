@@ -13,7 +13,7 @@ import { nube } from "@/lib/supabase";
 import { cabeceras } from "@/components/webinars/useYoutube";
 import { fecha, money, relativo } from "@/lib/format";
 import { alumnoDeVenta } from "@/lib/alumnos";
-import { bajaResuelta, pedidosDeBaja, queFaltaDeLaBaja } from "@/lib/bajas-falta-de-pago";
+import { bajaResuelta, pedidosDeBaja, queFaltaDeLaBaja, quienPidioLaBaja } from "@/lib/bajas-falta-de-pago";
 import { FOLLOW_UP_AL_VOLVER, followUpsParaVolver, pedidoDeReanudar, problemaParaReanudar, queCuota } from "@/lib/reanudar-accesos";
 import { listasCs } from "@/lib/clientes-cs";
 import { diaDeNegocio } from "@/lib/dia-negocio";
@@ -404,7 +404,7 @@ export function AccesosAlumno({ alumno, venta, manual, outboarding, afuera, form
           const falta = baja.hecho ? [...baja.hecho.aMano, ...baja.hecho.fallaron].length > 0 : vigentes.length === 0;
           return (
             <BloqueServicio titulo="Baja por falta de pago">
-              <FilaServicio icono={<UserMinus size={15} />} rotulo={`${baja.pidio} pidió la baja el ${formatoDia(diaDeNegocio(baja.en))}`}
+              <FilaServicio icono={<UserMinus size={15} />} rotulo={`${quienPidioLaBaja(baja)} el ${formatoDia(diaDeNegocio(baja.en))}`}
                 detalle={`No pagó ${cuotas}${producto ? ` de ${producto}` : ""} (${money(baja.debe, baja.venta.moneda || "USD", 0)}).${baja.nota ? ` «${baja.nota}».` : ""} `
                   + (baja.hecho ? `${queFaltaDeLaBaja(baja.hecho)}.`
                     : vigentes.length > 0 ? "Los accesos que le dio la app se le sacan solos en la próxima pasada; lo de antes, si tiene, va a mano."

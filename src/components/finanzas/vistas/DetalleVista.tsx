@@ -31,6 +31,7 @@ import { acciones, useEstado } from "@/lib/store";
 import { fechaLarga, money, num, tasaTexto } from "@/lib/format";
 import { rangoDeFechas } from "@/lib/metricas";
 import { diaDeNegocio } from "@/lib/dia-negocio";
+import { atrasoDeCuota } from "@/lib/tolerancia-de-pago";
 import { DateRangePicker, rangoSub } from "@/components/ui/DateRangePicker";
 import { useRangoURL } from "@/lib/useRango";
 import { CopiarLink, Filtro } from "@/components/ui/Filtros";
@@ -47,7 +48,7 @@ import { useAcceso, useNivelAcceso } from "@/lib/acceso";
 import { puedeEditar } from "@/lib/permisos";
 import { reglaDeCierre } from "@/lib/cierre-del-dia";
 import { Telefono } from "@/components/ui/Telefono";
-import { contactoDeVenta, cuotasQuePagaronVencidas, textoDeSeguimiento, tonoDeSeguimiento } from "@/lib/cobranza-seguimiento";
+import { contactoDeVenta, cuotasQuePagaronVencidas, textoDeMarca, textoDeSeguimiento, tonoDeSeguimiento } from "@/lib/cobranza-seguimiento";
 import { haceCuanto } from "@/lib/hace-cuanto";
 import type { Cuota, Gasto } from "@/lib/types";
 
@@ -310,13 +311,15 @@ export function DetalleVista({ embebido = false, seccion: seccionFija, rangoFijo
                 },
                 {
                   clave: "dias", titulo: "Atraso", orden: (c) => c.diasAtraso,
-                  celda: (c) => (
-                    <span title={`Vencía el ${fechaLarga(c.vence)}`}>
-                      <Badge variante={c.diasAtraso >= 30 ? "danger" : c.diasAtraso >= 14 ? "warning" : "accent"}>
-                        {c.diasAtraso} días
-                      </Badge>
-                    </span>
-                  ),
+                  /* Los 30 días de tolerancia (lib/tolerancia-de-pago.ts; Liliana, 16/12): cuánto lleva y cuándo se da de baja. */
+                  celda: (c) => {
+                    const a = atrasoDeCuota(c.vence, diaDeNegocio(new Date().toISOString()));
+                    return (
+                      <span title={`Vencía el ${fechaLarga(c.vence)}. ${a.detalle}`}>
+                        <Badge variante={a.tono}>{a.texto}</Badge>
+                      </span>
+                    );
+                  },
                 },
                 { clave: "closer", titulo: "Closer", tipo: "secondary", orden: (c) => nombreCloser(c.closerId) ?? "~", celda: (c) => nombreCloser(c.closerId) ?? <span className="t-subtle">Sin closer</span> },
                 {
@@ -336,8 +339,8 @@ export function DetalleVista({ embebido = false, seccion: seccionFija, rangoFijo
                     if (!seg) return <span className="t-subtle">Sin marcar</span>;
                     const tono = tonoDeSeguimiento(seg.estado);
                     return (
-                      <span title={`${seg.por}${seg.nota ? `: ${seg.nota}` : ""}`}>
-                        <Badge variante={tono === "danger" ? "danger" : tono === "warning" ? "warning" : "info"}>{textoDeSeguimiento(seg.estado)}</Badge>
+                      <span title={`${seg.automatica ? "La pidió la app: 30 días sin pagar" : seg.por}${seg.nota ? `: ${seg.nota}` : ""}`}>
+                        <Badge variante={tono === "danger" ? "danger" : tono === "warning" ? "warning" : "info"}>{textoDeMarca(seg)}</Badge>
                         <span className="t-sm t-subtle"> {haceCuanto(Math.max(0, Date.now() - Date.parse(seg.en)) / 3_600_000)}</span>
                       </span>
                     );

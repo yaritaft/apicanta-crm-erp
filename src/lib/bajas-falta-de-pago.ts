@@ -40,6 +40,8 @@ export interface OutboardingHecho {
   aMano: string[];
   /* Lo que la app dio y no pudo sacar (el recurso). */
   fallaron: string[];
+  /* La baja automática de los 30 días (lib/tolerancia-de-pago.ts): la pasada también lo pasó a Outboarding. */
+  pasoAOutboarding?: boolean;
 }
 
 /** Lo que hizo la pasada para la venta: la entrada de cualquiera de sus cuotas (la más reciente), o null. */
@@ -70,6 +72,8 @@ export interface PedidoDeBaja {
   debe: number;
   /* Lo que hizo la pasada automática, si le sacó algo. */
   hecho: OutboardingHecho | null;
+  /* La pidió la app sola: pasaron los 30 días de tolerancia (lib/tolerancia-de-pago.ts). */
+  automatica: boolean;
 }
 
 /** Los pedidos de baja vigentes, uno por venta (dos cuotas marcadas de la misma venta son un solo pedido), el más viejo primero. */
@@ -93,10 +97,15 @@ export function pedidosDeBaja(e: Pick<EstadoApp, "cuotas" | "ventas" | "pagos">)
     const primera = [...cuotas].sort((a, b) => a.seguimientoCobro!.en.localeCompare(b.seguimientoCobro!.en))[0].seguimientoCobro!;
     const nota = cuotas.map((c) => c.seguimientoCobro?.nota?.trim()).filter(Boolean).join(" · ") || undefined;
     const debe = Math.round(cuotas.reduce((s, c) => s + Math.max(0, (Number(c.monto) || 0) - (pagado.get(c.id) ?? 0)), 0) * 100) / 100;
-    out.push({ venta, cuotas, pidio: primera.por, en: primera.en, nota, debe, hecho: outboardingHecho(venta, cuotas.map((c) => c.id)) });
+    const automatica = cuotas.some((c) => c.seguimientoCobro?.automatica === true);
+    out.push({ venta, cuotas, pidio: primera.por, en: primera.en, nota, debe, hecho: outboardingHecho(venta, cuotas.map((c) => c.id)), automatica });
   }
   return out.sort((a, b) => a.en.localeCompare(b.en));
 }
+
+/** Quién pidió la baja, para leer: «Mariano Arias pidió la baja» o «Baja automática (30 días sin pagar)». */
+export const quienPidioLaBaja = (p: Pick<PedidoDeBaja, "pidio" | "automatica">): string =>
+  p.automatica ? "Baja automática (30 días sin pagar)" : `${p.pidio} pidió la baja`;
 
 /** ¿Servicio ya cerró el pedido? Cuando el alumno pasa a Outboarding (o a baja), el pedido sale de su lista. */
 export const bajaResuelta = (followUp: string | null | undefined, estadoAlumno?: string | null): boolean =>
@@ -109,5 +118,6 @@ export function queFaltaDeLaBaja(hecho: OutboardingHecho | null): string {
   if (!hecho) return "Outboarding a mano (sus accesos no son de la app)";
   const falta = [...hecho.aMano, ...hecho.fallaron];
   if (!hecho.quitados.length) return `Outboarding a mano: ${unirConY(falta)}`;
+  if (hecho.pasoAOutboarding) return `Le sacamos solos ${unirConY(hecho.quitados)} y quedó en Outboarding${falta.length ? `; falta a mano: ${unirConY(falta)}` : ""}`;
   return `Le sacamos solos ${unirConY(hecho.quitados)}${falta.length ? `; falta a mano: ${unirConY(falta)}` : ": revisá y pasalo a Outboarding"}`;
 }

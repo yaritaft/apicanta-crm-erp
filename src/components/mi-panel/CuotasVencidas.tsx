@@ -11,9 +11,10 @@ import { puedeEditar } from "@/lib/permisos";
 import { acciones } from "@/lib/store";
 import { fecha, money } from "@/lib/format";
 import { diaDeNegocio } from "@/lib/dia-negocio";
+import { atrasoDeCuota } from "@/lib/tolerancia-de-pago";
 import { haceCuanto } from "@/lib/hace-cuanto";
 import {
-  cuotasQuePagaronVencidas, ESTADOS_SEGUIMIENTO, textoDeSeguimiento, tonoDeSeguimiento, vencidasConSeguimiento, type FilaDeCobranza,
+  cuotasQuePagaronVencidas, ESTADOS_SEGUIMIENTO, textoDeMarca, textoDeSeguimiento, tonoDeSeguimiento, vencidasConSeguimiento, type FilaDeCobranza,
 } from "@/lib/cobranza-seguimiento";
 import type { EstadoApp, EstadoSeguimientoCobro, MiembroEquipo } from "@/lib/types";
 
@@ -54,7 +55,7 @@ export function CuotasVencidas({ e, miembro, viendoOtro, ahora }: { e: EstadoApp
         {vencidas.length > 0
           ? `${!miembro ? "Les deben a los closers" : viendoOtro ? "Deben" : "Te deben"} ${money(debe, "USD", 0)}${sinMarcar > 0 ? ` · ${sinMarcar} sin marcar cómo va el cobro` : " · todas con seguimiento"}. `
           : ""}
-        Marcá cómo va cada una: lo ve Finanzas, y si pedís la baja le avisamos a Servicio para el outboarding. Cuando pagan, quedan un día como «Pagó».
+        Marcá cómo va cada una: lo ve Finanzas. Hay 30 días de tolerancia: te avisamos al vencer, a los 10 y a los 20 días, y a los 30 se le da de baja solo.
       </span>
 
       <ul className="mp-cobranza__lista">
@@ -89,12 +90,14 @@ function FilaVencida({ f, puede, producto, ahora }: { f: FilaDeCobranza; puede: 
   const [notas, setNotas] = useState(false);
   const nNotas = f.cuota.notasCobro?.length ?? 0;
   const ultima = ultimaNotaCobro(f.cuota);
+  /* Los 30 días de tolerancia (lib/tolerancia-de-pago.ts; Liliana, 16/12): el casillero dice cuánto lleva y cuándo se da de baja. */
+  const atraso = atrasoDeCuota(f.cuota.vence!, diaDeNegocio(new Date(ahora).toISOString()));
   return (
-    <li className={`mp-cobranza__fila${v.diasAtraso >= 15 ? " mp-cobranza__fila--roja" : ""}`}>
+    <li className={`mp-cobranza__fila${atraso.tono === "danger" ? " mp-cobranza__fila--roja" : ""}`}>
       <div className="mp-cobranza__quien">
         <button type="button" className="link t-strong" onClick={() => abrirFicha(f.venta.id, "ventas", { venta: f.venta.id })}>{f.venta.contactoNombre}</button>
         <span className="t-sm t-subtle">{f.cuota.esReserva ? "Reserva" : `Cuota ${f.cuota.numero}`} · {producto} · vencía el {fecha(f.cuota.vence!)}</span>
-        <Badge variante={v.diasAtraso >= 15 ? "danger" : v.diasAtraso >= 7 ? "warning" : "accent"}>{v.diasAtraso} {v.diasAtraso === 1 ? "día" : "días"}</Badge>
+        <span title={atraso.detalle}><Badge variante={atraso.tono}>{atraso.texto}</Badge></span>
         <span className="mp-cobranza__monto t-num t-strong">{money(v.saldo, "USD", 0)}</span>
       </div>
       <div className="mp-cobranza__acciones">
@@ -122,13 +125,13 @@ function FilaVencida({ f, puede, producto, ahora }: { f: FilaDeCobranza; puede: 
               />
             )}
           </>
-        ) : seg ? <Badge variante={tonoDeSeguimiento(seg.estado) === "danger" ? "danger" : tonoDeSeguimiento(seg.estado) === "warning" ? "warning" : "info"}>{textoDeSeguimiento(seg.estado)}</Badge> : <span className="t-sm t-subtle">Sin marcar</span>}
+        ) : seg ? <Badge variante={tonoDeSeguimiento(seg.estado) === "danger" ? "danger" : tonoDeSeguimiento(seg.estado) === "warning" ? "warning" : "info"}>{textoDeMarca(seg)}</Badge> : <span className="t-sm t-subtle">Sin marcar</span>}
       </div>
       {seg && (
         <span className="t-sm t-subtle mp-cobranza__marca">
-          Marcado por {seg.por} {haceCuanto(Math.max(0, ahora - Date.parse(seg.en)) / 3_600_000)}{seg.nota && !puede ? ` · ${seg.nota}` : ""}
+          {seg.automatica ? "La app pidió la baja" : `Marcado por ${seg.por}`} {haceCuanto(Math.max(0, ahora - Date.parse(seg.en)) / 3_600_000)}{seg.automatica ? " por 30 días sin pagar" : ""}{seg.nota && !puede ? ` · ${seg.nota}` : ""}
           {/* La base le avisa a Customer Success apenas se marca (supabase/baja-por-falta-de-pago.sql): que el closer sepa que llegó. */}
-          {seg.estado === "baja" && " · le avisamos a Servicio para el outboarding"}
+          {seg.estado === "baja" && (seg.automatica ? " · le sacamos los accesos y avisamos a Servicio, Finanzas y Dirección" : " · le avisamos a Servicio para el outboarding")}
         </span>
       )}
       {notas && (

@@ -375,7 +375,7 @@ export function panelDeServicio(e: EstadoApp, hoy: string, ahora: Date = new Dat
       clave: `baja|${b.venta.id}`, alumnoId: alumno?.id, nombre: cliente?.nombre || alumno?.nombre || b.venta.contactoNombre || "Sin nombre",
       ...(cliente ? contactoDe(cliente) : {}), dias: d, cuando: cuandoEs(d),
       /* Primero qué hay que hacer (el renglón se corta; el texto entero queda al pasar el mouse), después quién y por qué. */
-      detalle: `${alumno ? queFaltaDeLaBaja(b.hecho) : "Sin ficha de alumno: outboarding a mano"} · lo pidió ${b.pidio} el ${formatoDia(dia, hoy)} · no pagó ${deQue} (${money(b.debe, b.venta.moneda || "USD", 0)})${b.nota ? ` · «${b.nota}»` : ""}`,
+      detalle: `${alumno ? queFaltaDeLaBaja(b.hecho) : "Sin ficha de alumno: outboarding a mano"} · ${b.automatica ? "baja automática por 30 días sin pagar" : `lo pidió ${b.pidio}`} el ${formatoDia(dia, hoy)} · no pagó ${deQue} (${money(b.debe, b.venta.moneda || "USD", 0)})${b.nota ? ` · «${b.nota}»` : ""}`,
       /* El día que lo piden todavía está a tiempo; desde el segundo día, tarde. */
       tono: d >= 2 ? "rojo" : "ambar",
     }];

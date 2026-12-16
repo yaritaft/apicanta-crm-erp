@@ -1,4 +1,4 @@
-import type { Cuota, EstadoApp, EstadoSeguimientoCobro, ID, Venta } from "./types";
+import type { Cuota, EstadoApp, EstadoSeguimientoCobro, ID, SeguimientoCobro, Venta } from "./types";
 import { cuotasVencidas, type CuotaVencida } from "./finanzas";
 import { diaDeNegocio } from "./dia-negocio";
 
@@ -21,6 +21,8 @@ export const ESTADOS_SEGUIMIENTO: { id: EstadoSeguimientoCobro; texto: string; c
   { id: "baja", texto: "Pido la baja por falta de pago", corto: "Pide la baja", tono: "danger" },
 ];
 export const textoDeSeguimiento = (id: EstadoSeguimientoCobro) => ESTADOS_SEGUIMIENTO.find((x) => x.id === id)?.corto ?? id;
+/** El texto de la marca de una cuota: «Baja automática» cuando la pidió la app por los 30 días sin pagar (lib/tolerancia-de-pago.ts). */
+export const textoDeMarca = (seg: Pick<SeguimientoCobro, "estado" | "automatica">) => (seg.automatica && seg.estado === "baja" ? "Baja automática" : textoDeSeguimiento(seg.estado));
 export const tonoDeSeguimiento = (id: EstadoSeguimientoCobro) => ESTADOS_SEGUIMIENTO.find((x) => x.id === id)?.tono ?? "info";
 
 /* Cuánto después de cobrarse sigue apareciendo la cuota como «Pagó». */

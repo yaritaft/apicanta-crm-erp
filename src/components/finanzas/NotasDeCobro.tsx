@@ -9,7 +9,7 @@ import { useToast } from "@/components/ui/Toast";
 import { acciones, miFirma, useEstado } from "@/lib/store";
 import { fechaHora } from "@/lib/format";
 import { haceCuanto } from "@/lib/hace-cuanto";
-import { textoDeSeguimiento, tonoDeSeguimiento } from "@/lib/cobranza-seguimiento";
+import { textoDeMarca, tonoDeSeguimiento } from "@/lib/cobranza-seguimiento";
 import type { Cuota, ID, NotaCobro } from "@/lib/types";
 
 /* ==================================================================
@@ -67,8 +67,8 @@ export function NotasDeCobro({ cuotaId, titulo, sub, puede, onCerrar }: {
       <div className="notas-cobro">
         {seg && (
           <p className="t-sm notas-cobro__marca">
-            <Badge variante={tonoDeSeguimiento(seg.estado) === "danger" ? "danger" : tonoDeSeguimiento(seg.estado) === "warning" ? "warning" : "info"}>{textoDeSeguimiento(seg.estado)}</Badge>
-            <span className="t-subtle"> marcado por {seg.por} {hace(seg.en)}{seg.nota ? `: «${seg.nota}»` : ""}</span>
+            <Badge variante={tonoDeSeguimiento(seg.estado) === "danger" ? "danger" : tonoDeSeguimiento(seg.estado) === "warning" ? "warning" : "info"}>{textoDeMarca(seg)}</Badge>
+            <span className="t-subtle"> marcado por {seg.automatica ? "la app (30 días sin pagar)" : seg.por} {hace(seg.en)}{seg.nota ? `: «${seg.nota}»` : ""}</span>
           </p>
         )}
         {puede && (

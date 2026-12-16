@@ -15,7 +15,10 @@ import type { Cuota, Venta } from "./types";
    anotado: no se toca, y el aviso que le llegó a Lili al marcarse (la base) ya le dijo que lo haga a mano.
 
    Se hace una vez por cuota (queda en venta.extra): si Servicio le vuelve a dar accesos, la pasada no se los vuelve a sacar.
-   El Follow Up no se toca: lo pasa Lili a Outboarding cuando lo revisa, y recién ahí sale de su lista.
+   El Follow Up no se toca: lo pasa Lili a Outboarding cuando lo revisa, y recién ahí sale de su lista. Salvo en la baja automática
+   de los 30 días sin pagar (lib/tolerancia-de-pago.ts; Liliana, 16/12: «que se realice la baja automáticamente»): si la app le sacó
+   sus accesos sin errores, lo pasa ella a Outboarding (y el alumno queda de baja). Si algo falló o no tenía accesos de la app, queda
+   para Lili como cualquier otro pedido.
    ================================================================== */
 
 type Quitar = typeof quitarAccesos;
@@ -33,6 +36,8 @@ const unirConY = (xs: readonly string[]) => (xs.length < 2 ? xs.join("") : `${xs
 const VIGENTES = ["pendiente", "dado", "entro"];
 
 type CuotaFila = Pick<Cuota, "id" | "ventaId" | "numero" | "esReserva" | "monto" | "vence" | "seguimientoCobro">;
+/* El Follow Up de Outboarding, escrito como lo escribe Servicio. */
+export const FOLLOW_UP_OUTBOARDING = "OUTBOARDING";
 type VentaFila = Pick<Venta, "id" | "estado" | "contactoId" | "contactoNombre" | "extra">;
 interface AlumnoFila { id: string; nombre: string | null; ventaId: string | null; leadId: string | null; estado: string | null }
 
@@ -84,9 +89,10 @@ export async function pasarBajasPorFaltaDePago(db: SupabaseClient, ahora = new D
   for (const { venta, cuotas, alumno } of conAlumno) {
     /* Un alumno de antes de la app: no hay nada que sacar solo. El aviso de la base ya le dijo a Lili que es a mano. */
     if (!conAccesos.has(alumno.id)) continue;
-    const pidio = cuotas.map((q) => q.seguimientoCobro?.por).find(Boolean) || "El closer";
+    const automatica = cuotas.some((q) => q.seguimientoCobro?.automatica === true);
+    const pidio = automatica ? "Baja automática (30 días sin pagar)" : cuotas.map((q) => q.seguimientoCobro?.por).find(Boolean) || "El closer";
     try {
-      const r = await quitar(db, { alumnoId: alumno.id, quien: `Baja por falta de pago (la pidió ${pidio})` });
+      const r = await quitar(db, { alumnoId: alumno.id, quien: automatica ? pidio : `Baja por falta de pago (la pidió ${pidio})` });
       const deLaApp = new Set(r.accesos.map((x) => x.plataforma));
       const hecho: OutboardingHecho = {
         dia, en: ahora.toISOString(), pidio,
@@ -94,11 +100,12 @@ export async function pasarBajasPorFaltaDePago(db: SupabaseClient, ahora = new D
         aMano: PLATAFORMAS.filter(([id]) => !deLaApp.has(id)).map(([, nombre]) => nombre),
         fallaron: r.accesos.filter((x) => x.error).map((x) => x.recursoNombre || x.recurso),
       };
+      if (automatica && r.quitados > 0 && !hecho.fallaron.length) hecho.pasoAOutboarding = await pasarAOutboarding(db, alumno.id, ahora);
       await anotarEnLaVenta(db, venta.id, cuotas.map((q) => q.id), hecho);
       salida.hechos.push({ alumnoId: alumno.id, ventaId: venta.id, quitados: r.quitados, fallaron: r.fallaron });
       const nombre = alumno.nombre || venta.contactoNombre || "el alumno";
-      const detalle = `Baja por falta de pago (la pidió ${pidio}): se ${r.quitados === 1 ? "sacó 1 acceso" : `sacaron ${r.quitados} accesos`} de la app`
-        + `${hecho.quitados.length ? ` (${unirConY(hecho.quitados)})` : ""}.`;
+      const detalle = `${automatica ? pidio : `Baja por falta de pago (la pidió ${pidio})`}: se ${r.quitados === 1 ? "sacó 1 acceso" : `sacaron ${r.quitados} accesos`} de la app`
+        + `${hecho.quitados.length ? ` (${unirConY(hecho.quitados)})` : ""}${hecho.pasoAOutboarding ? " y pasó a Outboarding" : ""}.`;
       await db.from("actividad").insert({
         id: `act_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`, accion: "actualizo", actor: "Outboarding automático",
         entidad: "transaccion", entidadId: venta.id, titulo: nombre, fecha: ahora.toISOString(), detalle,
@@ -127,18 +134,37 @@ async function avisar(db: SupabaseClient, a: { alumno: AlumnoFila; venta: VentaF
     const { hecho } = a;
     const falta = [...hecho.aMano];
     const partes = [
-      `${hecho.pidio} pidió la baja por falta de pago: le sacamos ${a.quitados === 1 ? "1 acceso" : `${a.quitados} accesos`} de la app${hecho.quitados.length ? ` (${unirConY(hecho.quitados)})` : ""}.`,
+      `${hecho.pidio.startsWith("Baja automática") ? "Pasaron los 30 días de tolerancia sin pagar" : `${hecho.pidio} pidió la baja por falta de pago`}: le sacamos ${a.quitados === 1 ? "1 acceso" : `${a.quitados} accesos`} de la app${hecho.quitados.length ? ` (${unirConY(hecho.quitados)})` : ""}.`,
       falta.length ? `${unirConY(falta)} ${falta.length === 1 ? "no figura" : "no figuran"} en la app: si los tiene de antes, sacáselos a mano.` : "",
       hecho.fallaron.length ? `No se pudo sacar: ${hecho.fallaron.join(", ")}. Hacelo a mano desde su ficha → Servicio → Accesos.` : "",
-      "Revisalo y pasalo a Outboarding: hasta entonces queda en tu panel, en «Bajas por falta de pago».",
+      hecho.pasoAOutboarding ? "Ya quedó en Outboarding (de baja). Si paga, lo reanudás desde su ficha → Accesos."
+        : "Revisalo y pasalo a Outboarding: hasta entonces queda en tu panel, en «Bajas por falta de pago».",
     ];
     const pendiente = falta.length > 0 || hecho.fallaron.length > 0;
     const filas = (await mailsDeServicio(db)).map((para) => ({
       id: `av_bajafp_hecho_${a.venta.id}_${createHash("sha1").update(para).digest("hex").slice(0, 10)}`,
       para, tipo: "outboarding",
-      titulo: pendiente ? `Baja de ${a.nombre}: falta sacar algo a mano` : `Le sacamos los accesos a ${a.nombre}`,
+      titulo: pendiente ? `Baja de ${a.nombre}: falta sacar algo a mano` : hecho.pasoAOutboarding ? `${a.nombre} quedó de baja: le sacamos los accesos` : `Le sacamos los accesos a ${a.nombre}`,
       cuerpo: partes.filter(Boolean).join(" "), de: "Apicanta", contactoId: a.alumno.leadId ?? a.alumno.id, persona: a.nombre || null,
     }));
     if (filas.length) await db.from("avisos").upsert(filas, { onConflict: "id", ignoreDuplicates: true });
   } catch (err) { console.error("[bajas por falta de pago] no se pudo avisar", err instanceof Error ? err.message : String(err)); }
+}
+
+/* La baja automática deja al alumno en Outboarding (como si lo pasara Servicio): los disparadores de la base lo ponen de baja
+   (outboarding-es-baja-27-11.sql) y le avisan a Finanzas si queda debiendo (outboarding-con-deuda.sql). */
+async function pasarAOutboarding(db: SupabaseClient, alumnoId: string, ahora: Date): Promise<boolean> {
+  try {
+    const cambio = { followUp: FOLLOW_UP_OUTBOARDING, actualizadoEn: ahora.toISOString(), actualizadoPor: "Baja automática (30 días sin pagar)" };
+    const hay = await db.from("seguimiento_alumnos").select("id").eq("alumnoId", alumnoId).maybeSingle();
+    if (hay.error) throw new Error(hay.error.message);
+    const r = hay.data
+      ? await db.from("seguimiento_alumnos").update(cambio).eq("alumnoId", alumnoId)
+      : await db.from("seguimiento_alumnos").insert({ id: `seg_${alumnoId}`, alumnoId, ...cambio });
+    if (r.error) throw new Error(r.error.message);
+    return true;
+  } catch (e) {
+    console.error("[bajas por falta de pago] no se pudo pasar a Outboarding", alumnoId, e instanceof Error ? e.message : String(e));
+    return false;
+  }
 }
