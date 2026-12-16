@@ -124,6 +124,7 @@ export function Campanita() {
     if (a.tipo === "testimonio-pendiente" || a.tipo === "resell-pendiente") { router.push("/mi-panel"); return; }
     /* Un software dado de baja que volvió a cobrar: se revisa en Finanzas → Software. */
     if (a.tipo === "software") { router.push("/finanzas/detalle?seccion=software"); return; }
+    if (a.tipo === "outboarding-deuda") { router.push("/finanzas/detalle?seccion=cobros"); return; }
     if (a.tipo === "wisboo") { router.push("/alumnos?seccion=wisboo"); return; }
     /* Un mensaje automático de Telegram que no salió (lib/telegram-programados-servidor.ts). */
     if (a.tipo === "telegram") { router.push("/mensajes-automaticos"); return; }

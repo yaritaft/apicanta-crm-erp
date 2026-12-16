@@ -20,6 +20,8 @@ import { AsistenteGasto } from "@/components/finanzas/AsistenteGasto";
 import { GastosFijos } from "@/components/finanzas/GastosFijos";
 import { SoftwareVista } from "@/components/finanzas/SoftwareVista";
 import { CeldaNotasCobro, NotasDeCobro } from "@/components/finanzas/NotasDeCobro";
+import { OutboardingConDeuda } from "@/components/finanzas/OutboardingConDeuda";
+import { alumnosConDeudaEnOutboarding } from "@/lib/outboarding-con-deuda";
 import { cobrosTrasLaBaja } from "@/lib/software";
 import { ListaDevoluciones } from "@/components/finanzas/ListaDevoluciones";
 import { llamadasEnDevolucionSinCargar } from "@/lib/devoluciones";
@@ -161,6 +163,7 @@ export function DetalleVista({ embebido = false, seccion: seccionFija, rangoFijo
   const vencidasVista = useMemo(() => filtrarVencidas(vencidas, { atraso, productoId: servicioId, closerId }), [vencidas, atraso, servicioId, closerId]);
   /* Las que estaban vencidas y se cobraron hace poco: se ven como «pagó» un día antes de irse de la lista (Aldana, 28/10). */
   const pagaronHace = useMemo(() => cuotasQuePagaronVencidas(e, null), [e]);
+  const seFueronDebiendo = useMemo(() => alumnosConDeudaEnOutboarding(e), [e]);
   const enAlcance = useMemo(() => filtrarVencidas(vencidas, { productoId: servicioId, closerId }), [vencidas, servicioId, closerId]);
   const opcionesMora = useMemo(
     () => opcionesDeMora(vencidas, { servicio: nombreServicio, closer: nombreCloser }, { atraso, productoId: servicioId, closerId }),
@@ -265,6 +268,8 @@ export function DetalleVista({ embebido = false, seccion: seccionFija, rangoFijo
               </div>
             </div>
           </div>
+
+          <OutboardingConDeuda lista={seFueronDebiendo} puede={puedeEditar(acceso, "cuotas")} />
 
           {pagaronHace.length > 0 && (
             <Senales titulo="En las últimas 36 horas">

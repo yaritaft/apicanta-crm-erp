@@ -11,6 +11,7 @@ import {
 import { inicioPara, navPara, TODOS_LOS_ITEMS, PANTALLAS_SIN_MENU } from "./nav";
 import { alarmaCobranza } from "@/lib/finanzas";
 import { cobrosTrasLaBaja } from "@/lib/software";
+import { alumnosConDeudaEnOutboarding } from "@/lib/outboarding-con-deuda";
 import { cuantosFaltan } from "@/lib/gastos-recurrentes";
 import { llamadasEnDevolucionSinCargar } from "@/lib/devoluciones";
 import { propuestasPendientes } from "@/lib/reembolsos";
@@ -252,15 +253,22 @@ export function Shell({ children }: { children: React.ReactNode }) {
     () => (nivelDeRuta(acceso, "/finanzas") > 0 ? cobrosTrasLaBaja({ gastos, bajasSoftware }).length : 0),
     [acceso, gastos, bajasSoftware],
   );
+  /* Los alumnos que pasaron a Outboarding debiendo, hasta que sus cuotas se den por incobrables (lib/outboarding-con-deuda.ts). */
+  const { alumnos, seguimientos, ventas: ventasOb, cuotas: cuotasOb, pagos: pagosOb } = estado;
+  const seFueronDebiendo = useMemo(
+    () => (nivelDeRuta(acceso, "/finanzas") > 0 ? alumnosConDeudaEnOutboarding({ alumnos, seguimientos, ventas: ventasOb, cuotas: cuotasOb, pagos: pagosOb }).length : 0),
+    [acceso, alumnos, seguimientos, ventasOb, cuotasOb, pagosOb],
+  );
   const avisosFinanzas = [
     atrasados > 0 ? `${atrasados === 1 ? "Un cliente atrasado" : `${atrasados} clientes atrasados`} hace 7 días o más` : "",
     fijosPorAprobar > 0 ? `${fijosPorAprobar === 1 ? "Un gasto fijo" : `${fijosPorAprobar} gastos fijos`} por aprobar` : "",
     devolucionesPorDecidir > 0 ? `${devolucionesPorDecidir === 1 ? "Una devolución" : `${devolucionesPorDecidir} devoluciones`} por cargar o confirmar` : "",
     retirosSinComision > 0 ? `${retirosSinComision === 1 ? "Un retiro de Hotmart" : `${retirosSinComision} retiros de Hotmart`} sin la comisión cargada` : "",
     softwareQueVolvio > 0 ? (softwareQueVolvio === 1 ? "Un software dado de baja volvió a cobrar" : `${softwareQueVolvio} cobros de software ya dado de baja`) : "",
+    seFueronDebiendo > 0 ? (seFueronDebiendo === 1 ? "Un alumno pasó a Outboarding debiendo" : `${seFueronDebiendo} alumnos pasaron a Outboarding debiendo`) : "",
   ].filter(Boolean);
   const alertas: Record<string, { n: number; titulo: string }> = {
-    "/finanzas": { n: atrasados + fijosPorAprobar + devolucionesPorDecidir + retirosSinComision + softwareQueVolvio, titulo: avisosFinanzas.join(" · ") },
+    "/finanzas": { n: atrasados + fijosPorAprobar + devolucionesPorDecidir + retirosSinComision + softwareQueVolvio + seFueronDebiendo, titulo: avisosFinanzas.join(" · ") },
     "/finanzas/end-of-day": { n: diasSinCerrar, titulo: `${diasSinCerrar === 1 ? "Un día laborable quedó" : `${diasSinCerrar} días laborables quedaron`} sin cerrar` },
   };
 
