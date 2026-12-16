@@ -1083,6 +1083,9 @@ export interface EstadoApp {
      proponen con el monto del anterior y alguien los aprueba (lib/gastos-recurrentes.ts).
      Opcional: sin supabase/gastos-recurrentes.sql, ninguno. */
   gastosRecurrentes?: GastoRecurrente[];
+  /* Las herramientas de software que se dieron de baja (lib/software.ts): si vuelven a cobrar después, la app avisa.
+     Opcional: sin supabase/bajas-software.sql, ninguna. */
+  bajasSoftware?: BajaSoftware[];
   /* Lo que el lector de WhatsApp ve de los grupos de cada webinar, ya sumado (vista `whatsapp_resumen_webinar`,
      supabase/whatsapp-resumen-webinar.sql). Sólo se lee: lo trae la carga y se refresca solo; no es una tabla. */
   gruposWpp?: GrupoWppResumen[];
@@ -1106,6 +1109,24 @@ export interface GrupoWppResumen {
   sinTelefono: number;
   /* La última vez que el lector miró alguno de los grupos. */
   ultimaFoto?: string;
+}
+
+/* Una herramienta de software que se dio de baja (Finanzas → Software). La herramienta no se guarda: sale de los gastos
+   de Software agrupados por su nombre limpio (lib/software.ts → claveSoftware); esto es sólo la decisión de la baja. */
+export interface BajaSoftware {
+  id: ID;
+  /* El nombre limpio de la herramienta (claveSoftware): «zapier». Uno por herramienta. */
+  clave: string;
+  /* Cómo se llamaba cuando se dio de baja («Zapier»), para mostrarla aunque ya no cobre. */
+  nombre: string;
+  /* El día de la baja (aaaa-mm-dd): un cobro de un día posterior es una alarma. */
+  fecha: string;
+  /* Quién la registró. */
+  por?: string;
+  nota?: string;
+  /* Los cobros posteriores a la baja que alguien ya revisó («era el último», «fue un reintegro»): dejan de avisar. */
+  cobrosVistos: ID[];
+  creadoEn: string;
 }
 
 /* Un gasto que se paga todos los meses: la plantilla de la que salen las

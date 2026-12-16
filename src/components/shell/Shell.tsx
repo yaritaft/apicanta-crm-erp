@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { inicioPara, navPara, TODOS_LOS_ITEMS, PANTALLAS_SIN_MENU } from "./nav";
 import { alarmaCobranza } from "@/lib/finanzas";
+import { cobrosTrasLaBaja } from "@/lib/software";
 import { cuantosFaltan } from "@/lib/gastos-recurrentes";
 import { llamadasEnDevolucionSinCargar } from "@/lib/devoluciones";
 import { propuestasPendientes } from "@/lib/reembolsos";
@@ -245,14 +246,21 @@ export function Shell({ children }: { children: React.ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [acceso, chequeosFinanzas, cargandoChequeos, hoy],
   );
+  /* El software dado de baja que volvió a cobrar y nadie revisó (lib/software.ts). */
+  const { bajasSoftware } = estado;
+  const softwareQueVolvio = useMemo(
+    () => (nivelDeRuta(acceso, "/finanzas") > 0 ? cobrosTrasLaBaja({ gastos, bajasSoftware }).length : 0),
+    [acceso, gastos, bajasSoftware],
+  );
   const avisosFinanzas = [
     atrasados > 0 ? `${atrasados === 1 ? "Un cliente atrasado" : `${atrasados} clientes atrasados`} hace 7 días o más` : "",
     fijosPorAprobar > 0 ? `${fijosPorAprobar === 1 ? "Un gasto fijo" : `${fijosPorAprobar} gastos fijos`} por aprobar` : "",
     devolucionesPorDecidir > 0 ? `${devolucionesPorDecidir === 1 ? "Una devolución" : `${devolucionesPorDecidir} devoluciones`} por cargar o confirmar` : "",
     retirosSinComision > 0 ? `${retirosSinComision === 1 ? "Un retiro de Hotmart" : `${retirosSinComision} retiros de Hotmart`} sin la comisión cargada` : "",
+    softwareQueVolvio > 0 ? (softwareQueVolvio === 1 ? "Un software dado de baja volvió a cobrar" : `${softwareQueVolvio} cobros de software ya dado de baja`) : "",
   ].filter(Boolean);
   const alertas: Record<string, { n: number; titulo: string }> = {
-    "/finanzas": { n: atrasados + fijosPorAprobar + devolucionesPorDecidir + retirosSinComision, titulo: avisosFinanzas.join(" · ") },
+    "/finanzas": { n: atrasados + fijosPorAprobar + devolucionesPorDecidir + retirosSinComision + softwareQueVolvio, titulo: avisosFinanzas.join(" · ") },
     "/finanzas/end-of-day": { n: diasSinCerrar, titulo: `${diasSinCerrar === 1 ? "Un día laborable quedó" : `${diasSinCerrar} días laborables quedaron`} sin cerrar` },
   };
 

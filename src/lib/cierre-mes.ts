@@ -55,6 +55,8 @@ export type Herramienta =
   | { tipo: "caja" }
   | { tipo: "gastos" }
   | { tipo: "fijos" }
+  /* Finanzas → Software: qué se paga, qué se dio de baja y si volvió a cobrar (lib/software.ts). */
+  | { tipo: "software" }
   | { tipo: "devoluciones" }
   | { tipo: "liquidacion" }
   | { tipo: "resultados" }

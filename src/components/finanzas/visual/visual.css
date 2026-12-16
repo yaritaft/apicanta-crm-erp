@@ -314,3 +314,19 @@ button.fz-linea:hover { background: var(--surface-200); }
 .fz-partes__boton:hover { background: var(--surface-200); }
 .fz-partes__boton[aria-pressed="true"] { background: var(--surface-200); box-shadow: inset 0 0 0 1px var(--brand); }
 .fz-partes__boton:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+
+/* ---------- Finanzas → Software (SoftwareVista) ---------- */
+.sw-alarma { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px var(--space-5); border-radius: var(--radius-lg); background: var(--danger-soft); color: var(--danger); font-size: 14px; }
+.sw-alarma > svg { flex: none; }
+.sw-alarma .t-sm { color: var(--ink); margin-top: 2px; }
+.sw-cifras { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); }
+.sw-cifra { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface-200); color: var(--ink); text-align: left; cursor: pointer; transition: border-color .15s, background .15s; }
+.sw-cifra:hover { border-color: var(--border-strong); background: var(--surface-300); }
+.sw-cifra:focus:not(:focus-visible) { outline: none; }
+.sw-cifra[aria-pressed="true"] { border-color: var(--brand); background: var(--brand-soft); }
+.sw-cifra__tit { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-muted); }
+.sw-cifra__num { font-size: 24px; font-weight: 600; line-height: 1.1; }
+.sw-cifra__sub { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: var(--ink-subtle); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sw-cifra[data-tono="mal"] { border-color: var(--danger); }
+.sw-cifra[data-tono="mal"] .sw-cifra__num { color: var(--danger); }
+@media (max-width: 640px) { .sw-cifras { grid-template-columns: 1fr; } }

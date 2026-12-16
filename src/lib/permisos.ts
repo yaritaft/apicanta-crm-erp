@@ -246,6 +246,7 @@ export const LEEN: Record<string, AreaId[]> = {
      ventas): sin ellas, los números de cada área no darían igual. */
   devoluciones: [...VENTAS, "cash"],
   gastos_recurrentes: ["finanzas"],
+  bajas_software: ["finanzas"],
   transacciones: ["finanzas"],
   ad_insights: ["marketing", "webinars", "finanzas"],
   campanias: ["marketing", "webinars"],
@@ -296,6 +297,7 @@ export const EDITAN: Record<string, AreaId[]> = {
      puedeCargarDevolucion; la base lo dice igual (supabase/devoluciones.sql). */
   devoluciones: ["finanzas", "ventas"],
   gastos_recurrentes: ["finanzas"],
+  bajas_software: ["finanzas"],
   transacciones: ["finanzas"],
   /* Las tablas del lector las escribe sólo el servidor, con la clave de servicio: nadie desde la app. */
   whatsapp_lector: [],
@@ -518,7 +520,7 @@ const QUE_ES: Record<string, string> = {
   ventas: "las ventas", cuotas: "las cuotas", pagos: "los cobros", leads: "los leads", contactos: "las personas",
   sesiones: "las llamadas", comentarios: "los comentarios", alumnos: "los alumnos", reportes: "los reportes",
   etapas_servicio: "las etapas del servicio", seguimiento_alumnos: "el seguimiento de alumnos", testimonios: "los testimonios", resells: "la agenda de resells", revisiones_cv: "las revisiones de CV", webinars: "los webinars", gastos: "los gastos",
-  movimientos: "la conciliación", arqueos: "la caja", traspasos: "los movimientos entre cuentas", gastos_recurrentes: "los gastos fijos",
+  movimientos: "la conciliación", arqueos: "la caja", traspasos: "los movimientos entre cuentas", gastos_recurrentes: "los gastos fijos", bajas_software: "las bajas de software",
   devoluciones: "las devoluciones",
   transacciones: "las transacciones", ajustes: "los Ajustes",
   etapas: "las etapas", embudos: "las estrategias", productos: "los servicios", procesadores: "las cuentas recaudadoras",

@@ -19,7 +19,7 @@ const director = TIPOS_POR_DEFECTO.find((t) => t.id === "director")!;
 const como = (areas: AreasDeTipo, tipo = "x", soloLoSuyo = false): MiAcceso => ({ tipo, nombre: tipo, areas, soloLoSuyo });
 const santi = (extra: AreasDeTipo): MiAcceso => ({ tipo: "director", nombre: "Director comercial", areas: areasConExtra(director.areas, extra), areasExtra: extra, soloLoSuyo: false });
 
-const SENSIBLES = ["gastos", "movimientos", "arqueos", "traspasos", "transacciones", "gastos_recurrentes", "honorarios", "liquidaciones", "usuarios_permitidos"];
+const SENSIBLES = ["gastos", "movimientos", "arqueos", "traspasos", "transacciones", "gastos_recurrentes", "bajas_software", "honorarios", "liquidaciones", "usuarios_permitidos"];
 const RUTAS_FINANZAS = ["/finanzas", "/finanzas/saldos", "/finanzas/flujo", "/finanzas/end-of-day", "/finanzas/resultados", "/finanzas/transacciones", "/finanzas/caja", "/finanzas/detalle", "/conciliacion", "/equipo"];
 
 test("el director con «Ventas y cash» de más ve esa pantalla y ninguna otra de Finanzas", () => {

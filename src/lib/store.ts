@@ -13,7 +13,7 @@ import { lecturaAlLeer, recibidosAlLlegar } from "./chat-equipo";
 import { configSeguimiento, conDiasDeContacto, seguimientoVacio } from "./seguimiento";
 import { resellNormal, retiroDelTestimonioAgendado, seguimientoCompleto, siguienteNumero, testimonioNormal } from "./clientes-cs";
 import { revisionCvNormal } from "./revision-cv";
-import type { PagadoPorFuera } from "./types";
+import type { BajaSoftware, PagadoPorFuera } from "./types";
 import { cierrePorFuera, tienePagadoPorFuera } from "./pagado-por-fuera";
 import type { EsquemaPago, EstadoSeguimientoCobro, SeguimientoCobro, EstadoTraspaso, EtapaServicio, ExtraLiquidacion, Gasto, GastoRecurrente, ID as IdMiembro, Liquidacion, MiembroEquipo, ResultadoLiquidacion, TipoCuenta, Traspaso } from "./types";
 import { alDesmarcar, gastoDelPago, type PagoARegistrar } from "./pagos-liquidacion";
@@ -724,6 +724,7 @@ function ordenDeSiembra(e: EstadoApp): [string, unknown[]][] {
     ["arqueos", e.arqueos ?? []],
     ["traspasos", e.traspasos ?? []],
     ["gastos_recurrentes", e.gastosRecurrentes ?? []],
+    ["bajas_software", e.bajasSoftware ?? []],
     ["proyectos", e.proyectos ?? []], ["plantillas", e.plantillas ?? []], ["objetivos", e.objetivos ?? []], ["tareas", e.tareas ?? []], ["tarea_comentarios", e.tareaComentarios ?? []],
     ["actividad", e.actividad],
     /* Sin FK desde alumnos a propósito (ver alumnos-servicio.sql): puede ir
@@ -772,7 +773,7 @@ async function vaciarNube() {
   const orden = [
     "liquidaciones", "honorarios",
     "tarea_comentarios", "tareas", "objetivos", "plantillas", "proyectos",
-    "actividad", "fotos_perfil", "chat_lecturas", "comentarios", "arqueos", "traspasos", "gastos_recurrentes", "campos", "metas", "devoluciones", "pagos", "movimientos", "cuotas", "ventas", "gastos",
+    "actividad", "fotos_perfil", "chat_lecturas", "comentarios", "arqueos", "traspasos", "gastos_recurrentes", "bajas_software", "campos", "metas", "devoluciones", "pagos", "movimientos", "cuotas", "ventas", "gastos",
     "campanias", "reportes", "sesiones", "seguimiento_alumnos", "testimonios", "resells", "revisiones_cv", "alumnos", "leads", "contactos", "webinars",
     "etapas", "equipo", "embudos", "procesadores", "productos",
     "etapas_servicio",
@@ -2983,6 +2984,53 @@ export const acciones = {
       ventas: e.ventas.map((x) => (x.id === ventaId ? (v.data as Venta) : x)),
       cuotas: [...e.cuotas.filter((x) => x.ventaId !== ventaId), ...((c.data ?? []) as Cuota[])],
     });
+  },
+
+  /* ---------- Software dado de baja (lib/software.ts) ----------
+     La herramienta sale de los gastos; lo único que se guarda es la baja. */
+
+  darDeBajaSoftware(clave: string, nombre: string, fecha: string, nota?: string): BajaSoftware | null {
+    const e = snapshot();
+    if (!clave || !/^\d{4}-\d{2}-\d{2}$/.test(fecha)) return null;
+    const antes = (e.bajasSoftware ?? []).find((b) => b.clave === clave);
+    const b: BajaSoftware = {
+      id: antes?.id ?? nuevoId("baja"),
+      clave, nombre: nombre.trim() || clave, fecha,
+      por: e.ajustes.responsable || undefined,
+      nota: nota?.trim() || undefined,
+      cobrosVistos: antes?.cobrosVistos ?? [],
+      creadoEn: antes?.creadoEn ?? ahora(),
+    };
+    const { lista: act, nuevo } = registrar(e, "transaccion", b.id, "Software", antes ? "actualizo" : "creo",
+      `${antes ? "Se corrigió la baja de" : "Se dio de baja"} «${b.nombre}» el ${b.fecha.split("-").reverse().join("/")}.${b.nota ? ` ${b.nota}` : ""}`);
+    guardar({ ...e, bajasSoftware: [...(e.bajasSoftware ?? []).filter((x) => x.clave !== clave), b], actividad: act });
+    empujar({ tipo: "upsert", tabla: "bajas_software", filas: [b] });
+    empujar({ tipo: "upsert", tabla: "actividad", filas: [nuevo] });
+    return b;
+  },
+
+  /* Se volvió a contratar (o se marcó de baja por error): deja de estar dada de baja. Queda en la actividad. */
+  reactivarSoftware(clave: string): void {
+    const e = snapshot();
+    const b = (e.bajasSoftware ?? []).find((x) => x.clave === clave);
+    if (!b) return;
+    const { lista: act, nuevo } = registrar(e, "transaccion", b.id, "Software", "elimino", `«${b.nombre}» vuelve a estar activa (estaba dada de baja desde el ${b.fecha.split("-").reverse().join("/")}).`);
+    guardar({ ...e, bajasSoftware: (e.bajasSoftware ?? []).filter((x) => x.clave !== clave), actividad: act });
+    empujar({ tipo: "delete", tabla: "bajas_software", ids: [b.id] });
+    empujar({ tipo: "upsert", tabla: "actividad", filas: [nuevo] });
+  },
+
+  /* Un cobro posterior a la baja que ya se revisó (el último prorrateado, un reintegro): deja de avisar. */
+  marcarCobrosVistosSoftware(clave: string, gastoIds: ID[]): void {
+    const e = snapshot();
+    const b = (e.bajasSoftware ?? []).find((x) => x.clave === clave);
+    if (!b || gastoIds.length === 0) return;
+    const nueva: BajaSoftware = { ...b, cobrosVistos: [...new Set([...(b.cobrosVistos ?? []), ...gastoIds])] };
+    const { lista: act, nuevo } = registrar(e, "transaccion", b.id, "Software", "actualizo",
+      `Se revisó${gastoIds.length === 1 ? " un cobro" : ` ${gastoIds.length} cobros`} de «${b.nombre}» posterior${gastoIds.length === 1 ? "" : "es"} a la baja.`);
+    guardar({ ...e, bajasSoftware: (e.bajasSoftware ?? []).map((x) => (x.clave === clave ? nueva : x)), actividad: act });
+    empujar({ tipo: "upsert", tabla: "bajas_software", filas: [nueva] });
+    empujar({ tipo: "upsert", tabla: "actividad", filas: [nuevo] });
   },
 
   /* ---------- Gastos fijos (lib/gastos-recurrentes.ts) ----------

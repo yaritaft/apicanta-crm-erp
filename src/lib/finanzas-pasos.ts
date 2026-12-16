@@ -110,7 +110,7 @@ MANUALES.semana = [
 MANUALES.mes = [
   t("m-reporte", "control", "Completar el reporte mensual y revisar las métricas", "El reporte del mes completo y las métricas revisadas."),
   t("m-kpis-ceo", "control", "Entregar los KPIs mensuales al CEO", "Los números del mes, en manos del CEO."),
-  t("m-software", "control", "Auditar los softwares", "Qué herramientas se pagan, cuáles se usan y cuáles se pueden dar de baja."),
+  t("m-software", "control", "Auditar los softwares", "Qué herramientas se pagan, cuáles se usan y cuáles se pueden dar de baja. Lo que se da de baja se marca acá: si vuelve a cobrar, avisa.", { herramienta: { tipo: "software" } }),
   t("m-manual-ventas", "control", "Revisar y actualizar el manual de ventas", "Que el manual diga cómo se vende hoy."),
 ];
 

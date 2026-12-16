@@ -60,6 +60,8 @@ function HerramientaInterna({ h, cadencia, periodo, ahora }: { h: Herramienta; c
       return <DetalleVista embebido seccion="gastos" rangoFijo={rango} />;
     case "fijos":
       return <DetalleVista embebido seccion="fijos" rangoFijo={rango} />;
+    case "software":
+      return <DetalleVista embebido seccion="software" rangoFijo={rango} />;
     case "devoluciones":
       return <DetalleVista embebido seccion="devoluciones" rangoFijo={rango} />;
     case "resultados":

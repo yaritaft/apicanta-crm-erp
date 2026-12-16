@@ -138,6 +138,8 @@ export function estadoDesdeTablas(porTabla: Record<string, unknown[]>, ajustes: 
     fotosPerfil: (porTabla.fotos_perfil ?? []) as FotoPerfil[],
     /* Opcional: sin supabase/gastos-recurrentes.sql, ninguno. */
     gastosRecurrentes: (porTabla.gastos_recurrentes ?? []) as GastoRecurrente[],
+    /* Opcional: sin supabase/bajas-software.sql, ninguna. */
+    bajasSoftware: (porTabla.bajas_software ?? []) as EstadoApp["bajasSoftware"],
     /* Vacías para quien no es dueño: RLS las esconde. */
     honorarios: (porTabla.honorarios ?? []) as EstadoApp["honorarios"],
     liquidaciones: (porTabla.liquidaciones ?? []) as EstadoApp["liquidaciones"],

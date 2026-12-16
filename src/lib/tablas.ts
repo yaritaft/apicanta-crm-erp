@@ -18,6 +18,8 @@ export const TABLAS = [
   "devoluciones",
   /* Los gastos que se repiten todos los meses (Finanzas → Gastos fijos) */
   "gastos_recurrentes",
+  /* El software dado de baja (Finanzas → Software) */
+  "bajas_software",
   /* Jerarquia de Meta. `ad_insights` es la unica cuyo nombre no coincide con
      su coleccion (`adInsights`): Postgres va en snake_case y la app en
      camelCase, asi que store.ts la mapea a mano. */
@@ -76,6 +78,8 @@ export const TABLAS_OPCIONALES = new Set<string>([
   /* Los gastos fijos: hasta que corra supabase/gastos-recurrentes.sql, quedan
      en este navegador y el aviso del menú anda igual. */
   "gastos_recurrentes",
+  /* Las bajas de software: hasta que corra supabase/bajas-software.sql, quedan en este navegador. */
+  "bajas_software",
   /* Las cuatro de Meta entran como opcionales hasta que el ALTER este corrido
      en todas las bases. Mientras tanto la app sigue con esas colecciones
      vacias en vez de caerse entera. */

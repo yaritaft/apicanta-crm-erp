@@ -18,6 +18,8 @@ import { FichaGasto } from "@/components/finanzas/FichaGasto";
 import { cartelDeBorrarRetiro } from "@/lib/retiros";
 import { AsistenteGasto } from "@/components/finanzas/AsistenteGasto";
 import { GastosFijos } from "@/components/finanzas/GastosFijos";
+import { SoftwareVista } from "@/components/finanzas/SoftwareVista";
+import { cobrosTrasLaBaja } from "@/lib/software";
 import { ListaDevoluciones } from "@/components/finanzas/ListaDevoluciones";
 import { llamadasEnDevolucionSinCargar } from "@/lib/devoluciones";
 import { propuestasPendientes } from "@/lib/reembolsos";
@@ -45,8 +47,8 @@ import { contactoDeVenta, cuotasQuePagaronVencidas, textoDeSeguimiento, tonoDeSe
 import { haceCuanto } from "@/lib/hace-cuanto";
 import type { Cuota, Gasto } from "@/lib/types";
 
-type Vista = "cobros" | "procesadores" | "gastos" | "fijos" | "comisiones" | "devoluciones";
-const VISTAS: Vista[] = ["cobros", "procesadores", "gastos", "fijos", "comisiones", "devoluciones"];
+type Vista = "cobros" | "procesadores" | "gastos" | "fijos" | "software" | "comisiones" | "devoluciones";
+const VISTAS: Vista[] = ["cobros", "procesadores", "gastos", "fijos", "software", "comisiones", "devoluciones"];
 
 /* Lo que se está mirando vive en la URL (lib/useParamsURL), con el período
    aparte en ?periodo:
@@ -86,6 +88,8 @@ export function DetalleVista({ embebido = false, seccion: seccionFija, rangoFijo
   /* Los gastos fijos que ya le tocaba pagar y nadie aprobó (lib/gastos-recurrentes). */
   const fijosPorAprobar = useMemo(() => cuantosFaltan(e, new Date().toISOString()), [e.gastos, e.gastosRecurrentes, e.equipo, e.honorarios]); // eslint-disable-line react-hooks/exhaustive-deps
   const [borrar, setBorrar] = useState<Gasto | null>(null);
+  /* Los cobros de software dado de baja que entraron después de la baja y nadie revisó (lib/software). */
+  const softwareQueVolvio = useMemo(() => cobrosTrasLaBaja(e).length, [e.gastos, e.bajasSoftware]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* El rango vive en la URL: navegar entre el resumen y el detalle lo
      conserva, y se puede mandar un link a un periodo concreto. Arranca en
@@ -197,6 +201,7 @@ export function DetalleVista({ embebido = false, seccion: seccionFija, rangoFijo
         { valor: "procesadores", texto: "Procesadores" },
         { valor: "gastos", texto: "Gastos" },
         { valor: "fijos", texto: `Gastos fijos${fijosPorAprobar ? ` · ${fijosPorAprobar}` : ""}` },
+        { valor: "software", texto: `Software${softwareQueVolvio ? ` · ${softwareQueVolvio}` : ""}` },
         { valor: "comisiones", texto: "Comisiones" },
         { valor: "devoluciones", texto: `Devoluciones${porDecidir ? ` · ${porDecidir}` : ""}` },
       ]} />}
@@ -372,6 +377,9 @@ export function DetalleVista({ embebido = false, seccion: seccionFija, rangoFijo
 
       {/* ---------------- Gastos fijos: la propuesta de cada mes, para aprobar ---------------- */}
       {vista === "fijos" && <GastosFijos e={e} />}
+
+      {/* ---------------- Software: qué se paga, qué se dio de baja y si volvió a cobrar ---------------- */}
+      {vista === "software" && <SoftwareVista e={e} onVerGasto={(g) => setVerId(g.id)} />}
 
       {/* ---------------- Devoluciones ---------------- */}
       {vista === "devoluciones" && <ListaDevoluciones e={e} mes={mes} />}
