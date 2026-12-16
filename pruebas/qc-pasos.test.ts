@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  PASOS_GUION, agregarPorQue, ajustarPasos, aplicarRevision, filtrarFallas, porQueCadaNota, calcularNotas, citaEnTranscripcion, forzarNotasEnInforme, normalizarTexto, notasParaInforme,
+  MIN_PASOS_ETAPA, PASOS_GUION, agregarPorQue, ajustarPasos, monologosValidos, segundos, aplicarRevision, filtrarFallas, porQueCadaNota, calcularNotas, citaEnTranscripcion, forzarNotasEnInforme, normalizarTexto, notasParaInforme,
   type PasoMarcado,
 } from "@/lib/qc/pasos";
 import { ESQUEMA_QC, ETAPAS_QC, SISTEMA_QC, type EtapaQc } from "@/lib/qc/prompt";
@@ -164,4 +164,70 @@ test("«Por qué cada nota» muestra la cuenta, cada paso y la falla, y va despu
   for (const d of PASOS_GUION) assert.ok(t.includes(d.titulo));
   const md = agregarPorQue("**Etapas (x)**\n\n| a |\n\n**Lo que tenía que decir**\n\nfin", "PORQUE");
   assert.ok(md.indexOf("| a |") < md.indexOf("PORQUE") && md.indexOf("PORQUE") < md.indexOf("**Lo que tenía"));
+});
+
+/* 16/12: tres pasos que el modelo medía mal pasan a una regla fija. */
+
+test("la plata: antes del precio es 1 y después es 0, diga lo que diga el modelo", () => {
+  const conPlata = (estado: PasoMarcado["estado"], minuto: string) =>
+    todos("hecho").map((x) => (x.paso === "de_plata" ? { ...x, estado, minuto, porque: "no preguntó por ahorros ni tarjeta" } : x));
+  const plata = (r: PasoMarcado[]) => r.find((x) => x.paso === "de_plata")!;
+  // como Branny: pregunta por los gastos a las 28:21 y el precio llega a las 40:00 → 1, aunque el modelo haya puesto ½
+  assert.equal(plata(ajustarPasos(conPlata("parcial", "28:21"), { minutoPrecio: "40:00" })).estado, "hecho");
+  // como Hugo: la pregunta llega a las 48:15 y el precio a las 27:19 → 0, aunque el modelo haya puesto 1
+  const tarde = plata(ajustarPasos(conPlata("hecho", "48:15"), { minutoPrecio: "27:19" }));
+  assert.equal(tarde.estado, "no");
+  assert.match(tarde.porque ?? "", /después del precio \(48:15\); el precio llega en el 27:19/);
+  assert.equal(plata(ajustarPasos(conPlata("hecho", "1:02:00"), { minutoPrecio: "45:00" })).estado, "no");
+  // sin minuto que se pueda leer, o sin precio, queda como la marcó el modelo; un «no» nunca sube
+  assert.equal(plata(ajustarPasos(conPlata("parcial", "15:xx"), { minutoPrecio: "40:00" })).estado, "parcial");
+  assert.equal(plata(ajustarPasos(conPlata("parcial", "10:00"), {})).estado, "parcial");
+  assert.equal(plata(ajustarPasos(conPlata("no", "10:00"), { minutoPrecio: "40:00" })).estado, "no");
+});
+
+test("el prospecto habla: sin monólogos 1, con uno ½, con dos o más 0", () => {
+  const m = (n: number) => Array.from({ length: n }, (_, i) => ({ minuto: `0${i + 1}:00`, cita: `frase ${i}` }));
+  const esc = (n: number) => ajustarPasos(con(todos("hecho"), { de_escucha: "parcial" }), { monologos: m(n) }).find((x) => x.paso === "de_escucha")!;
+  assert.equal(esc(0).estado, "hecho");
+  assert.equal(esc(1).estado, "parcial");
+  assert.equal(esc(2).estado, "no");
+  assert.match(esc(3).porque ?? "", /3 monólogos .*\(01:00, 02:00, 03:00\)/);
+  // sin la lista (informes viejos), queda lo que marcó el modelo
+  assert.equal(ajustarPasos(con(todos("hecho"), { de_escucha: "parcial" }), {}).find((x) => x.paso === "de_escucha")?.estado, "parcial");
+});
+
+test("un monólogo cuenta sólo si su cita está y fue antes del precio", () => {
+  const lista = [
+    { minuto: "05:00", cita: "A veces sacamos de los ahorros" },
+    { minuto: "50:00", cita: "hasta cierto punto" },
+    { minuto: "06:00", cita: "esto no lo dijo nadie en la llamada" },
+  ];
+  assert.deepEqual(monologosValidos(lista, TX, "30:00").map((x) => x.minuto), ["05:00"]);
+  assert.equal(monologosValidos(lista, TX, null).length, 2);
+});
+
+test("segundos lee mm:ss y h:mm:ss y rechaza lo que no es un minuto", () => {
+  assert.equal(segundos("28:21"), 1701);
+  assert.equal(segundos("01:02:03"), 3723);
+  assert.equal(segundos("15:xx"), null);
+  assert.equal(segundos(""), null);
+  assert.equal(segundos(null), null);
+});
+
+test("una etapa con un solo paso evaluable queda sin nota y no entra en el promedio", () => {
+  assert.equal(MIN_PASOS_ETAPA, 2);
+  // como Roldán: la llamada se cortó y en el cierre sólo queda «pide la decisión»
+  const p = con(todos("hecho"), { ci_cobro: "no_aplica", ci_bienvenida: "no_aplica", ci_opciones_escrito: "no_aplica", ci_seguimiento: "no_aplica" });
+  const c = calcularNotas(con(p, { de_decisor: "no" }), [], IDS);
+  assert.equal(c.etapas.cierre, null);
+  assert.equal(c.detalle.cierre.aplican, 1);
+  assert.equal(c.general, 10 - Math.round((10 - 8.9) / 6 * 10) / 10); // promedio de las otras 6
+  assert.match(porQueCadaNota(p, [], ETAPAS_QC), /\*\*Cierre y próximo paso: N\/A\.\*\* Sin nota: sólo 1 paso se podía evaluar/);
+});
+
+test("el esquema pide el minuto del precio y los monólogos", () => {
+  const props = (ESQUEMA_QC as { properties: Record<string, unknown> }).properties;
+  assert.ok("minutoPrecio" in props && "monologos" in props);
+  assert.match(SISTEMA_QC, /minutoPrecio:/);
+  assert.match(SISTEMA_QC, /monologos:/);
 });

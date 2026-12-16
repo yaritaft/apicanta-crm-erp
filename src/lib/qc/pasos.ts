@@ -49,11 +49,11 @@ export const PASOS_GUION: PasoGuion[] = [
   { id: "de_decisor", etapa: "descubrimiento", titulo: "Quién decide", nuevo: true,
     cuenta: "antes del precio, pregunta si la decisión la toma él o la charla con alguien (pareja, familia, socio)." },
   { id: "de_plata", etapa: "descubrimiento", titulo: "Con qué plata cuenta", nuevo: true,
-    cuenta: "antes del precio, pregunta por su situación de plata para invertir: ahorros, tarjeta, si cubre los gastos, si tendría que organizarse. Cualquier pregunta del closer sobre ahorros o finanzas del hogar antes del precio es hecho, aunque la haga por otro motivo («¿cuánto tenés ahorrado?» para un viaje o una boda)." },
+    cuenta: "antes del precio, pregunta por su situación de plata para invertir: ahorros, tarjeta, si cubre los gastos, si tendría que organizarse. Cualquier pregunta del closer sobre ahorros o finanzas del hogar es válida, aunque la haga por otro motivo («¿cuánto tenés ahorrado?» para un viaje o una boda). Citá la PRIMERA que haga en la llamada: si fue antes o después del precio lo decide el sistema con «minutoPrecio»." },
   { id: "de_horas", etapa: "descubrimiento", titulo: "Tiempo por semana", nuevo: true,
     cuenta: "pregunta cuántas horas por semana le puede dedicar." },
   { id: "de_escucha", etapa: "descubrimiento", titulo: "El prospecto habla",
-    cuenta: "en el descubrimiento el prospecto habla la mayor parte: preguntas abiertas, sin charlas largas del closer ni motivos que el prospecto no dijo. Parcial si hay monólogos del closer pero igual hace preguntas." },
+    cuenta: "en el descubrimiento el prospecto habla la mayor parte: preguntas abiertas, sin charlas largas del closer ni motivos que el prospecto no dijo. Este paso lo decide el sistema con la lista «monologos»: marcalo como te parezca, no cuenta." },
 
   // 3 · Meta y brecha (B · Visualización, C · Consecuencia de inacción)
   { id: "me_visualizacion", etapa: "meta", titulo: "Visualización (B)",
@@ -144,6 +144,9 @@ export interface PasoMarcado { paso: string; estado: EstadoPaso; minuto: string 
 export interface FallaMarcada { tipo: FallaQc; etapa: EtapaQc; minuto: string | null; cita: string | null; porque?: string | null }
 
 const VALOR: Record<EstadoPaso, number | null> = { hecho: 1, parcial: 0.5, no: 0, no_aplica: null };
+/** Una etapa con menos pasos que se puedan evaluar queda sin nota: con un solo paso, la nota es 10 o 1 y no dice nada (16/12, Roldán
+    tenía 10 en cierre porque la llamada se cortó y sólo quedó «pide la decisión»). */
+export const MIN_PASOS_ETAPA = 2;
 const r1 = (n: number) => Math.round(n * 10) / 10;
 
 export interface NotasCalculadas {
@@ -155,7 +158,7 @@ export interface NotasCalculadas {
 
 /**
  * La nota de cada etapa = 10 × (hechos + ½ parciales) / pasos que aplican, menos lo que restan las fallas de esa etapa (mínimo 1).
- * Una etapa sin pasos que apliquen queda sin nota (N/A). La nota general = el promedio de las etapas con nota.
+ * Una etapa con menos de MIN_PASOS_ETAPA pasos que apliquen queda sin nota (N/A). La nota general = el promedio de las etapas con nota.
  * Un paso que falta en la lista del modelo cuenta como «no»: si no está marcado, no se hizo.
  */
 export function calcularNotas(pasos: PasoMarcado[], fallas: FallaMarcada[], etapasIds: readonly EtapaQc[]): NotasCalculadas {
@@ -179,7 +182,7 @@ export function calcularNotas(pasos: PasoMarcado[], fallas: FallaMarcada[], etap
       resta += FALLAS_QC.find((x) => x.id === f.tipo)?.resta ?? 0;
     }
     detalle[e] = { hechos: suma, aplican, resta };
-    etapas[e] = aplican ? r1(Math.max(1, Math.min(10, (10 * suma) / aplican - resta))) : null;
+    etapas[e] = aplican >= MIN_PASOS_ETAPA ? r1(Math.max(1, Math.min(10, (10 * suma) / aplican - resta))) : null;
   }
   const conNota = Object.values(etapas).filter((n): n is number => typeof n === "number");
   return { etapas, general: conNota.length ? r1(conNota.reduce((a, b) => a + b, 0) / conNota.length) : null, detalle };
@@ -220,23 +223,73 @@ export function aplicarRevision(pasos: PasoMarcado[], revision: PasoMarcado[], t
   });
 }
 
+/** «mm:ss» o «h:mm:ss» → segundos; null si no se puede leer («15:xx», vacío). */
+export function segundos(m: string | null | undefined): number | null {
+  const p = (m ?? "").trim().split(":");
+  if (p.length < 2 || p.length > 3 || p.some((x) => !/^\d{1,2}$/.test(x))) return null;
+  const n = p.map(Number);
+  return n.length === 3 ? n[0] * 3600 + n[1] * 60 + n[2] : n[0] * 60 + n[1];
+}
+
+/** Un tramo en que el closer habla de corrido antes de presentar, o le pone al prospecto un motivo que no dijo. */
+export interface Monologo { minuto: string | null; cita: string | null }
+
+/** Lo que el sistema decide con datos y no con el criterio del modelo (16/12: con criterio, el modelo daba ½ siempre o cambiaba de regla). */
+export interface DatosAjuste {
+  inicioCortado?: boolean;
+  /** Minuto en que el closer dice el precio por primera vez (null si no llegó al precio). */
+  minutoPrecio?: string | null;
+  /** Monólogos del closer antes de presentar, con la cita ya comprobada. Sin la lista, «El prospecto habla» queda como lo marcó el modelo. */
+  monologos?: Monologo[];
+}
+
 /**
- * Lo que no se puede o no corresponde descontar:
+ * Lo que no se puede o no corresponde descontar, y lo que sale de una regla fija:
  * - si la grabación arranca con la charla ya empezada, un paso de la apertura que no aparece no es «no»: no quedó grabado;
- * - sin visualización no hay emoción en la que quedarse: se descuenta una sola vez.
+ * - sin visualización no hay emoción en la que quedarse: se descuenta una sola vez;
+ * - «Con qué plata cuenta»: cualquier pregunta por la plata antes del precio es 1; después del precio es 0, porque el paso es saberlo
+ *   antes de decir el precio (preguntar por medios de pago al cobrar lo hacen todos). Lo decide el minuto, no el modelo;
+ * - «El prospecto habla»: sin monólogos del closer antes de presentar es 1, con uno es ½ y con dos o más es 0.
  */
-export function ajustarPasos(pasos: PasoMarcado[], inicioCortado: boolean): PasoMarcado[] {
-  const apertura = new Set(PASOS_GUION.filter((d) => d.etapa === "apertura").map((d) => d.id));
+export function ajustarPasos(pasos: PasoMarcado[], datos: DatosAjuste | boolean = {}): PasoMarcado[] {
+  const d: DatosAjuste = typeof datos === "boolean" ? { inicioCortado: datos } : datos;
+  const apertura = new Set(PASOS_GUION.filter((x) => x.etapa === "apertura").map((x) => x.id));
   const sinVisualizacion = pasos.some((p) => p.paso === "me_visualizacion" && p.estado === "no");
+  const precio = segundos(d.minutoPrecio);
   return pasos.map((p) => {
+    if (p.paso === "de_plata" && (p.estado === "hecho" || p.estado === "parcial") && precio !== null) {
+      const s = segundos(p.minuto);
+      if (s === null) return p;
+      return s < precio
+        ? { ...p, estado: "hecho", porque: `Pregunta por la plata antes del precio (el precio llega en el ${d.minutoPrecio}).` }
+        : { ...p, estado: "no", porque: `Pregunta por la plata recién después del precio${p.cita ? ` («${p.cita}», ${p.minuto})` : ` (${p.minuto})`}; el precio llega en el ${d.minutoPrecio}. El paso es saberlo antes.` };
+    }
+    if (p.paso === "de_escucha" && d.monologos) {
+      const m = d.monologos;
+      const donde = m.map((x) => x.minuto).filter(Boolean).join(", ");
+      if (!m.length) return { ...p, estado: "hecho", minuto: null, cita: null, porque: "Antes de presentar, el closer no hace monólogos ni le pone motivos que el prospecto no dijo." };
+      return { ...p, estado: m.length === 1 ? "parcial" : "no", minuto: m[0].minuto, cita: m[0].cita,
+        porque: `Antes de presentar, el closer ${m.length === 1 ? "tiene un monólogo" : `tiene ${m.length} monólogos`} o le pone motivos que el prospecto no dijo${donde ? ` (${donde})` : ""}. Con uno vale ½; con dos o más, 0.` };
+    }
     if (p.estado !== "no") return p;
-    if (inicioCortado && apertura.has(p.paso)) {
+    if (d.inicioCortado && apertura.has(p.paso)) {
       return { ...p, estado: "no_aplica", porque: "La grabación arranca con la charla ya empezada: no se puede saber si lo hizo." };
     }
     if (sinVisualizacion && p.paso === "me_emocion") {
       return { ...p, estado: "no_aplica", porque: "No hubo visualización: ya se descuenta en ese paso." };
     }
     return p;
+  });
+}
+
+/** Los monólogos que cuentan: con la cita en la transcripción y, si se sabe el precio, antes de él. */
+export function monologosValidos(monologos: Monologo[], transcripcion: string, minutoPrecio?: string | null): Monologo[] {
+  const tx = normalizarTexto(transcripcion);
+  const precio = segundos(minutoPrecio);
+  return monologos.filter((m) => {
+    if (!citaEnTranscripcion(m.cita, tx)) return false;
+    const s = segundos(m.minuto);
+    return precio === null || s === null || s < precio;
   });
 }
 
@@ -272,7 +325,7 @@ export function porQueCadaNota(
     const n = calc.etapas[e.id];
     const suyas = fallas.filter((f) => f.etapa === e.id);
     const cuenta = n === null
-      ? "Sin nota: ningún paso de esta etapa se podía evaluar."
+      ? (d.aplican ? `Sin nota: sólo ${d.aplican} paso se podía evaluar, y con uno solo la nota sería 10 o 1 sin decir nada.` : "Sin nota: ningún paso de esta etapa se podía evaluar.")
       : `${COMA(d.hechos)} de ${d.aplican} pasos = ${COMA(r1((10 * d.hechos) / d.aplican))}${d.resta ? ` − ${d.resta} por fallas` : ""}${(10 * d.hechos) / d.aplican - d.resta < 1 ? " (el mínimo es 1)" : ""}.`;
     const filas = PASOS_GUION.filter((p) => p.etapa === e.id).map((def) => {
       const p = porId.get(def.id);

@@ -5,7 +5,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { COLUMNA_NOTA, ESQUEMA_QC, ESQUEMA_REVISION, ETAPAS_QC, SISTEMA_QC, SISTEMA_REVISION, VERSION_PROMPT, mensajeRevision, type InformeQc } from "./prompt";
-import { PASOS_GUION, ajustarPasos, aplicarRevision, calcularNotas, filtrarFallas, type FallaRevisada, type PasoMarcado } from "./pasos";
+import { PASOS_GUION, ajustarPasos, aplicarRevision, calcularNotas, filtrarFallas, monologosValidos, type FallaRevisada, type PasoMarcado } from "./pasos";
 
 export const MODELO_QC = process.env.QC_MODELO || "claude-opus-5-5";
 /* Precio por millón de tokens (Opus 5.5). Si se cambia el modelo, ajustar. */
@@ -132,7 +132,8 @@ export async function analizarTranscripcion(cliente: Anthropic, contexto: string
     /* Todos los pasos, en el orden del guion: el que el modelo no marcó cuenta como «no». */
     const marcados = new Map((inf.pasos ?? []).map((p) => [p.paso, p]));
     let pasos: PasoMarcado[] = PASOS_GUION.map((d) => marcados.get(d.id) ?? { paso: d.id, estado: "no", minuto: null, cita: null, porque: "No lo marcó el análisis" });
-    const dudosos = pasos.filter((p) => p.estado === "no" || p.estado === "parcial");
+    /* «El prospecto habla» no se revisa: lo decide la lista de monólogos. */
+    const dudosos = pasos.filter((p) => (p.estado === "no" || p.estado === "parcial") && p.paso !== "de_escucha");
     const marcadas = inf.fallas ?? [];
     let fallasRevisadas: FallaRevisada[] = [];
     if (dudosos.length || marcadas.length) {
@@ -146,7 +147,8 @@ export async function analizarTranscripcion(cliente: Anthropic, contexto: string
         /* Si la revisión falla, quedan los pasos de la primera pasada: mejor una nota un poco dura que ninguna. */
       }
     }
-    pasos = ajustarPasos(pasos, inf.inicioCortado === true);
+    inf.monologos = monologosValidos(inf.monologos ?? [], transcripcion, inf.minutoPrecio);
+    pasos = ajustarPasos(pasos, { inicioCortado: inf.inicioCortado === true, minutoPrecio: inf.minutoPrecio, monologos: inf.monologos });
     inf.pasos = pasos;
     inf.fallas = filtrarFallas(marcadas, fallasRevisadas, transcripcion);
     const calc = calcularNotas(pasos, inf.fallas ?? [], ETAPAS_QC.map((e) => e.id));
