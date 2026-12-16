@@ -6,7 +6,7 @@
    análisis y permite comparar notas de una versión con otra. */
 import { GUION_ESCRITO } from "./prompt-informe.mjs";
 import { ESTADOS_PASO, FALLAS_QC, PASOS_GUION, pasosParaPrompt } from "./pasos.mjs";
-export const VERSION_PROMPT = "qc-2026-12-11";
+export const VERSION_PROMPT = "qc-2026-12-16";
 export const ETAPAS_QC = [
     { id: "apertura", titulo: "Apertura y marco", corto: "Apertura" },
     { id: "descubrimiento", titulo: "Descubrimiento", corto: "Descubr." },
@@ -60,6 +60,10 @@ Antes de marcar un paso como «no» o «parcial», barré la transcripción COMP
 
 inicioCortado: true si la transcripción arranca con la charla ya empezada (la primera línea ya es una respuesta, una pregunta del descubrimiento o un dato suelto, sin saludo ni presentación); false si se ve el saludo. Igual marcá los pasos como los ves: el sistema se ocupa de no descontar la apertura que no quedó grabada.
 
+minutoPrecio: el minuto (mm:ss) del turno en que el closer dice por primera vez cuánto cuesta el programa (el monto). "" si la llamada no llegó al precio. Con eso el sistema decide si la pregunta por la plata fue antes o después.
+
+monologos: antes de la presentación (antes de compartir pantalla o empezar a contar el programa), cada tramo en que el closer habla de corrido más de un minuto explicando, opinando o vendiendo sin preguntar, y cada vez que le pone al prospecto un motivo o una creencia que el prospecto no dijo. Uno por tramo, con el minuto y una cita literal del closer de ese tramo. Un tramo largo es uno solo aunque Fathom lo parta en varios turnos o lo mezcle con el prospecto: juzgá por el contenido, no por la etiqueta. Si no hubo, lista vacía. Con esto el sistema marca «El prospecto habla».
+
 ## Fallas (restan en la etapa donde pasan)
 Marcá en «fallas» sólo las que tienen cita literal del closer. Una falla por tipo y etapa: no repitas la misma en varias etapas.
 ${FALLAS_QC.map((f) => `- ${f.id}: ${f.que}`).join("\n")}
@@ -90,6 +94,8 @@ export const ESQUEMA_QC = objeto({
     prospecto: txtONull,
     resumen: txt,
     inicioCortado: { type: "boolean" },
+    minutoPrecio: txtONull,
+    monologos: { type: "array", items: objeto({ minuto: txt, cita: txt }) },
     pasos: {
         type: "array",
         items: objeto({

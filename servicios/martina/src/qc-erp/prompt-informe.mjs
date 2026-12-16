@@ -8,7 +8,7 @@
    (las que cerró y las que no) con la lente del SOP de Marcos, y aprobado por Santi el 10/12. Integra las 3 partes del Google Doc
    «Script» (Estrella polar, Visualización, Consecuencia de inacción). Si el guion cambia, se cambia GUION_ESCRITO y se suben las dos
    versiones. */
-export const VERSION_INFORME = "informe-2026-12-11";
+export const VERSION_INFORME = "informe-2026-12-16";
 /** El guion de venta de Apicanta v1 (10/12): las 7 etapas con lo que hace Mariano cuando cierra, los agregados «Nuevo» y el tono. */
 export const GUION_ESCRITO = `**El guion de venta de Apicanta (v1, aprobado por Santi el 10/12).** Sale de las llamadas de Mariano, el closer que más cierra. No exige palabras exactas: cuenta si el paso cumple la misma función. Lo marcado «Nuevo» es lo que el guion suma y casi nadie hace todavía: se evalúa igual.
 
