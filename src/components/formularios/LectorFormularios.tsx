@@ -315,7 +315,7 @@ function ParaElCallCaller({ lector, registros }: { lector: LectorDeFormularios; 
   const datos = lector.grupo.datos;
   const webinar = lector.webinar;
   const { filas, resumen: x } = useMemo(() => listaParaLlamar({
-    webinarFecha: webinar?.fecha ?? "", dentro: datos?.dentro ?? [], ocultos: (datos?.grupos ?? []).reduce((a, g) => a + g.sinTelefono, 0),
+    webinarFecha: webinar?.fecha ?? "", dentro: datos?.dentro ?? [], habituales: datos?.habituales, ocultos: (datos?.grupos ?? []).reduce((a, g) => a + g.sinTelefono, 0),
     registros, uniones: lector.uniones, contactos: e.contactos, leads: e.leads, sesiones: e.sesiones, ventas: e.ventas, incluirAnotados: conAnotados,
   }), [webinar?.fecha, datos, registros, lector.uniones, e.contactos, e.leads, e.sesiones, e.ventas, conAnotados]);
   /* Desde la ficha del webinar se llega con #llamar: el bloque aparece cuando llega el grupo, así que el salto se hace a mano, una vez. */
@@ -342,19 +342,20 @@ function ParaElCallCaller({ lector, registros }: { lector: LectorDeFormularios; 
           <PhoneCall size={15} aria-hidden /> Lista para el call caller
           <InfoMetrica
             titulo="Lista para el call caller"
-            ayuda={`Todos los números que hoy están en el grupo de WhatsApp, se hayan anotado en el formulario o no, menos los que ya agendaron una llamada (desde ${DIAS_AGENDA_ANTES} días antes del webinar, en cualquier estado) y los que ya compraron. El nombre y el mail salen del formulario o, si no se anotó, de su ficha en la app. Es el cruce del grupo con las agendas, hecho solo.`}
+            ayuda={`Todos los números que hoy están en el grupo de WhatsApp, se hayan anotado en el formulario o no, menos los que ya agendaron una llamada (desde ${DIAS_AGENDA_ANTES} días antes del webinar, en cualquier estado), los que ya compraron y los números que no son de un lead: los del equipo (están en los grupos de 10 webinars o más) y los 0800 de empresas. El nombre y el mail salen del formulario o, si no se anotó, de su ficha en la app. Es el cruce del grupo con las agendas, hecho solo.`}
             componentes={() => [
               { concepto: "En el grupo (con teléfono visible)", valor: num(x.enGrupo) },
               ...(conAnotados ? [{ concepto: "Anotados que no entraron al grupo", valor: num(x.anotadosFuera), signo: "+" as const }] : []),
               { concepto: "Ya agendaron", valor: num(x.agendaron), signo: "−" as const },
               { concepto: "Ya compraron", valor: num(x.compraron), signo: "−" as const },
+              { concepto: "No son leads", valor: num(x.noSonLeads), signo: "−" as const, nota: "del equipo (en los grupos de 10 webinars o más) o 0800 de empresas" },
               { concepto: "Para llamar", valor: num(x.quedan), signo: "=" as const },
             ]}
             ejemplo={x.ocultos > 0 ? `Los ${num(x.ocultos)} que WhatsApp muestra con el número oculto no se pueden bajar: no hay teléfono que pasar.` : undefined}
           />
         </h4>
         <p className="wa-llamar__cuenta t-sm">
-          <strong>{num(base)}</strong> {conAnotados ? "entre el grupo y los anotados" : "en el grupo"} − <strong>{num(x.agendaron)}</strong> ya agendaron − <strong>{num(x.compraron)}</strong> ya compraron ={" "}
+          <strong>{num(base)}</strong> {conAnotados ? "entre el grupo y los anotados" : "en el grupo"} − <strong>{num(x.agendaron)}</strong> ya agendaron − <strong>{num(x.compraron)}</strong> ya compraron{x.noSonLeads > 0 && <> − <strong>{num(x.noSonLeads)}</strong> del equipo o de empresas</>} ={" "}
           <strong className="wa-llamar__quedan">{num(x.quedan)} para llamar</strong>
           {x.ocultos > 0 && <span className="t-subtle"> · {num(x.ocultos)} con el número oculto no se pueden bajar</span>}
         </p>

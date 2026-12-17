@@ -805,8 +805,13 @@ export interface RespuestaWebinar {
   dentro: string[];
   /** Quién salió y cuándo (los que no están adentro de ninguno). */
   salieron: Record<string, string>;
+  /** De los de adentro, los que están en los grupos de WEBINARS_HABITUAL webinars o más: el equipo, no leads. */
+  habituales?: string[];
   generado: string;
 }
+
+/** Un número que está en los grupos de tantos webinars distintos es del equipo (o una cuenta de prueba): un lead no va a 10 talleres. */
+export const WEBINARS_HABITUAL = 10;
 
 export interface RespuestaIntegrantes {
   configurado: boolean;

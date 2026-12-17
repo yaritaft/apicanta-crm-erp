@@ -8,7 +8,7 @@ import { hayEquipoConfigurado } from "./equipo-servidor";
 import { baseDelPedido, exigirArea, faltaLaFuncion } from "./permisos-servidor";
 import { nubeServidor } from "./servidor";
 import {
-  aplicarAviso, aplicarFoto, contarDentro, gruposParaAtarSolos, MAX_BYTES_CUERPO, QR_VIGENTE_SEG,
+  aplicarAviso, aplicarFoto, contarDentro, gruposParaAtarSolos, MAX_BYTES_CUERPO, QR_VIGENTE_SEG, WEBINARS_HABITUAL,
   type AtadoSolo, type CuerpoGrupo, type CuerpoLatido, type EstadoConexion, type EventoGrupo, type GrupoWhatsapp, type LatidoLector,
   type MiembroWhatsapp, type RespuestaEstado, type RespuestaIntegrantes, type RespuestaWebinar, type WebinarMinimo,
 } from "./whatsapp";
@@ -55,6 +55,9 @@ export interface RepoWhatsapp {
   contarDentro(grupoId: string): Promise<number>;
   /** Los miembros de TODOS los grupos (la pantalla «Grupos de WhatsApp»): por páginas, sin la hora de creación. */
   leerTodosLosMiembros(): Promise<MiembroWhatsapp[]>;
+  /** Los teléfonos que están en los grupos de muchos webinars (WEBINARS_HABITUAL o más): el equipo y sus cuentas de prueba, no leads.
+      Sin la vista (supabase/whatsapp-habituales.sql) devuelve ninguno: la lista para llamar sigue andando, sólo sin ese filtro. */
+  leerHabituales(): Promise<Set<string>>;
 }
 
 /** Faltan las tablas: hay que correr supabase/whatsapp-lector.sql. */
@@ -205,6 +208,12 @@ export class RepoSupabase implements RepoWhatsapp {
       if (filas.length < PAGINA) return salida;
     }
   }
+  async leerHabituales() {
+    const r = await this.db.from("whatsapp_habituales").select("telefono").limit(PAGINA);
+    /* La vista es nueva: si todavía no se corrió el SQL, no se filtra nadie (no se corta la lista por esto). */
+    if (r.error) { console.error("[whatsapp] whatsapp_habituales:", r.error.message); return new Set<string>(); }
+    return new Set(((r.data ?? []) as { telefono: string }[]).map((x) => x.telefono));
+  }
 }
 
 /* ---------- En memoria, y en un archivo para probar sin nube ---------- */
@@ -289,6 +298,17 @@ export class RepoMemoria implements RepoWhatsapp {
 
   async leerTodosLosMiembros() {
     return this.datos.miembros.map(({ grupoId, telefono, dentro, entro, salio }) => ({ grupoId, telefono, dentro, entro, salio }));
+  }
+
+  async leerHabituales() {
+    const webinarDe = new Map(this.datos.grupos.map((g) => [g.id, g.webinarId] as const));
+    const porTelefono = new Map<string, Set<string>>();
+    for (const m of this.datos.miembros) {
+      const w = webinarDe.get(m.grupoId);
+      if (!w) continue;
+      porTelefono.set(m.telefono, (porTelefono.get(m.telefono) ?? new Set()).add(w));
+    }
+    return new Set([...porTelefono].filter(([, ws]) => ws.size >= WEBINARS_HABITUAL).map(([t]) => t));
   }
 }
 
@@ -583,7 +603,7 @@ export async function responderEstado(peticion: Request, deps: DepsDeEstado = DE
 
 /** Los grupos de un webinar y quién está adentro de alguno. */
 export async function datosDeWebinar(repo: RepoWhatsapp, modo: Modo, webinarId: string, ahora: Date = new Date()): Promise<RespuestaWebinar> {
-  const [lector, todos] = await Promise.all([repo.leerLatido(), repo.leerGrupos()]);
+  const [lector, todos, habituales] = await Promise.all([repo.leerLatido(), repo.leerGrupos(), repo.leerHabituales()]);
   const grupos = todos.filter((g) => g.webinarId === webinarId);
   const dentro = new Set<string>();
   const salieron = new Map<string, string>();
@@ -598,6 +618,7 @@ export async function datosDeWebinar(repo: RepoWhatsapp, modo: Modo, webinarId: 
   return {
     configurado: Boolean(tokenDelLector()), tablas: true, modo, lector, grupos,
     dentro: [...dentro], salieron: Object.fromEntries(salieron),
+    habituales: [...dentro].filter((t) => habituales.has(t)),
     generado: ahora.toISOString(),
   };
 }

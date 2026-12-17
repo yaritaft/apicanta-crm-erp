@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { csvParaLlamar, listaParaLlamar, type DatosParaLlamar } from "@/lib/lista-para-llamar";
+import { csvParaLlamar, esNumeroDeEmpresa, listaParaLlamar, type DatosParaLlamar } from "@/lib/lista-para-llamar";
 import { unionesDeRegistros } from "@/lib/whatsapp";
 import type { RegistroForm } from "@/lib/registros-webinar";
 
@@ -37,7 +37,7 @@ test("sale quien agendó para este webinar (por teléfono o por mail), aunque ha
   const registros = [reg({ id: "r1", email: "ana@x.com", telefono: "+54 9 11 5555-1234" })];
   const { resumen } = listaParaLlamar(datos({
     registros, dentro: ["5491155551234", "5491144443333"],
-    contactos: [{ id: "c1", nombre: "Ana", email: "ANA@x.com" }, { id: "c2", nombre: "Beto", telefono: "+54 9 11 4444-3333" }],
+    contactos: [{ id: "c1", nombre: "Ana", email: "ANA@x.com" }, { id: "c2", nombre: "Beto", email: "", telefono: "+54 9 11 4444-3333" }],
     sesiones: [
       { contactoId: "c1", creadoEn: "2026-12-17T10:00:00.000Z", inicia: "2026-12-18T15:00:00.000Z" },
       { leadId: "l9", contactoId: "c2", creadoEn: "2026-12-10T10:00:00.000Z", inicia: "2026-12-12T15:00:00.000Z" },
@@ -100,4 +100,42 @@ test("el CSV lleva nombre, teléfono con +, mail, país y de dónde salió", () 
   const [cab, fila] = csv.split(/\r?\n/);
   assert.match(cab, /Nombre.*Teléfono.*Email.*País.*Está en el grupo.*Se anotó/);
   assert.match(fila, /Ana.*\+5491155551234.*a@x\.com.*Argentina.*Sí.*No/);
+});
+
+test("salen los números que no son leads: los del equipo (en muchos webinars) y los 0800 de empresas de EE.UU.", () => {
+  const { filas, resumen } = listaParaLlamar(datos({
+    dentro: ["5491130033730", "18556030088", "5491155551234", "18005551234"],
+    habituales: ["5491130033730"],
+  }));
+  assert.equal(resumen.noSonLeads, 3);
+  assert.deepEqual(filas.map((f) => f.clave), ["5491155551234"]);
+});
+
+test("un celular de EE.UU. común no es número de empresa", () => {
+  assert.equal(esNumeroDeEmpresa("13055551234"), false);
+  assert.equal(esNumeroDeEmpresa("18556030088"), true);
+  assert.equal(esNumeroDeEmpresa("5491185561234"), false);
+});
+
+test("el equipo se saca aunque esté anotado con el formulario", () => {
+  const registros = [reg({ id: "r1", email: "test@x.com", nombre: "Test", telefono: "+5491130033730" })];
+  const { resumen } = listaParaLlamar(datos({ registros, dentro: ["5491130033730"], habituales: ["5491130033730"], incluirAnotados: true }));
+  assert.equal(resumen.noSonLeads, 1);
+  assert.equal(resumen.quedan, 0);
+});
+
+test("el servidor marca como del equipo a quien está en los grupos de 10 webinars o más", async () => {
+  const { RepoMemoria, datosDeWebinar } = await import("@/lib/whatsapp-servidor");
+  const repo = new RepoMemoria();
+  for (let i = 0; i < 10; i++) {
+    await repo.guardarGrupo({ id: `g${i}`, nombre: `Taller ${i}` });
+    await repo.atarGrupo(`g${i}`, `w${i}`).catch(() => undefined);
+    await repo.guardarMiembros([{ grupoId: `g${i}`, telefono: "5491130033730", dentro: true, entro: null, salio: null }]);
+  }
+  await repo.guardarMiembros([{ grupoId: "g9", telefono: "5491155551234", dentro: true, entro: null, salio: null }]);
+  const habituales = await repo.leerHabituales();
+  assert.deepEqual([...habituales], ["5491130033730"]);
+  const r = await datosDeWebinar(repo, "prueba-local", "w9");
+  assert.deepEqual(r.habituales, ["5491130033730"]);
+  assert.equal(r.dentro.length, 2);
 });

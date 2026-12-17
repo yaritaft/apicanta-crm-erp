@@ -30,6 +30,11 @@ import type { UnionDePersona } from "./whatsapp";
      el número.
    - Los que WhatsApp muestra con el número oculto no se pueden bajar: se
      cuentan aparte para que el total cierre con lo que dice WhatsApp.
+   - Salen los números que no son de un lead (17/12, primera descarga): los del
+     equipo y sus cuentas de prueba, que están en los grupos de 10 webinars o
+     más (el servidor los marca: supabase/whatsapp-habituales.sql), y los
+     números gratuitos de empresas de EE.UU./Canadá (+1 800, 833, 844, 855,
+     866, 877, 888), que no son de una persona.
 
    Todo puro (sin React ni base): lo usan Formularios y las pruebas.
    ================================================================== */
@@ -58,6 +63,8 @@ export interface ResumenParaLlamar {
   agendaron: number;
   /** Los que se sacan porque ya compraron. */
   compraron: number;
+  /** Los que se sacan porque no son de un lead: del equipo (en muchos webinars) o de una empresa (0800). */
+  noSonLeads: number;
   /** Los que quedan para llamar. */
   quedan: number;
   /** En el grupo con el número oculto: no se pueden bajar. */
@@ -69,6 +76,8 @@ export interface DatosParaLlamar {
   /** Claves de los teléfonos adentro del grupo (lo que manda el lector). */
   dentro: readonly string[];
   ocultos: number;
+  /** Los de adentro que están en los grupos de muchos webinars: el equipo (RespuestaWebinar.habituales). */
+  habituales?: readonly string[];
   registros: readonly RegistroForm[];
   uniones: ReadonlyMap<string, UnionDePersona>;
   contactos: readonly Pick<Contacto, "id" | "nombre" | "email" | "telefono" | "pais">[];
@@ -78,6 +87,9 @@ export interface DatosParaLlamar {
   /** Sumar a los que se anotaron (con teléfono) y no entraron al grupo. */
   incluirAnotados: boolean;
 }
+
+/** Un número gratuito de EE.UU. o Canadá (+1 800, 833, 844, 855, 866, 877, 888): es de una empresa, no de una persona. */
+export const esNumeroDeEmpresa = (clave: string): boolean => /^1(800|833|844|855|866|877|888)\d{7}$/.test(clave);
 
 type Ficha = { nombre?: string; email?: string; pais?: string; ids: string[] };
 
@@ -121,13 +133,15 @@ export function listaParaLlamar(d: DatosParaLlamar): { filas: FilaParaLlamar[]; 
     else if (u.estado === "no-unida" && u.numero) anotadosFuera.push({ clave: u.clave, r, u });
   }
 
-  const resumen: ResumenParaLlamar = { enGrupo: dentro.size, anotadosFuera: 0, agendaron: 0, compraron: 0, quedan: 0, ocultos: d.ocultos };
+  const resumen: ResumenParaLlamar = { enGrupo: dentro.size, anotadosFuera: 0, agendaron: 0, compraron: 0, noSonLeads: 0, quedan: 0, ocultos: d.ocultos };
   const filas: FilaParaLlamar[] = [];
   const vistos = new Set<string>();
+  const delEquipo = new Set(d.habituales ?? []);
 
   const evaluar = (clave: string, enGrupo: boolean, r?: RegistroForm, telefonoEscrito?: string) => {
     if (vistos.has(clave)) return;
     vistos.add(clave);
+    if (delEquipo.has(clave) || esNumeroDeEmpresa(clave)) { resumen.noSonLeads++; return; }
     const fichas = [...(porTelefono.get(clave) ?? []), ...(r ? porMail.get(claveEmail(r.email)) ?? [] : [])];
     const ids = fichas.flatMap((f) => f.ids);
     if (r?.contactoId) ids.push(r.contactoId);
