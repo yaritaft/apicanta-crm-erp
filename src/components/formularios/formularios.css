@@ -100,3 +100,13 @@ button.wa-cifra:focus-visible { outline: 2px solid var(--focus); outline-offset:
 .wa-panel-linea { display: flex; align-items: center; gap: 6px; margin: 0; }
 @media (max-width: 1000px) { .wa-panel__cifras { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 520px) { .wa-panel { padding: var(--space-4); } .wa-panel__cifras { grid-template-columns: 1fr; } }
+
+/* La lista para el call caller: el grupo menos los que ya agendaron o compraron. */
+.wa-llamar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3) var(--space-6); margin-top: var(--space-4); padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-100, var(--surface-000)); scroll-margin-top: 96px; }
+.wa-llamar__texto { display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 1 1 360px; }
+.wa-llamar__h { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 14px; line-height: 20px; font-weight: 600; color: var(--ink); }
+.wa-llamar__cuenta { margin: 0; line-height: 1.45; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+.wa-llamar__cuenta strong { color: var(--ink); font-weight: 600; }
+.wa-llamar__cuenta .wa-llamar__quedan { color: var(--accent); }
+.wa-llamar__sumar { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--ink-muted); cursor: pointer; width: fit-content; }
+@media (max-width: 520px) { .wa-llamar > .hk-btn { width: 100%; justify-content: center; } }

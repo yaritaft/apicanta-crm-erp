@@ -1,9 +1,9 @@
 "use client";
 
-import React, { useMemo } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Check, Copy, Download, MessageCircle } from "lucide-react";
-import { Badge, Button, Card } from "@/components/ui/ui";
+import { Check, Copy, Download, MessageCircle, PhoneCall } from "lucide-react";
+import { Badge, Button, Card, Switch } from "@/components/ui/ui";
 import { useToast } from "@/components/ui/Toast";
 import { InfoMetrica } from "@/components/ui/InfoMetrica";
 import { AccionVincularLector } from "@/components/webinars/AccionVincularLector";
@@ -12,6 +12,7 @@ import { useAcceso } from "@/lib/acceso";
 import { fecha, num, pct } from "@/lib/format";
 import { bajarCsv } from "@/lib/csv";
 import { csvParaManyChat } from "@/lib/grupos-whatsapp";
+import { csvParaLlamar, DIAS_AGENDA_ANTES, listaParaLlamar } from "@/lib/lista-para-llamar";
 import type { RegistroForm } from "@/lib/registros-webinar";
 import { diaArgentina } from "@/lib/reporteFinanciera";
 import { useEstado } from "@/lib/store";
@@ -299,6 +300,75 @@ export function BarraDelLector({ lector, registros, visibles, filtro, onFiltro, 
           </div>
         )}
       </div>
+      <ParaElCallCaller lector={lector} registros={registros} />
     </Card>
+  );
+}
+
+/* ---------- La lista para el call caller ---------- */
+
+/** Todos los números del grupo (se hayan anotado o no) menos los que ya agendaron o compraron, en un CSV para llamar. Ver lib/lista-para-llamar.ts. */
+function ParaElCallCaller({ lector, registros }: { lector: LectorDeFormularios; registros: RegistroForm[] }) {
+  const e = useEstado();
+  const toast = useToast();
+  const [conAnotados, setConAnotados] = useState(false);
+  const datos = lector.grupo.datos;
+  const webinar = lector.webinar;
+  const { filas, resumen: x } = useMemo(() => listaParaLlamar({
+    webinarFecha: webinar?.fecha ?? "", dentro: datos?.dentro ?? [], ocultos: (datos?.grupos ?? []).reduce((a, g) => a + g.sinTelefono, 0),
+    registros, uniones: lector.uniones, contactos: e.contactos, leads: e.leads, sesiones: e.sesiones, ventas: e.ventas, incluirAnotados: conAnotados,
+  }), [webinar?.fecha, datos, registros, lector.uniones, e.contactos, e.leads, e.sesiones, e.ventas, conAnotados]);
+  /* Desde la ficha del webinar se llega con #llamar: el bloque aparece cuando llega el grupo, así que el salto se hace a mano, una vez. */
+  const caja = useRef<HTMLDivElement>(null);
+  const hayCaja = Boolean(webinar && datos);
+  const salto = useRef(false);
+  useEffect(() => {
+    if (!hayCaja || salto.current || window.location.hash !== "#llamar") return;
+    salto.current = true;
+    caja.current?.scrollIntoView({ block: "center" });
+  }, [hayCaja]);
+  if (!webinar || !datos) return null;
+
+  const base = x.enGrupo + (conAnotados ? x.anotadosFuera : 0);
+  function bajar() {
+    bajarCsv(`para-llamar-${diaArgentina(webinar!.fecha)}`, csvParaLlamar(filas));
+    toast(`Se bajó la lista con ${num(filas.length)} ${filas.length === 1 ? "número" : "números"} para llamar: ya sin los que agendaron ni los que compraron.`);
+  }
+
+  return (
+    <div className="wa-llamar" id="llamar" ref={caja}>
+      <div className="wa-llamar__texto">
+        <h4 className="wa-llamar__h">
+          <PhoneCall size={15} aria-hidden /> Lista para el call caller
+          <InfoMetrica
+            titulo="Lista para el call caller"
+            ayuda={`Todos los números que hoy están en el grupo de WhatsApp, se hayan anotado en el formulario o no, menos los que ya agendaron una llamada (desde ${DIAS_AGENDA_ANTES} días antes del webinar, en cualquier estado) y los que ya compraron. El nombre y el mail salen del formulario o, si no se anotó, de su ficha en la app. Es el cruce del grupo con las agendas, hecho solo.`}
+            componentes={() => [
+              { concepto: "En el grupo (con teléfono visible)", valor: num(x.enGrupo) },
+              ...(conAnotados ? [{ concepto: "Anotados que no entraron al grupo", valor: num(x.anotadosFuera), signo: "+" as const }] : []),
+              { concepto: "Ya agendaron", valor: num(x.agendaron), signo: "−" as const },
+              { concepto: "Ya compraron", valor: num(x.compraron), signo: "−" as const },
+              { concepto: "Para llamar", valor: num(x.quedan), signo: "=" as const },
+            ]}
+            ejemplo={x.ocultos > 0 ? `Los ${num(x.ocultos)} que WhatsApp muestra con el número oculto no se pueden bajar: no hay teléfono que pasar.` : undefined}
+          />
+        </h4>
+        <p className="wa-llamar__cuenta t-sm">
+          <strong>{num(base)}</strong> {conAnotados ? "entre el grupo y los anotados" : "en el grupo"} − <strong>{num(x.agendaron)}</strong> ya agendaron − <strong>{num(x.compraron)}</strong> ya compraron ={" "}
+          <strong className="wa-llamar__quedan">{num(x.quedan)} para llamar</strong>
+          {x.ocultos > 0 && <span className="t-subtle"> · {num(x.ocultos)} con el número oculto no se pueden bajar</span>}
+        </p>
+        <label className="wa-llamar__sumar t-sm">
+          <Switch checked={conAnotados} onChange={setConAnotados} etiqueta="Sumar a los anotados que no entraron al grupo" />
+          <span>Sumar a los {num(x.anotadosFuera)} anotados que no entraron al grupo</span>
+        </label>
+      </div>
+      <Button
+        variante="brand" icono={<Download size={15} />} disabled={filas.length === 0} onClick={bajar}
+        title="Baja un CSV con nombre, teléfono, mail y país, listo para pasarle al call caller"
+      >
+        Descargar {num(filas.length)} para llamar
+      </Button>
+    </div>
   );
 }

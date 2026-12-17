@@ -2,7 +2,7 @@
 
 import React, { useMemo } from "react";
 import Link from "next/link";
-import { ArrowRight, MessageCircle, Users, X } from "lucide-react";
+import { ArrowRight, MessageCircle, PhoneCall, Users, X } from "lucide-react";
 import { Badge, Card, CardHead, Empty, IconButton, Select } from "@/components/ui/ui";
 import { InfoMetrica, type PropsInfoMetrica } from "@/components/ui/InfoMetrica";
 import { useToast } from "@/components/ui/Toast";
@@ -199,11 +199,16 @@ export function GrupoWhatsapp({ w }: { w: Webinar }) {
               />
             </div>
             <div>
-              <Link href={`/formularios?webinar=${diaArgentina(w.fecha)}`} className="hk-btn hk-btn--secondary">
-                Ver quién se unió y quién no<ArrowRight size={16} aria-hidden />
-              </Link>
+              <div className="wa-links">
+                <Link href={`/formularios?webinar=${diaArgentina(w.fecha)}`} className="hk-btn hk-btn--secondary">
+                  Ver quién se unió y quién no<ArrowRight size={16} aria-hidden />
+                </Link>
+                <Link href={`/formularios?webinar=${diaArgentina(w.fecha)}#llamar`} className="hk-btn hk-btn--secondary">
+                  <PhoneCall size={16} aria-hidden />Lista para el call caller
+                </Link>
+              </div>
               <p className="t-sm t-subtle" style={{ marginTop: 6 }}>
-                En Formularios cada persona que se anotó dice si está en el grupo, y ahí mismo se marca a quién ya se le escribió.
+                En Formularios cada persona que se anotó dice si está en el grupo, y ahí mismo se baja la lista para llamar: todo el grupo menos los que ya agendaron o compraron.
               </p>
             </div>
           </>
