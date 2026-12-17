@@ -36,7 +36,7 @@ import { cambiarRegistro, cambiarRegistros, cargarRegistros, cargarResumen, useR
 import { AvisoLectorWhatsapp } from "@/components/webinars/AvisoLectorWhatsapp";
 import { ImportarFormularios } from "./ImportarFormularios";
 import { CruceFormularios } from "./CruceFormularios";
-import { BarraDelLector, FILTROS_LECTOR, useLectorDeFormularios, type FiltroLector } from "./LectorFormularios";
+import { BarraDelLector, FILTROS_LECTOR, ListaParaLlamarSuelta, useLectorDeFormularios, type FiltroLector } from "./LectorFormularios";
 import { PieCalculo } from "./PieCalculo";
 import { FiltroColumna, textoFecha } from "@/components/crm-tabla/FiltroColumna";
 import "./formularios.css";
@@ -334,6 +334,8 @@ export function VistaFormularios() {
           puedeEditar={puedeEditar} onMarcarUnidos={marcarUnidos} onCopiar={copiarTexto}
         />
       )}
+      {/* En el cruce no va el panel del grupo, pero la lista para el call caller sí: es lo que se busca acá. */}
+      {enCruce && <ListaParaLlamarSuelta lector={lector} registros={deEsteWebinar} />}
 
       <div className="crm-t fm-t">
         <Card className="crm-t__card">

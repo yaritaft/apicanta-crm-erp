@@ -307,6 +307,13 @@ export function BarraDelLector({ lector, registros, visibles, filtro, onFiltro, 
 
 /* ---------- La lista para el call caller ---------- */
 
+/** La misma lista, sola en su tarjeta: en «Cruce con la agenda» el panel del grupo no se muestra, y la lista tiene que estar igual
+    (17/12: Santi abrió Formularios en esa pestaña —la app recuerda la última— y no la encontró). */
+export function ListaParaLlamarSuelta({ lector, registros }: { lector: LectorDeFormularios; registros: RegistroForm[] }) {
+  if (!lector.hayGrupo) return null;
+  return <Card className="wa-llamar-suelta"><ParaElCallCaller lector={lector} registros={registros} /></Card>;
+}
+
 /** Todos los números del grupo (se hayan anotado o no) menos los que ya agendaron o compraron, en un CSV para llamar. Ver lib/lista-para-llamar.ts. */
 function ParaElCallCaller({ lector, registros }: { lector: LectorDeFormularios; registros: RegistroForm[] }) {
   const e = useEstado();

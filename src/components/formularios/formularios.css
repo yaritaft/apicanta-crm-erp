@@ -109,4 +109,6 @@ button.wa-cifra:focus-visible { outline: 2px solid var(--focus); outline-offset:
 .wa-llamar__cuenta strong { color: var(--ink); font-weight: 600; }
 .wa-llamar__cuenta .wa-llamar__quedan { color: var(--accent); }
 .wa-llamar__sumar { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--ink-muted); cursor: pointer; width: fit-content; }
+.wa-llamar-suelta { padding: 0; }
+.wa-llamar-suelta .wa-llamar { margin-top: 0; border: 0; background: transparent; }
 @media (max-width: 520px) { .wa-llamar > .hk-btn { width: 100%; justify-content: center; } }
