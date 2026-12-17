@@ -35,6 +35,13 @@ export async function buscarContactoEnLaBase(
       const otro = await db.from("contactos").select("*").contains("extra", { emails: [email] }).limit(1);
       if (!otro.error && otro.data?.[0]) return otro.data[0] as Contacto;
     } catch { /* sin el filtro, sigue por el teléfono */ }
+    /* Lili (17/12): Ignacio agendó su testimonio con el hotmail y su ficha tenía el gmail. La app ya sabía que el hotmail era
+       suyo (una llamada vieja con ese mail y, en la ficha del alumno, «Otros mails»), pero acá sólo se miraba el contacto:
+       nacía otra persona, y la agenda no llegaba a su ficha ni a su testimonio. */
+    const delAlumno = await contactoDelAlumnoConMail(db, email);
+    if (delAlumno) return conOtroEmail(delAlumno, email);
+    const deSuLlamada = await contactoDeUnaLlamadaConMail(db, email);
+    if (deSuLlamada) return conOtroEmail(deSuLlamada, email);
   }
   const ultimos = normalizarTelefono(datos.telefono).local;
   if (!datos.telefono || ultimos.length !== 8) return null;
@@ -43,6 +50,45 @@ export async function buscarContactoEnLaBase(
     if (r.error) return null;
     const hallado = buscarMismaPersona((r.data ?? []) as Contacto[], { nombre: datos.nombre, telefono: datos.telefono })?.contacto;
     return hallado ? conOtroEmail(hallado, datos.email) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** El contacto del alumno que usa ese mail (el principal o uno de sus «Otros mails»), con la misma regla que ata los resells
+    en la base (`alumno_de_resell`, supabase/resells-vinculo-alumno.sql). Nunca frena una entrada: sin la función, sigue. */
+async function contactoDelAlumnoConMail(db: SupabaseClient, email: string): Promise<Contacto | null> {
+  try {
+    const r = await db.rpc("alumno_de_resell", { p_email: email });
+    const alumnoId = typeof r.data === "string" ? r.data : null;
+    if (r.error || !alumnoId) return null;
+    const a = await db.from("alumnos").select("id,leadId").eq("id", alumnoId).limit(1);
+    const leadId = (a.data?.[0] as { leadId?: string | null } | undefined)?.leadId;
+    if (a.error || !leadId) return null;
+    const l = await db.from("leads").select("id,contactoId").eq("id", leadId).limit(1);
+    const contactoId = (l.data?.[0] as { contactoId?: string | null } | undefined)?.contactoId || leadId;
+    return await contactoPorId(db, contactoId);
+  } catch {
+    return null;
+  }
+}
+
+/* Sin maybeSingle: lo usan también las entradas que se prueban con una base falsa. */
+async function contactoPorId(db: SupabaseClient, id: ID): Promise<Contacto | null> {
+  const r = await db.from("contactos").select("*").eq("id", id).limit(1);
+  return r.error ? null : ((r.data?.[0] as Contacto | undefined) ?? null);
+}
+
+/** El contacto de una llamada anterior agendada con ese mail (las del Airtable, por ejemplo): es la misma persona. */
+async function contactoDeUnaLlamadaConMail(db: SupabaseClient, email: string): Promise<Contacto | null> {
+  try {
+    const r = await db.from("sesiones").select("id,contactoId,creadoEn").ilike("email", exacto(email))
+      .order("creadoEn", { ascending: false }).limit(20);
+    if (r.error) return null;
+    const ids = [...new Set(((r.data ?? []) as { contactoId?: string | null }[]).map((s) => s.contactoId).filter((x): x is string => !!x))];
+    /* Si llamadas con ese mail cuelgan de dos personas distintas, no se elige: sigue por el teléfono. */
+    if (ids.length !== 1) return null;
+    return await contactoPorId(db, ids[0]);
   } catch {
     return null;
   }

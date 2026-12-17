@@ -340,8 +340,15 @@ async function testimonioPendiente(db: SupabaseClient, email: string | null | un
   if (!e) return false;
   try {
     const a = await db.from("alumnos").select("id").ilike("email", literalParaIlike(e));
-    const ids = ((a.data ?? []) as { id: string }[]).map((x) => x.id);
-    if (a.error || !ids.length) return false;
+    const ids = a.error ? [] : ((a.data ?? []) as { id: string }[]).map((x) => x.id);
+    /* También el alumno que tiene ese mail entre sus «Otros mails» (17/12, Ignacio y su hotmail). */
+    if (!ids.length) {
+      try {
+        const r = await db.rpc("alumno_de_resell", { p_email: e });
+        if (!r.error && typeof r.data === "string") ids.push(r.data);
+      } catch { /* sin la función, como antes */ }
+    }
+    if (!ids.length) return false;
     const t = await db.from("testimonios").select("followUp,estadoVideo").in("alumnoId", ids);
     if (t.error) return false;
     return ((t.data ?? []) as { followUp?: string | null; estadoVideo?: string | null }[])
