@@ -1688,7 +1688,13 @@ export const acciones = {
       cambio = true;
       return { ...x, ...c };
     });
-    if (cambio) guardar({ ...e, [coleccion]: lista } as EstadoApp);
+    if (!cambio) return;
+    for (const [id, c] of Object.entries(cambiosPorId)) {
+      const op: Op = { tipo: "update", tabla: coleccion, ids: [id], cambios: c as Record<string, unknown> };
+      conocidas.aplicar(op);
+      recientes.recibida(op);
+    }
+    guardar({ ...e, [coleccion]: lista } as EstadoApp);
   },
 
   actualizarSilencioso<T extends { id: ID }>(coleccion: Coleccion, id: ID, cambios: Partial<T>) {
@@ -3045,7 +3051,8 @@ export const acciones = {
     const pendiente = () => cola.some((op) => op.tabla === "traspasos");
     for (let i = 0; i < 40 && pendiente(); i++) await new Promise((r) => setTimeout(r, 150));
     if (pendiente()) return false;
-    const r = await traerTabla(nube, "traspasos");
+    const db = nube;
+    const r = await leerDeLaNube<Traspaso[]>("traspasos", () => traerTabla(db, "traspasos"), { completa: true });
     if (r.error || pendiente()) return false;
     guardar({ ...snapshot(), traspasos: (r.data ?? []) as Traspaso[] });
     return true;
@@ -3061,7 +3068,8 @@ export const acciones = {
     const pendiente = () => cola.some((op) => op.tabla === "movimientos" || op.tabla === "pagos");
     for (let i = 0; i < 40 && pendiente(); i++) await new Promise((r) => setTimeout(r, 150));
     if (pendiente()) return false;
-    const r = await traerTabla(nube, "movimientos");
+    const db = nube;
+    const r = await leerDeLaNube<Movimiento[]>("movimientos", () => traerTabla(db, "movimientos"), { completa: true });
     if (r.error || pendiente()) return false;
     const nuevos = (r.data ?? []) as Movimiento[];
     const e = snapshot();

@@ -317,13 +317,16 @@ function FormRevisionCv({ revision, onCerrar }: { revision?: RevisionCv; onCerra
       sub={r0?.origen === "importado" ? "Viene de la base de Notion de Aldana." : "Cargada a mano."}
       onGuardar={() => {
         const solo = b.alumnoId ? null : alumnoSeguroParaCv(candidatos);
-        acciones.guardarRevisionCv(revisionCvNormal({
+        const queda = revisionCvNormal({
           ...(r0 ?? {}), id: r0?.id ?? nuevoId("cv"), alumnoId: b.alumnoId ?? solo?.id ?? null,
           nombre: b.nombre, telefono: b.telefono, estado: b.estado, fechaInicio: b.fechaInicio || null,
           cvRecibido: b.cvRecibido, correccion1: b.correccion1, correccion2: b.correccion2,
           linkCv: b.linkCv, linkLinkedin: b.linkLinkedin, linkCorreccion: b.linkCorreccion, linkLoom: b.linkLoom,
-          mensajes: b.mensajes, notas: b.notas, origen: r0?.origen ?? "manual", creadoEn: r0?.creadoEn,
-        }));
+          mensajes: b.mensajes, notas: b.notas, origen: r0?.origen ?? "manual", creadoEn: r0?.creadoEn, actualizadoEn: r0?.actualizadoEn,
+        });
+        /* Al editar va sólo lo que se tocó: lo que otra persona cambió con el formulario abierto queda (19/12). */
+        if (r0) acciones.cambiarRevisionCv(r0.id, Object.fromEntries(Object.entries(queda).filter(([k, v]) => v !== r0[k as keyof RevisionCv])));
+        else acciones.guardarRevisionCv(queda);
         toast(`${revision ? "Revisión actualizada" : "CV cargado para revisar"}${solo ? `, atado a ${solo.nombre}` : ""}.`);
         onCerrar();
       }}

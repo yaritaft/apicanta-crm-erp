@@ -40,7 +40,10 @@ interface Borrador {
 
 const conActual = (lista: readonly string[], actual: string) => (actual && !lista.includes(actual) ? [actual, ...lista] : [...lista]);
 
-export function FichaClienteCs({ fila, onCerrar }: { fila: FilaCliente; onCerrar: () => void }) {
+export function FichaClienteCs({ fila: filaAhora, onCerrar }: { fila: FilaCliente; onCerrar: () => void }) {
+  /* La ficha como estaba al ABRIR el formulario: al guardar se compara contra esto y va sólo lo que se tocó. Si otra persona cambió el
+     Follow Up mientras estaba abierto, guardar una nota no se lo vuelve atrás (19/12). */
+  const [fila] = useState(filaAhora);
   const e = useEstado();
   const toast = useToast();
   const hoy = hoyDelNegocio();
@@ -114,13 +117,15 @@ export function FichaClienteCs({ fila, onCerrar }: { fila: FilaCliente; onCerrar
       ...(tocoProgramas || fila.seg.programas.length ? { programas: b.programas } : {}),
       ...(tocoReporte && !conReportes ? { reporteManual: { completo: b.repCompleto, activo: b.repActivo, semanasSin: semanas.n ?? 0, en: hoy } } : {}),
     };
+    const tocado = Object.fromEntries(Object.entries(cambiosSeg).filter(([k, v]) =>
+      JSON.stringify(v ?? null) !== JSON.stringify(s[k as keyof SeguimientoAlumno] ?? null))) as Partial<SeguimientoAlumno>;
     /* El último contacto y la cadencia recalculan el próximo, igual que desde la lista de seguimiento. */
     const cambioContacto = (b.ultimoContacto || null) !== s.ultimoContacto;
     const cambioCadencia = Number.isFinite(cadencia) && cadencia !== s.cadenciaDias;
     acciones.guardarSeguimiento(
       fila.id,
       (previo, quien) => {
-        const siguiente: SeguimientoAlumno = { ...previo, ...cambiosSeg, actualizadoEn: cuando, actualizadoPor: quien };
+        const siguiente: SeguimientoAlumno = { ...previo, ...tocado, actualizadoEn: cuando, actualizadoPor: quien };
         if (cambioCadencia) siguiente.cadenciaDias = Math.max(1, Math.min(365, Math.round(cadencia)));
         if (cambioContacto) {
           siguiente.ultimoContacto = b.ultimoContacto || null;
@@ -130,8 +135,8 @@ export function FichaClienteCs({ fila, onCerrar }: { fila: FilaCliente; onCerrar
         } else if (cambioCadencia) {
           siguiente.proximoContacto = null;
         }
-        siguiente.cvCorregidoEn = b.cv ? (previo.cvCorregido ? previo.cvCorregidoEn : hoy) : null;
-        siguiente.linkedinCorregidoEn = b.linkedin ? (previo.linkedinCorregido ? previo.linkedinCorregidoEn : hoy) : null;
+        if (b.cv !== s.cvCorregido) siguiente.cvCorregidoEn = b.cv ? (previo.cvCorregido ? previo.cvCorregidoEn : hoy) : null;
+        if (b.linkedin !== s.linkedinCorregido) siguiente.linkedinCorregidoEn = b.linkedin ? (previo.linkedinCorregido ? previo.linkedinCorregidoEn : hoy) : null;
         return siguiente;
       },
       () => "Se actualizó la ficha de Customer Success.",

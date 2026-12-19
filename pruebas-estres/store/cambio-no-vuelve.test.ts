@@ -179,3 +179,40 @@ test("sin internet el cambio queda en espera y se reintenta solo, sin tocar nada
   assert.equal(S.estadoSync(), "listo");
   assert.equal(base.tabla("revisiones_cv").get("cv_1")!.estado, "Cerrado");
 });
+
+test("los cobros que se vuelven a pedir cada dos minutos tampoco deshacen lo recién marcado", async () => {
+  const S = await conDemo(base);
+  await S.reiniciarCarga();
+  await S.cargarDeLaNube();
+  const m = estadoDe(S).movimientos.find((x: E) => x.estado === "pendiente");
+  assert.ok(m, "la demo trae un cobro pendiente");
+  const f = frenarLecturas();
+  try {
+    const lectura = S.acciones.traerMovimientos();
+    await respirar();
+    S.acciones.marcarMovimiento(m.id, "ignorado", "prueba");
+    await esperarHasta(() => !S.escrituraPendiente("movimientos", m.id));
+    f.soltar();
+    await lectura;
+    assert.equal(estadoDe(S).movimientos.find((x: E) => x.id === m.id).estado, "ignorado");
+  } finally { f.sacar(); }
+});
+
+/* La guardia: una lectura nueva que entre a la memoria sin pasar por leerDeLaNube vuelve a abrir el problema. */
+test("toda lectura que entra a la memoria pasa por leerDeLaNube", async () => {
+  const { readdirSync, readFileSync } = await import("node:fs");
+  const faltan: string[] = [];
+  for (const ruta of readdirSync("src", { recursive: true }) as string[]) {
+    if (!/\.tsx?$/.test(ruta)) continue;
+    const texto = readFileSync(`src/${ruta}`, "utf8");
+    const esStore = ruta === "lib/store.ts";
+    if (!esStore && !/\brecibir(DeLaNube|Comentarios|Lecturas)\(|accionesTareas\.recibir\(/.test(texto)) continue;
+    texto.split("\n").forEach((linea, i) => {
+      if (!/\.select\("\*"\)|traerTabla\(/.test(linea) || /leerDeLaNube/.test(linea)) return;
+      /* La carga entera tiene su propia protección (ponerEncima) y los catálogos recién creados no los tocó nadie. */
+      if (esStore && /TABLAS\.map\(\(t\) => traerTabla|from\("ajustes"\)|db\.from\(t\)\.select/.test(linea)) return;
+      faltan.push(`src/${ruta}:${i + 1}: ${linea.trim()}`);
+    });
+  }
+  assert.deepEqual(faltan, [], "usá leerDeLaNube (src/lib/store.ts): si no, un cambio hecho mientras esta lectura viaja vuelve al valor anterior");
+});
