@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 import { nube } from "@/lib/supabase";
 import { useSesion } from "@/lib/auth";
-import { acciones, escrituraPendiente, estadoSync, snapshotDeResells } from "@/lib/store";
+import { acciones, escrituraPendiente, estadoSync, leerDeLaNube, snapshotDeResells } from "@/lib/store";
 import type { Resell } from "@/lib/types";
 
 /* ==================================================================
@@ -26,10 +26,10 @@ export function ResellsEnVivo() {
     let vivo = true;
     const ponerseAlDia = async () => {
       if (estadoSync() === "cargando") return;
-      const r = await db.from("resells").select("*");
+      const r = await leerDeLaNube<Resell[]>("resells", () => db.from("resells").select("*"), { completa: true });
       if (!vivo || r.error || estadoSync() === "cargando") return;
-      const filas = ((r.data ?? []) as Resell[]).filter((x) => !escrituraPendiente("resells", x.id));
-      const enLaBase = new Set((r.data ?? []).map((x) => String((x as { id: string }).id)));
+      const filas = (r.data ?? []).filter((x) => !escrituraPendiente("resells", x.id));
+      const enLaBase = new Set((r.data ?? []).map((x) => x.id));
       /* Lo que se borró en la base (una reprogramación que se unió a otra) también se va de acá. */
       const borradas = snapshotDeResells().filter((id) => !enLaBase.has(id) && !escrituraPendiente("resells", id));
       acciones.recibirDeLaNube("resells", filas, borradas);
@@ -43,8 +43,8 @@ export function ResellsEnVivo() {
         }
         const id = p.new?.id ? String(p.new.id) : "";
         if (!id || escrituraPendiente("resells", id) || estadoSync() === "cargando") return;
-        const { data } = await db.from("resells").select("*").eq("id", id).maybeSingle();
-        if (vivo && data) acciones.recibirDeLaNube("resells", [data as Resell]);
+        const { data } = await leerDeLaNube<Resell>("resells", () => db.from("resells").select("*").eq("id", id).maybeSingle());
+        if (vivo && data) acciones.recibirDeLaNube("resells", [data]);
       });
     canal.subscribe((s) => { if (vivo && s === "SUBSCRIBED") void ponerseAlDia(); });
     const alVolver = () => { if (document.visibilityState === "visible") void ponerseAlDia(); };

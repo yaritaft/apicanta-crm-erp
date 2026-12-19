@@ -19,7 +19,7 @@ import { resumenDePases } from "@/lib/traspasos";
 import { useChequeos } from "@/lib/chequeos-finanzas";
 import { diasDelEod } from "@/lib/eod-finanzas";
 import {
-  acciones, alNegarseEscritura, alResolverseUnaBaja, cargarDeLaNube, fijarAcceso, hayNube, refrescarSiHaceRato, reiniciarCarga, tablaSinCrear, useEstado, useSync, useTema,
+  acciones, alNegarseEscritura, alResolverseUnaBaja, cargarDeLaNube, fijarAcceso, hayNube, refrescarSiHaceRato, reiniciarCarga, reintentarGuardado, tablaSinCrear, useEstado, useSync, useTema,
 } from "@/lib/store";
 import { claveDe } from "@/lib/chat-equipo";
 import { aplazarFoto, fotoAplazadaHoy, fotoDe, mapaDeFotos } from "@/lib/fotos-perfil";
@@ -179,6 +179,13 @@ export function Shell({ children }: { children: React.ReactNode }) {
     document.addEventListener("visibilitychange", alVolver);
     window.addEventListener("focus", alVolver);
     return () => { document.removeEventListener("visibilitychange", alVolver); window.removeEventListener("focus", alVolver); };
+  }, []);
+
+  /* Lo que no se pudo guardar porque se cortó internet se vuelve a mandar solo, sin esperar al próximo cambio. */
+  useEffect(() => {
+    const t = window.setInterval(reintentarGuardado, 10_000);
+    window.addEventListener("online", reintentarGuardado);
+    return () => { window.clearInterval(t); window.removeEventListener("online", reintentarGuardado); };
   }, []);
 
   /* También con la búsqueda: ir de Alumnos a su pipeline no cambia la ruta, y

@@ -4,7 +4,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useRouter, useSearchParams } from "next/navigation";
 import { ChevronDown, Menu, PhoneCall, RefreshCcw, Search, Sheet, X } from "lucide-react";
 import { useToast } from "@/components/ui/Toast";
-import { acciones, escrituraPendiente, estadoSync, useEstado, type CambioEtapa } from "@/lib/store";
+import { acciones, escrituraPendiente, estadoSync, leerDeLaNube, useEstado, type CambioEtapa } from "@/lib/store";
+import { traerTabla } from "@/lib/estado-desde-tablas";
 import { nube } from "@/lib/supabase";
 import { AGENDAR_A_MANO } from "@/lib/funciones";
 import {
@@ -335,8 +336,8 @@ export function Crm() {
       for (const [tabla, campo] of [["contactos", "contactoId"], ["leads", "leadId"]] as const) {
         const ids = [...new Set(llegadas.map((s) => s[campo]).filter((x): x is string => Boolean(x)))];
         if (ids.length) {
-          void db.from(tabla).select("*").in("id", ids).then((r) => {
-            if (vivo && r.data?.length) acciones.recibirDeLaNube(tabla, r.data as { id: string }[]);
+          void leerDeLaNube<{ id: string }[]>(tabla, () => db.from(tabla).select("*").in("id", ids)).then((r) => {
+            if (vivo && r.data?.length) acciones.recibirDeLaNube(tabla, r.data);
           });
         }
       }
@@ -358,13 +359,8 @@ export function Crm() {
       /* Mientras la app todavía está trayendo todo de la nube, lo que hay en
          memoria no es la base (es lo del navegador): esa carga ya llega al día. */
       if (estadoSync() === "cargando") return;
-      const filas: Sesion[] = [];
-      for (let desde = 0; ; desde += 1000) {
-        const r = await db.from("sesiones").select("*").range(desde, desde + 999);
-        if (r.error || !vivo) return;
-        filas.push(...((r.data ?? []) as Sesion[]));
-        if ((r.data?.length ?? 0) < 1000) break;
-      }
+      const { data: filas } = await leerDeLaNube<Sesion[]>("sesiones", () => traerTabla(db, "sesiones"), { completa: true });
+      if (!filas || !vivo) return;
       if (estadoSync() === "cargando") return;
       const conocidas = new Set(estadoRef.current.sesiones.map((x) => x.id));
       /* Lo que se borró en la base mientras tanto, también se va de acá. */
@@ -388,8 +384,8 @@ export function Crm() {
         /* La fila se vuelve a pedir en vez de usar la del aviso: en un UPDATE,
            Realtime puede no mandar las columnas grandes que no cambiaron (las
            respuestas del formulario) y la memoria se quedaría sin ellas. */
-        const { data } = await db.from("sesiones").select("*").eq("id", id).maybeSingle();
-        if (vivo && data) recibir([data as Sesion], true);
+        const { data } = await leerDeLaNube<Sesion>("sesiones", () => db.from("sesiones").select("*").eq("id", id).maybeSingle());
+        if (vivo && data) recibir([data], true);
       },
     );
     canal.subscribe((estado) => {

@@ -17,7 +17,7 @@ import {
   type ComentarioTarea, type Objetivo, type Plantilla, type Proyecto, type Tarea,
 } from "./tipos";
 
-const { snapshot, guardar, empujar } = nucleo;
+const { snapshot, guardar, empujar, llegoDeLaBase } = nucleo;
 const ahora = () => new Date().toISOString();
 const tareasDe = (e: EstadoApp) => e.tareas ?? [];
 
@@ -290,6 +290,7 @@ export const accionesTareas = {
      Lo que llegó por Realtime (lo que cargó otro, lo que creó Julieta, lo que cerró
      un disparador): entra a la memoria sin volver a escribirse. */
   recibir(tabla: TablaDeTareas, filas: { id: ID }[], borrados: ID[] = []) {
+    llegoDeLaBase(tabla, filas, borrados);
     const e = snapshot();
     const col = COLECCION[tabla];
     const actual = (e[col] ?? []) as { id: ID }[];

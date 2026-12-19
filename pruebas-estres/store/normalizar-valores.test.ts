@@ -35,6 +35,7 @@ test("todo upsert que sale del store pide merge-duplicates y missing=default (de
   base.log = [];
   const e = estadoDe(S);
   S.acciones.actualizar("leads", e.leads[0].id, { notas: "x" } as never, "x");
+  S.acciones.actualizar("productos", e.productos[0].id, { nombre: "Otro nombre" } as never, "x");
   S.acciones.crear("metas", { nombre: "m", metrica: "ingresos", objetivo: 1, unidad: "cantidad", periodo: "2026-10", creadoEn: "2026-10-01" } as never, "m");
   S.acciones.ajustes({ negocio: "Otro" });
   S.acciones.guardarArqueo({ id: "arq_1", fecha: "2026-10-05T00:00:00.000Z", saldos: [], total: 1, creadoEn: "2026-10-05T00:00:00.000Z" } as never);

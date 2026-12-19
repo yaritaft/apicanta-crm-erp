@@ -84,16 +84,17 @@ export function RevisionCvCs() {
     return alumno ? [{ revision: f.revision, alumno }] : [];
   }), [filas, e]);
   const atarLasQueCoinciden = () => {
-    for (const p of parejas) acciones.guardarRevisionCv({ ...p.revision, alumnoId: p.alumno.id });
+    for (const p of parejas) acciones.cambiarRevisionCv(p.revision.id, { alumnoId: p.alumno.id });
     toast(`${parejas.length === 1 ? "Quedó atada 1 revisión" : `Quedaron atadas ${parejas.length} revisiones`} a su alumno.`, "ok", {
-      texto: "Deshacer", onClick: () => { for (const p of parejas) acciones.guardarRevisionCv(p.revision); },
+      texto: "Deshacer", onClick: () => { for (const p of parejas) acciones.cambiarRevisionCv(p.revision.id, { alumnoId: p.revision.alumnoId }); },
     });
   };
 
   /* ---------- Corregir en la celda ---------- */
   const guardar = (r: RevisionCv, cambios: Partial<RevisionCv>, titulo: string, texto: string) => {
-    acciones.guardarRevisionCv({ ...r, ...cambios });
-    toast(`${titulo} de ${r.nombre || "la revisión"}: ${texto || "vacío"}.`, "ok", { texto: "Deshacer", onClick: () => acciones.guardarRevisionCv(r) });
+    acciones.cambiarRevisionCv(r.id, cambios);
+    const antes = Object.fromEntries(Object.keys(cambios).map((k) => [k, r[k as keyof RevisionCv]])) as Partial<RevisionCv>;
+    toast(`${titulo} de ${r.nombre || "la revisión"}: ${texto || "vacío"}.`, "ok", { texto: "Deshacer", onClick: () => acciones.cambiarRevisionCv(r.id, antes) });
   };
 
   const guardarCelda = (f: FilaRevisionCv, clave: ClaveRevisionCv, valor: string) => {

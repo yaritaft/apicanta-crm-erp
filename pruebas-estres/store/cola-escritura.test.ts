@@ -27,6 +27,10 @@ const acceso = (tipo: string): MiAcceso => {
   return { tipo: t.id, nombre: t.nombre, areas: t.areas, soloLoSuyo: t.soloLoSuyo };
 };
 
+/* Un lead que ya está en la base viaja sólo con lo que cambió (update); si la pestaña todavía no lo conoce, entero (upsert). */
+const notasQueSalieron = () => base.peticiones(undefined, "leads")
+  .filter((p) => (p.tipo === "upsert" || p.tipo === "update") && /^2/.test(p.codigo ?? "")).map((p) => (p.filas?.[0] ?? p.cambios!).notas);
+
 test("dos ediciones seguidas de la misma fila: queda la última y salen en orden", async () => {
   const S = await conDemo(base);
   const lead = estadoDe(S).leads[0];
@@ -35,7 +39,7 @@ test("dos ediciones seguidas de la misma fila: queda la última y salen en orden
   S.acciones.actualizar("leads", lead.id, { notas: "segunda" } as never, lead.nombre);
   S.acciones.actualizar("leads", lead.id, { notas: "tercera" } as never, lead.nombre);
   await esperarCola(S.estadoSync);
-  const escrituras = base.peticiones("upsert", "leads").map((p) => p.filas![0].notas);
+  const escrituras = notasQueSalieron();
   assert.deepEqual(escrituras, ["primera", "segunda", "tercera"], "el orden de salida es el de entrada");
   assert.equal(base.tabla("leads").get(lead.id)!.notas, "tercera");
   assert.equal((await recargado()).leads.find((l: E) => l.id === lead.id).notas, "tercera");
@@ -220,7 +224,7 @@ test("una falla pasajera (la base devuelve 503) se reintenta en el cambio siguie
   assert.equal(S.estadoSync(), "listo", S.errorSync());
   assert.equal(base.tabla("leads").get(l1.id)!.notas, "uno");
   assert.equal(base.tabla("leads").get(l2.id)!.notas, "tres");
-  const orden = base.peticiones("upsert", "leads").filter((p) => p.codigo === "201").map((p) => p.filas![0].notas);
+  const orden = notasQueSalieron();
   assert.deepEqual(orden, ["uno", "dos", "tres"], "salen en el orden en que se cargaron");
 });
 

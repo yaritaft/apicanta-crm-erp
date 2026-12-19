@@ -62,6 +62,7 @@ import { planParaCompletar, problemaDeCompletar, FOLLOW_UP_AL_COMPLETAR, reserva
 import { estadoPorFollowUp } from "./situacion-alumno";
 import { CLAVE_CUOTAS_DE_LA_BAJA, CLAVE_ESTADO_ANTES_DE_LA_BAJA, esVentaDeBaja } from "./contratos-de-baja";
 import { anotarRechazo, motivoDeLaBase, olvidarRechazo } from "./rechazos";
+import { EscriturasRecientes, FichasConocidas, TABLAS_POR_CAMPO } from "./escrituras-recientes";
 import {
   cambiosDeChequeo, conChequeo, conComprobanteNuevo, puedeCambiarComprobante, puedeUsarCasillero,
   quienEs, quienFirma, ROL_DE_CASILLERO, sinColumnasDelControl, type CasilleroChequeo, type VeredictoChequeo,
@@ -102,6 +103,7 @@ export const nucleo = {
   snapshot: (): EstadoApp => snapshot(),
   guardar: (e: EstadoApp) => guardar(e),
   empujar: (op: Op) => empujar(op),
+  llegoDeLaBase: (tabla: string, filas: { id: ID }[], borrados: ID[]) => llegoDeLaBase(tabla, filas, borrados),
 };
 
 function marcar(s: EstadoSync, error = "") {
@@ -251,7 +253,8 @@ type Op =
      todas esas filas. Para filas que también escribe el servidor, como las
      llamadas que trae Calendly: un upsert con la copia entera de esta
      pestaña podría pisar lo que el webhook acaba de cambiar. */
-  | { tipo: "update"; tabla: string; ids: ID[]; cambios: Record<string, unknown>; sacadas?: Set<string> }
+  /* `entera`: la ficha completa de la que salieron esos cambios (TABLAS_POR_CAMPO), por si en la base ya no está. */
+  | { tipo: "update"; tabla: string; ids: ID[]; cambios: Record<string, unknown>; sacadas?: Set<string>; entera?: Record<string, unknown> }
   | { tipo: "delete"; tabla: string; ids: ID[] };
 
 /* PostgREST avisa con PGRST204 que la fila trae una columna que la tabla no
@@ -271,6 +274,24 @@ function columnaFaltante(e: { code?: string; message?: string } | null): string 
 
 const cola: Op[] = [];
 let drenando = false;
+/* Lo que se escribió hace instantes y lo último que se sabe de cada ficha (lib/escrituras-recientes.ts): que una lectura que salió
+   antes no deshaga un cambio, y que a la base vaya sólo lo que cambió. */
+const recientes = new EscriturasRecientes();
+const conocidas = new FichasConocidas();
+
+/** TODA lectura de la base que después entra a la memoria pasa por acá: devuelve lo mismo que la consulta, con lo que se cambió en
+ *  esta pestaña mientras viajaba puesto encima. `completa` si trae la tabla entera. */
+export async function leerDeLaNube<T = unknown>(
+  tabla: string, pedir: () => PromiseLike<{ data: unknown; error: unknown }>, { completa = false } = {},
+): Promise<{ data: T | null; error: unknown }> {
+  const lectura = recientes.empezarLectura();
+  try {
+    const { data, error } = await pedir();
+    if (error || !data) return { data: null, error };
+    const filas = recientes.ponerEncima(lectura, tabla, Array.isArray(data) ? data : [data], completa);
+    return { data: (Array.isArray(data) ? filas : filas[0] ?? null) as T | null, error: null };
+  } finally { recientes.terminarLectura(lectura); }
+}
 
 /* Las tablas opcionales que la base todavía no tiene (falta correr su SQL):
    mientras tanto lo que se carga vive sólo en este navegador, y las pantallas
@@ -432,8 +453,33 @@ function resincronizarAlVaciarse() {
 function empujar(op: Op) {
   if (!nube) return;
   if (acceso && !puedeEditar(acceso, op.tabla)) { negada(op.tabla); return; }
-  cola.push(op.tipo === "upsert" && op.tabla === "pagos" ? { ...op, filas: op.filas.map(sinColumnasDelControl) } : op);
+  const va = porCampo(op.tipo === "upsert" && op.tabla === "pagos" ? { ...op, filas: op.filas.map(sinColumnasDelControl) } : op);
+  if (!va) return;
+  conocidas.aplicar(va);
+  recientes.anotar(va);
+  cola.push(va);
   void drenar();
+}
+
+/* Una ficha que ya está en la base y la tocan varios viaja sólo con los campos que cambiaron. null: no cambió nada. */
+function porCampo(op: Op): Op | null {
+  if (op.tipo !== "upsert" || op.filas.length !== 1 || !TABLAS_POR_CAMPO.has(op.tabla)) return op;
+  const entera = op.filas[0] as Record<string, unknown>;
+  const cambios = conocidas.cambiosDe(op.tabla, entera);
+  if (!cambios) return op;
+  return Object.keys(cambios).length ? { tipo: "update", tabla: op.tabla, ids: [String(entera.id)], cambios, entera } : null;
+}
+
+/* La base no aceptó la operación: sale de la cola y deja de contar como «lo último». */
+function descartar(op: Op) {
+  cola.shift();
+  recientes.descartada(op);
+  conocidas.olvidar(op.tabla, op.tipo === "upsert" ? (op.filas as { id: ID }[]).map((f) => f.id) : op.ids);
+}
+
+/** Vuelve a intentar lo que no se pudo guardar (se cortó internet, se durmió la compu). Lo llama el Shell cada tanto. */
+export function reintentarGuardado(): void {
+  if (cola.length > 0 && !drenando) void drenar();
 }
 
 /* El estado del alumno acompaña al Follow Up (lib/situacion-alumno.ts → estadoPorFollowUp; la base hace lo mismo con un disparador,
@@ -478,14 +524,16 @@ async function drenar() {
       const r = op.tipo === "upsert"
         ? await nube.from(op.tabla).upsert(normalizar(op.filas) as never[], OPCIONES_UPSERT)
         : op.tipo === "update"
-          ? await nube.from(op.tabla).update(op.cambios as never).in("id", op.ids)
+          ? op.entera
+            ? await nube.from(op.tabla).update(op.cambios as never).in("id", op.ids).select("id")
+            : await nube.from(op.tabla).update(op.cambios as never).in("id", op.ids)
           : await nube.from(op.tabla).delete().in("id", op.ids);
       if (r.error) {
         /* La base no lo deja por el tipo de cuenta de quien escribe: se
            descarta (no se va a poder nunca) en vez de trabar todo lo que
            viene atrás, y se avisa. */
         if (r.error.code === "42501") {
-          cola.shift();
+          descartar(op);
           /* Los candados (supabase/cobros-de-closers.sql, solo-lo-suyo-seguro.sql) dicen por qué: se muestra tal cual. Y queda
              anotado qué fila no entró: quien la cargó (el asistente de ventas) no puede decir que quedó guardada (lib/rechazos.ts). */
           const motivo = motivoDeLaBase(r.error.message);
@@ -496,7 +544,7 @@ async function drenar() {
         /* Un borrado que la base frena porque otra cosa todavía lo usa (un
            tipo de cuenta con gente): tampoco se va a poder, no traba nada. */
         if (r.error.code === "23503" && op.tipo === "delete") {
-          cola.shift();
+          descartar(op);
           negada(op.tabla, "No se pudo borrar: todavía lo usa otra cosa. Vuelve a como estaba.");
           continue;
         }
@@ -505,7 +553,7 @@ async function drenar() {
            enterara; al recargar se perdía (Aldana, 03/12: la venta de Benjamin Castro «registrada» que no estaba).
            Ahora se descarta, queda anotado qué fila no entró (el asistente de ventas lo dice) y se avisa. */
         if ((r.error.code?.startsWith("23") || r.error.code?.startsWith("22")) && op.tipo !== "delete") {
-          cola.shift();
+          descartar(op);
           const motivo = motivoDeIntegridad(r.error.code);
           anotarRechazo(op.tabla, op.tipo === "upsert" ? (op.filas as { id?: ID }[]).map((f) => f.id) : op.ids, motivo);
           console.warn(`[store] la base rechazó ${op.tabla}: ${r.error.message}`);
@@ -516,7 +564,7 @@ async function drenar() {
            bloquear la cola. En memoria el dato ya esta. */
         if (TABLAS_OPCIONALES.has(op.tabla) && tablaFaltante(r.error)) {
           sinCrear.add(op.tabla);
-          cola.shift();
+          descartar(op);
           continue;
         }
         /* Columna que todavia no existe: se saca y se reintenta la MISMA
@@ -537,13 +585,23 @@ async function drenar() {
             }
             console.warn(`[store] «${col}» no existe en ${op.tabla}: se guarda sin ese campo.`);
             /* Un update que se quedó sin columnas no tiene nada que mandar. */
-            if (op.tipo === "update" && Object.keys(op.cambios).length === 0) cola.shift();
+            if (op.tipo === "update" && Object.keys(op.cambios).length === 0) descartar(op);
             continue;
           }
         }
         throw errorDeTabla(op.tabla, r.error);
       }
+      /* El UPDATE no encontró la ficha: se borró en otro lado o no la puede tocar. Va entera, y si no se puede, la base dice por qué
+         (un UPDATE que no encuentra nada no da error: el cambio se perdería sin que nadie se entere). */
+      if (op.tipo === "update" && op.entera && !(r.data as unknown[] | null)?.length) {
+        const entera: Op = { tipo: "upsert", tabla: op.tabla, filas: [op.entera] };
+        recientes.descartada(op);
+        recientes.anotar(entera);
+        cola[0] = entera;
+        continue;
+      }
       if (op.tipo !== "delete") olvidarRechazo(op.tabla, op.tipo === "upsert" ? (op.filas as { id?: ID }[]).map((f) => f.id) : op.ids);
+      recientes.guardada(op);
       cola.shift();
     }
     marcar("listo");
@@ -584,6 +642,7 @@ const OPCIONES_UPSERT = { defaultToNull: false } as const;
 /* ---------- carga inicial desde la nube ---------- */
 
 let yaCargo = false;
+let cargaActual = 0;
 
 /* Al entrar o salir hay que volver a traer: los datos dependen de quien sos. */
 export function reiniciarCarga() {
@@ -620,12 +679,17 @@ export async function cargarDeLaNube(): Promise<void> {
   if (!nube || yaCargo) return;
   const db = nube;
   yaCargo = true;
+  /* Si mientras tanto sale otra carga (cambió el usuario, se volvió a pedir), esta ya no vale: tiene datos más viejos. */
+  const esta = ++cargaActual;
+  const lectura = recientes.empezarLectura();
   marcar("cargando");
   try {
     const [ajustesRes, ...resto] = await Promise.all([
       db.from("ajustes").select("*").eq("id", 1).maybeSingle(),
       ...TABLAS.map((t) => traerTabla(db, t)),
     ]);
+
+    if (esta !== cargaActual) return;
 
     for (const [i, r] of resto.entries()) {
       if (!r.error) continue;
@@ -656,6 +720,7 @@ export async function cargarDeLaNube(): Promise<void> {
        nueva. Sin la función (una base de antes), como siempre. */
     const dueno = await db.rpc("es_dueno");
     const soyDueno = dueno.error ? true : dueno.data === true;
+    if (esta !== cargaActual) return;
 
     /* Base nueva: se siembra entera con lo que haya en este navegador. */
     if (porTabla.etapas.length === 0 && soyDueno) {
@@ -681,17 +746,26 @@ export async function cargarDeLaNube(): Promise<void> {
     }
 
     const base = semilla;
-    const { id: _id, ...ajustes } = ajustesRes.data as Ajustes & { id: number };
-    void _id;
     const [gruposWpp, registrosPorWebinar, costosWpp] = await Promise.all([traerGruposWpp(db), traerRegistrosPorWebinar(db), traerCostosWpp(db)]);
+
+    if (esta !== cargaActual) return;
+    /* Lo que se cambió acá mientras esto viajaba es más nuevo: va encima (Aldana, 19/12: el estado del CV volvía al anterior). */
+    for (const t of TABLAS) {
+      porTabla[t] = recientes.ponerEncima(lectura, t, porTabla[t], true);
+      conocidas.traidas(t, porTabla[t]);
+    }
+    const [filaDeAjustes] = recientes.ponerEncima(lectura, "ajustes", [ajustesRes.data as Ajustes & { id: number }], false);
+    const { id: _id, ...ajustes } = filaDeAjustes;
+    void _id;
 
     guardar(estadoDesdeTablas(porTabla, ajustes, { gruposWpp, registrosPorWebinar, costosWpp }, base));
     ultimaCarga = Date.now();
-    marcar("listo");
+    marcar(drenando ? "guardando" : "listo");
   } catch (err) {
+    if (esta !== cargaActual) return;
     /* Si la nube falla, la app sigue con lo local. Nunca pantalla en blanco. */
     marcar("error", err instanceof Error ? err.message : "No se pudo conectar con la nube.");
-  }
+  } finally { recientes.terminarLectura(lectura); }
 }
 
 /* Las tablas con clave foranea van despues de sus padres. */
@@ -743,6 +817,7 @@ const esDeDuenosSinPermiso = (tabla: string, e: { code?: string }) => TABLAS_DE_
 
 async function sembrarNube(e: EstadoApp) {
   if (!nube) return;
+  conocidas.olvidarTodo();
   const ra = await nube.from("ajustes").upsert(filaAjustes(e.ajustes));
   if (ra.error) throw errorDeTabla("ajustes", ra.error);
   for (const [tabla, filas] of ordenDeSiembra(e)) {
@@ -770,6 +845,7 @@ async function completarNube(e: EstadoApp, vacias: Set<string>) {
 
 async function vaciarNube() {
   if (!nube) return;
+  conocidas.olvidarTodo();
   /* Al reves del alta: primero los hijos. Las de dueños, para quien no lo
      es, no borran nada (RLS) y no dan error. */
   const orden = [
@@ -1384,6 +1460,14 @@ function efectoDeBaja(e: EstadoApp, antes: Venta, despues: Venta): { venta: Vent
   return { venta: { ...despues, extra }, cuotas, alumnos };
 }
 
+/* Lo que llegó por Realtime también es más nuevo que una lectura que salió antes. */
+function llegoDeLaBase(tabla: string, filas: { id: ID }[], borrados: ID[]) {
+  const ops: Op[] = [];
+  if (filas.length) ops.push({ tipo: "upsert", tabla, filas });
+  if (borrados.length) ops.push({ tipo: "delete", tabla, ids: borrados });
+  for (const op of ops) { conocidas.aplicar(op); recientes.recibida(op); }
+}
+
 export const acciones = {
   crear<T extends { id: ID }>(coleccion: Coleccion, registro: Omit<T, "id"> & { id?: ID }, etiqueta: string): ID {
     const e = snapshot();
@@ -1621,6 +1705,7 @@ export const acciones = {
      que no estaban y saca las que se borraron. */
   recibirDeLaNube<T extends { id: ID }>(coleccion: Coleccion, filas: T[], borrados: ID[] = []) {
     const e = snapshot();
+    llegoDeLaBase(coleccion, filas, borrados);
     const llegan = new Map(filas.map((f) => [f.id, f] as const));
     const fuera = new Set(borrados);
     let cambio = false;
@@ -2553,6 +2638,7 @@ export const acciones = {
     const sobran = completo ? (e.comentarios ?? []).map((c) => c.id).filter((id) => !enLaBase.has(id)) : [];
     const fuera = new Set([...borrados, ...sobran].filter((id) => !escrituraPendiente("comentarios", id)));
     const llegan = new Map(filas.filter((f) => !escrituraPendiente("comentarios", f.id)).map((f) => [f.id, f] as const));
+    llegoDeLaBase("comentarios", [...llegan.values()], [...fuera]);
     let cambio = false;
     const lista = (e.comentarios ?? []).flatMap((c) => {
       if (fuera.has(c.id)) { cambio = true; return []; }
@@ -2572,6 +2658,7 @@ export const acciones = {
     const e = snapshot();
     const llegan = filas.filter((f) => !escrituraPendiente("chat_lecturas", f.id));
     if (llegan.length === 0) return;
+    llegoDeLaBase("chat_lecturas", llegan, []);
     const ids = new Set(llegan.map((l) => l.id));
     guardar({ ...e, chatLecturas: [...llegan, ...(e.chatLecturas ?? []).filter((l) => !ids.has(l.id))] });
   },
@@ -2752,6 +2839,12 @@ export const acciones = {
     const r = revisionCvNormal({ ...r0, actualizadoEn: ahora(), actualizadoPor: quien });
     guardar({ ...e, revisionesCv: [r, ...(e.revisionesCv ?? []).filter((x) => x.id !== r.id)] });
     empujar({ tipo: "upsert", tabla: "revisiones_cv", filas: [r] });
+  },
+
+  /** Cambia algunos datos sobre la revisión como está AHORA (no sobre la copia de quien llama): lo usan la celda y su «Deshacer». */
+  cambiarRevisionCv(id: ID, cambios: Partial<RevisionCv>): void {
+    const r = (snapshot().revisionesCv ?? []).find((x) => x.id === id);
+    if (r) acciones.guardarRevisionCv({ ...r, ...cambios });
   },
 
   borrarRevisionCv(id: ID): void {
@@ -2982,19 +3075,22 @@ export const acciones = {
      accesos, se firmó el contrato) y así se ve sin recargar. Antes espera a que no quede nada suyo por escribir. */
   async traerFichaDe(alumnoId: ID): Promise<void> {
     if (!nube) return;
+    const db = nube;
     const pendiente = () => cola.some((op) => op.tabla === "seguimiento_alumnos" || op.tabla === "alumnos");
     for (let i = 0; i < 40 && pendiente(); i++) await new Promise((r) => setTimeout(r, 150));
     if (pendiente()) return;
     const [s, a] = await Promise.all([
-      nube.from("seguimiento_alumnos").select("*").eq("alumnoId", alumnoId),
-      nube.from("alumnos").select("*").eq("id", alumnoId).maybeSingle(),
+      leerDeLaNube<SeguimientoAlumno[]>("seguimiento_alumnos", () => db.from("seguimiento_alumnos").select("*").eq("alumnoId", alumnoId)),
+      leerDeLaNube<Alumno>("alumnos", () => db.from("alumnos").select("*").eq("id", alumnoId).maybeSingle()),
     ]);
     if (s.error || a.error || pendiente()) return;
+    llegoDeLaBase("seguimiento_alumnos", s.data ?? [], []);
+    if (a.data) llegoDeLaBase("alumnos", [a.data], []);
     const e = snapshot();
     guardar({
       ...e,
-      seguimientos: [...(e.seguimientos ?? []).filter((x) => x.alumnoId !== alumnoId), ...((s.data ?? []) as SeguimientoAlumno[])],
-      alumnos: a.data ? e.alumnos.map((x) => (x.id === alumnoId ? (a.data as Alumno) : x)) : e.alumnos,
+      seguimientos: [...(e.seguimientos ?? []).filter((x) => x.alumnoId !== alumnoId), ...(s.data ?? [])],
+      alumnos: a.data ? e.alumnos.map((x) => (x.id === alumnoId ? a.data! : x)) : e.alumnos,
     });
   },
 
@@ -3002,19 +3098,20 @@ export const acciones = {
      lib/baja-a-downsell-servidor.ts) y así se ve sin recargar. Antes espera a que no quede nada suyo por escribir. */
   async traerVentaDe(ventaId: ID): Promise<void> {
     if (!nube) return;
+    const db = nube;
     const pendiente = () => cola.some((op) => op.tabla === "ventas" || op.tabla === "cuotas");
     for (let i = 0; i < 40 && pendiente(); i++) await new Promise((r) => setTimeout(r, 150));
     if (pendiente()) return;
     const [v, c] = await Promise.all([
-      nube.from("ventas").select("*").eq("id", ventaId).maybeSingle(),
-      nube.from("cuotas").select("*").eq("ventaId", ventaId),
+      leerDeLaNube<Venta>("ventas", () => db.from("ventas").select("*").eq("id", ventaId).maybeSingle()),
+      leerDeLaNube<Cuota[]>("cuotas", () => db.from("cuotas").select("*").eq("ventaId", ventaId)),
     ]);
     if (v.error || c.error || !v.data || pendiente()) return;
     const e = snapshot();
     guardar({
       ...e,
-      ventas: e.ventas.map((x) => (x.id === ventaId ? (v.data as Venta) : x)),
-      cuotas: [...e.cuotas.filter((x) => x.ventaId !== ventaId), ...((c.data ?? []) as Cuota[])],
+      ventas: e.ventas.map((x) => (x.id === ventaId ? v.data! : x)),
+      cuotas: [...e.cuotas.filter((x) => x.ventaId !== ventaId), ...(c.data ?? [])],
     });
   },
 

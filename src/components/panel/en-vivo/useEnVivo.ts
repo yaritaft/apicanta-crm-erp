@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { acciones, escrituraPendiente, estadoSync, refrescarSiHaceRato } from "@/lib/store";
+import { acciones, escrituraPendiente, estadoSync, leerDeLaNube, refrescarSiHaceRato } from "@/lib/store";
 import { nube } from "@/lib/supabase";
 
 /* Cómo se mantiene al día el Dashboard en vivo, sin recargar:
@@ -43,8 +43,8 @@ export function useEnVivo(): boolean {
           const id = p.new?.id ? String(p.new.id) : "";
           if (!id || escrituraPendiente(tabla, id) || estadoSync() === "cargando") return;
           /* La fila entera, no la del aviso (en un UPDATE puede no traer las columnas grandes). */
-          const { data } = await db.from(tabla).select("*").eq("id", id).maybeSingle();
-          if (vivo && data) acciones.recibirDeLaNube(tabla, [data as { id: string }]);
+          const { data } = await leerDeLaNube<{ id: string }>(tabla, () => db.from(tabla).select("*").eq("id", id).maybeSingle());
+          if (vivo && data) acciones.recibirDeLaNube(tabla, [data]);
         },
       );
     }

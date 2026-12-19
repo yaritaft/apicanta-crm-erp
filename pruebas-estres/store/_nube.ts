@@ -154,7 +154,11 @@ export class BaseFalsa {
       return this.responder({ status: 403, body: { code: "42501", message: `new row violates row-level security policy for table "${nombre}"` } }, p);
     }
     if (p.tipo === "upsert") return this.responder(this.upsert(nombre, p.filas!, prefer, p.columnas), p);
-    if (p.tipo === "update") return this.responder(this.actualizar(nombre, cuerpo, ids), p);
+    if (p.tipo === "update") {
+      const r = this.actualizar(nombre, cuerpo, ids);
+      /* Con return=representation, PostgREST devuelve las filas que encontró (ninguna: []). */
+      return this.responder(r.status === 204 && prefer.includes("return=representation") ? { status: 200, body: (ids?.ids ?? []).filter((id) => this.tabla(nombre).has(id)).map((id) => ({ id })) } : r, p);
+    }
     return this.responder(this.borrar(nombre, ids), p);
   }
 

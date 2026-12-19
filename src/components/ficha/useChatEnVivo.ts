@@ -2,8 +2,9 @@
 
 import { useEffect, useRef } from "react";
 import { claveDe } from "@/lib/chat-equipo";
-import { acciones, estadoSync, useSync } from "@/lib/store";
+import { acciones, estadoSync, leerDeLaNube, useSync } from "@/lib/store";
 import { nube } from "@/lib/supabase";
+import { traerTabla } from "@/lib/estado-desde-tablas";
 import type { ChatLectura, Comentario } from "@/lib/types";
 import { useUsuarioActual } from "@/lib/usuario";
 
@@ -21,13 +22,8 @@ import { useUsuarioActual } from "@/lib/usuario";
 
 async function traerTodo<T>(tabla: string): Promise<T[] | null> {
   if (!nube) return null;
-  const filas: T[] = [];
-  for (let desde = 0; ; desde += 1000) {
-    const r = await nube.from(tabla).select("*").range(desde, desde + 999);
-    if (r.error) return null;
-    filas.push(...((r.data ?? []) as T[]));
-    if ((r.data?.length ?? 0) < 1000) return filas;
-  }
+  const db = nube;
+  return (await leerDeLaNube<T[]>(tabla, () => traerTabla(db, tabla), { completa: true })).data;
 }
 
 export function useChatEnVivo(): void {
@@ -70,9 +66,9 @@ export function useChatEnVivo(): void {
       const id = p.new?.id ? String(p.new.id) : "";
       if (!id) return;
       /* La fila se vuelve a pedir: en un UPDATE, Realtime puede no mandar las columnas grandes que no cambiaron. */
-      const { data } = await db.from("comentarios").select("*").eq("id", id).maybeSingle();
+      const { data } = await leerDeLaNube<Comentario>("comentarios", () => db.from("comentarios").select("*").eq("id", id).maybeSingle());
       if (!vivo || !data) return;
-      acciones.recibirComentarios([data as Comentario]);
+      acciones.recibirComentarios([data]);
       anotarLlegada();
     });
     canal.on("postgres_changes" as never, { event: "*", schema: "public", table: "chat_lecturas" }, (p: Aviso) => {

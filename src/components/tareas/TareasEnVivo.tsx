@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 import { nube } from "@/lib/supabase";
 import { useSesion } from "@/lib/auth";
-import { escrituraPendiente, estadoSync } from "@/lib/store";
+import { escrituraPendiente, estadoSync, leerDeLaNube } from "@/lib/store";
 import { accionesTareas, type TablaDeTareas } from "@/lib/tareas/acciones";
 import type { ID } from "@/lib/types";
 
@@ -27,9 +27,9 @@ export function TareasEnVivo() {
     const ponerseAlDia = async () => {
       for (const tabla of TABLAS) {
         if (!vivo || estadoSync() === "cargando") return;
-        const r = await db.from(tabla).select("*");
+        const r = await leerDeLaNube<{ id: ID }[]>(tabla, () => db.from(tabla).select("*"), { completa: true });
         if (!vivo || r.error || estadoSync() === "cargando") continue;
-        const filas = ((r.data ?? []) as { id: ID }[]).filter((x) => !escrituraPendiente(tabla, x.id));
+        const filas = (r.data ?? []).filter((x) => !escrituraPendiente(tabla, x.id));
         accionesTareas.recibir(tabla, filas);
       }
     };
