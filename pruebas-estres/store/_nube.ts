@@ -153,7 +153,13 @@ export class BaseFalsa {
     if (this.puedeEscribir && !this.puedeEscribir(nombre, op)) {
       return this.responder({ status: 403, body: { code: "42501", message: `new row violates row-level security policy for table "${nombre}"` } }, p);
     }
-    if (p.tipo === "upsert") return this.responder(this.upsert(nombre, p.filas!, prefer, p.columnas), p);
+    if (p.tipo === "upsert") {
+      /* ON CONFLICT (…) DO NOTHING: lo que ya está se saltea y entra el resto. */
+      const clave = (url.searchParams.get("on_conflict") ?? "id").split(",");
+      const de = (f: Fila) => clave.map((c) => String(f[c])).join("|");
+      const ya = prefer.includes("ignore-duplicates") ? new Set([...this.tabla(nombre).values()].map(de)) : new Set<string>();
+      return this.responder(this.upsert(nombre, p.filas!.filter((f) => !ya.has(de(f))), prefer, p.columnas), p);
+    }
     if (p.tipo === "update") {
       const r = this.actualizar(nombre, cuerpo, ids);
       /* Con return=representation, PostgREST devuelve las filas que encontró (ninguna: []). */

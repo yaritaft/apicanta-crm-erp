@@ -54,6 +54,8 @@ import type { EstadoMovimiento2, Movimiento, ProveedorPasarela } from "@/lib/typ
    - medio: la pasarela (stripe, whop, trust…)
    - mes: aaaa-mm, o «todos»; vacío es el mes en curso (lo de otros meses se resuelve en su mes)
    - q: nombre, correo, teléfono, monto o referencia */
+/* Importar sin saber qué hay ya en la base es lo que hizo entrar todo como nuevo (Aldana, 16/12): mejor no importar y decirlo. */
+const SIN_DATOS_PARA_IMPORTAR = "No se pudo leer lo que ya está guardado, así que no se importó nada. Recargá la página y probá de nuevo.";
 const VISTA_CONCILIACION = { estado: "pendiente", medio: "todas", mes: "" };
 const ESTADOS_MOV: EstadoMovimiento2[] = ["pendiente", "conciliado", "ignorado"];
 
@@ -196,6 +198,7 @@ export function ConciliacionVista({ embebido = false, rangoFijo }: {
       const conMedio = (data.movimientos ?? []).map((m) => ({
         ...m, procesadorId: e.procesadores.find((p) => p.proveedor === m.proveedor)?.id,
       }));
+      if (!(await acciones.prepararImportacion())) throw new Error(SIN_DATOS_PARA_IMPORTAR);
       const { nuevos, repetidos, completados } = acciones.importarMovimientos(conMedio, "api");
       /* Mercury: lo que el banco anuló y ya estaba en la bandeja se descarta; lo
          pending y lo interno (tarjeta, subcuentas) se deja afuera y se avisa. */
@@ -800,8 +803,9 @@ function ModalImportar({ onCerrar }: { onCerrar: () => void }) {
       sub="Pegá el CSV que exporta la pasarela. Los cobros repetidos se descartan solos por su referencia."
       guardarTexto={previo ? `Importar ${previo.movimientos.length}` : "Importar"}
       puedeGuardar={Boolean(previo && (previo.movimientos.length > 0 || previo.reembolsos.length > 0))}
-      onGuardar={() => {
+      onGuardar={async () => {
         if (!previo) return;
+        if (!(await acciones.prepararImportacion())) { toast(SIN_DATOS_PARA_IMPORTAR, "err"); return; }
         const { nuevos, repetidos } = acciones.importarMovimientos(previo.movimientos, "csv");
         const reem = previo.reembolsos.length ? acciones.importarReembolsos(previo.reembolsos) : null;
         const conReembolsos = reem && (reem.atadas.length || reem.nuevas.length)

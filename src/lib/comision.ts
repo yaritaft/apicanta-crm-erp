@@ -17,6 +17,14 @@ export const cobraEnFecha = (m: { hasta?: string } | undefined, fechaPago: strin
   !m?.hasta || new Date(fechaPago).getTime() - 3 * 3600000 < new Date(`${m.hasta}T00:00:00Z`).getTime() + 86400000;
 export const cobraDirector = cobraEnFecha;
 
+/** Si lo cobrado de una venta comisiona. Cancelarla corta lo que falta cobrar, no lo que ya entró: esa plata sigue en la caja, así que
+ *  el closer, el director y quien cobra del profit la siguen comisionando, en el mes en que entró (Aldana, 18/12: pagó dos de
+ *  tres cuotas, la tercera quedó incobrable, se canceló la venta y la app le descontaba a Nahuel la cuota de noviembre ya cobrada y
+ *  liquidada). Si la plata se devuelve, lo que descuenta es la devolución cargada (lib/devoluciones.ts), no el estado de la venta.
+ *  Las que la planilla trajo ya canceladas (sin `bajaEn`, que la app escribe en cada baja) siguen como siempre: esos meses se cerraron así. */
+export const comisionaLoCobrado = (v: { estado: string; extra?: Record<string, unknown> | null }): boolean =>
+  v.estado !== "cancelada" || typeof v.extra?.bajaEn === "string";
+
 /** El día (YYYY-MM-DD) de una fecha, en la hora de acá: un cobro de las 22 h del 31/10 en Argentina es del 31/10, no del 1/11. Una
  *  fecha sin hora ya es el día. */
 export const diaArgentina = (iso: string): string =>

@@ -1,6 +1,6 @@
 import type { Devolucion, EstadoApp, ID, Liquidacion, MiembroEquipo, Pago, Sesion, Venta } from "./types";
 import type { RangoMes } from "./metricas";
-import { closerDeCuota, cobraDirector, cobraEnFecha, comprobanteRechazado, tasaPonderada } from "./comision";
+import { closerDeCuota, comisionaLoCobrado, cobraDirector, cobraEnFecha, comprobanteRechazado, tasaPonderada } from "./comision";
 import { moverPeriodo, periodoDeFecha, rangoDePeriodo } from "./periodos";
 import { resolverDeCierre } from "./escala-cierre";
 import { descuentaPorCierre, ventasSinCierre } from "./cierre-del-dia";
@@ -193,8 +193,8 @@ type EstadoDeReversas = Pick<EstadoApp, "ventas" | "cuotas" | "pagos" | "equipo"
   & Partial<Pick<EstadoApp, "sesiones" | "ajustes" | "resells">>;
 
 /** Lo que se revierte de las comisiones con cada devolución confirmada, de
- *  todas las fechas. Una venta cancelada no comisionó nada (Finanzas la
- *  saca), así que no hay nada que revertir. Con varias devoluciones de una
+ *  todas las fechas. Una venta cancelada en la app comisionó lo que
+ *  se cobró (comisionaLoCobrado), así que su devolución también se revierte. Con varias devoluciones de una
  *  misma venta se van descontando en orden: cada una revierte lo que
  *  quedaba por revertir, así entre todas no pueden pasar de lo comisionado. */
 export function reversasDeComision(e: EstadoDeReversas, opciones: OpcionesDeReversas = {}): Reversa[] {
@@ -225,7 +225,7 @@ export function reversasDeComision(e: EstadoDeReversas, opciones: OpcionesDeReve
   const out: Reversa[] = [];
   for (const [ventaId, devs] of dePorVenta) {
     const venta = ventaPorId.get(ventaId);
-    if (!venta || venta.estado === "cancelada") continue;
+    if (!venta || !comisionaLoCobrado(venta)) continue;
     const pagos = pagosPorVenta.get(ventaId) ?? [];
     /* El día de cada cobro, una vez por venta (no por devolución). */
     const diasDePago = pagos.map((p) => diaDe(p.fecha));

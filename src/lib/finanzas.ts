@@ -2,7 +2,7 @@ import { fechaDeAcreditacion, retenciones } from "./acreditacion";
 import type { Cuota, EstadoApp, Gasto, MiembroEquipo, Pago, Venta } from "./types";
 import type { RangoMes } from "./metricas";
 import { esSoloReserva } from "./angelo";
-import { cobraDirector, cobraEnFecha, closerDeCuota, comprobanteRechazado, diaArgentina, tasaDeComision, tasaDeSetterEnVenta } from "./comision";
+import { cobraDirector, cobraEnFecha, closerDeCuota, comisionaLoCobrado, comprobanteRechazado, diaArgentina, tasaDeComision, tasaDeSetterEnVenta } from "./comision";
 import { devolucionesDelMes, reversasDelMes, totalDevuelto, type Reversa } from "./devoluciones";
 import { fechaDePago } from "./gastos";
 import { resolverDeCierre } from "./escala-cierre";
@@ -204,7 +204,7 @@ export function comisionesDelMes(e: EstadoApp, m: RangoMes): ComisionVenta[] {
   const cierre = resolverDeCierre(e, rangoDePeriodo);
 
   for (const v of e.ventas) {
-    if (v.estado === "cancelada") continue;
+    if (!comisionaLoCobrado(v)) continue;
 
     const pagosMes = pagosPorVenta.get(v.id) ?? [];
     if (pagosMes.length === 0) continue;
@@ -493,9 +493,17 @@ export function calcularPyL(e: EstadoApp, m: RangoMes): PyL {
 
 /** Qué parte de lo vendido en el período no está excluida de marketing: la
  *  del profit que le toca al growth partner. Se mide sobre lo facturado, como
- *  siempre calculó el reparto; la liquidación de sueldos usa esta misma. */
+ *  siempre calculó el reparto; la liquidación de sueldos usa esta misma.
+ *  Una venta con cobros que después se canceló sigue en la cuenta: su plata
+ *  está en el profit que se reparte (comisionaLoCobrado). */
 export function parteMarketing(e: EstadoApp, m: RangoMes): number {
-  const ventasMes = ventasDelMes(e, m);
+  const canceladas = new Set(e.ventas.filter((v) => v.estado === "cancelada" && comisionaLoCobrado(v) && enRango(v.fecha, m)).map((v) => v.id));
+  const conPlata = new Set<string>();
+  if (canceladas.size > 0) {
+    const ventaDe = new Map(e.cuotas.filter((c) => canceladas.has(c.ventaId)).map((c) => [c.id, c.ventaId] as const));
+    for (const p of e.pagos) { const v = ventaDe.get(p.cuotaId); if (v) conPlata.add(v); }
+  }
+  const ventasMes = [...ventasDelMes(e, m), ...e.ventas.filter((v) => conPlata.has(v.id))];
   const revTotal = ventasMes.reduce((a, v) => a + v.precioAcordado, 0);
   const revMarketing = ventasMes.filter((v) => !v.excluidoMarketing).reduce((a, v) => a + v.precioAcordado, 0);
   return revTotal > 0 ? revMarketing / revTotal : 1;

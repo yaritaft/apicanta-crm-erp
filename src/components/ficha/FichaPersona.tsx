@@ -564,7 +564,7 @@ function ConfirmarBaja({ e, venta, estado, onCerrar }: {
       : "No le quedan cuotas por cobrar.")
       + (servicio ? " Su servicio pasa a baja." : "")
       + (cobrado > 0.01 && !reembolso
-        ? ` Ojo: lo cobrado (${M(cobrado)}) sigue contando como cobrado. Si la venta estaba mal cargada o repetida, usá «Eliminar venta».`
+        ? ` Ojo: lo cobrado (${M(cobrado)}) sigue contando como cobrado y comisionando: sólo lo descuenta una devolución cargada. Si la venta estaba mal cargada o repetida, usá «Eliminar venta».`
         : " Lo cobrado queda como historial.")
       + (reembolso ? " La plata devuelta cargala como gasto en Reembolsos." : "")
       + (ventaVigenteDe(e, venta)

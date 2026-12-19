@@ -248,7 +248,10 @@ function errorDeTabla(tabla: string, e: { message: string; code?: string }): Err
 type Op =
   /* `sacadas` son las columnas que se quitaron por no existir todavia en la
      tabla. Se guarda para no reintentar en loop la misma. */
-  | { tipo: "upsert"; tabla: string; filas: unknown[]; sacadas?: Set<string> }
+  /* `soloNuevas`: lo que trae una importación. Es la clave con la que se sabe si ya estaba («id», «proveedor,referencia»): lo que ya está
+     en la base se deja como está. Aldana, 16/12: una pestaña sin los datos cargados sincronizó, creyó que todo era nuevo y devolvió a
+     «por confirmar» devoluciones ya confirmadas, que dejaron de restar en un mes cerrado. */
+  | { tipo: "upsert"; tabla: string; filas: unknown[]; sacadas?: Set<string>; soloNuevas?: string }
   /* Sólo las columnas que cambiaron (null borra el dato), las mismas en
      todas esas filas. Para filas que también escribe el servidor, como las
      llamadas que trae Calendly: un upsert con la copia entera de esta
@@ -463,7 +466,7 @@ function empujar(op: Op) {
 
 /* Una ficha que ya está en la base y la tocan varios viaja sólo con los campos que cambiaron. null: no cambió nada. */
 function porCampo(op: Op): Op | null {
-  if (op.tipo !== "upsert" || op.filas.length !== 1 || !TABLAS_POR_CAMPO.has(op.tabla)) return op;
+  if (op.tipo !== "upsert" || op.soloNuevas || op.filas.length !== 1 || !TABLAS_POR_CAMPO.has(op.tabla)) return op;
   const entera = op.filas[0] as Record<string, unknown>;
   const cambios = conocidas.cambiosDe(op.tabla, entera);
   if (!cambios) return op;
@@ -517,12 +520,14 @@ function motivoDeIntegridad(code: string): string {
 async function drenar() {
   if (drenando || !nube) return;
   drenando = true;
+  let releer = false;
   marcar("guardando");
   try {
     while (cola.length > 0) {
       const op = cola[0];
       const r = op.tipo === "upsert"
-        ? await nube.from(op.tabla).upsert(normalizar(op.filas) as never[], OPCIONES_UPSERT)
+        ? await nube.from(op.tabla).upsert(normalizar(op.filas) as never[],
+            op.soloNuevas ? { ...OPCIONES_UPSERT, onConflict: op.soloNuevas, ignoreDuplicates: true } : OPCIONES_UPSERT)
         : op.tipo === "update"
           ? op.entera
             ? await nube.from(op.tabla).update(op.cambios as never).in("id", op.ids).select("id")
@@ -601,10 +606,12 @@ async function drenar() {
         continue;
       }
       if (op.tipo !== "delete") olvidarRechazo(op.tabla, op.tipo === "upsert" ? (op.filas as { id?: ID }[]).map((f) => f.id) : op.ids);
-      recientes.guardada(op);
+      /* De una importación la base pudo dejar afuera lo que ya tenía: vale lo que diga ella, no lo que se mandó. Se vuelve a leer. */
+      if (op.tipo === "upsert" && op.soloNuevas) { recientes.descartada(op); releer = true; } else recientes.guardada(op);
       cola.shift();
     }
     marcar("listo");
+    if (releer) void acciones.prepararImportacion();
   } catch (err) {
     /* La operacion queda en la cola: se reintenta en el proximo cambio. */
     marcar("error", err instanceof Error ? err.message : "No se pudo guardar en la nube.");
@@ -3078,6 +3085,24 @@ export const acciones = {
     return true;
   },
 
+  /* Antes de importar cobros y reembolsos: lo que se trae de afuera se compara con lo que hay AHORA en la base, no con lo que esta
+     pestaña tenía en memoria (podía estar vacía o vieja: Aldana, 16/12). false si no se pudo leer: ahí no se importa nada. */
+  async prepararImportacion(): Promise<boolean> {
+    if (!nube) return true;
+    for (let i = 0; i < 100 && sync === "cargando"; i++) await new Promise((r) => setTimeout(r, 150));
+    if (sync === "cargando" || sync === "error" || !ultimaCarga) return false;
+    if (!(await acciones.traerMovimientos())) return false;
+    if (sinCrear.has("devoluciones")) return true;
+    const pendiente = () => cola.some((op) => op.tabla === "devoluciones");
+    for (let i = 0; i < 40 && pendiente(); i++) await new Promise((r) => setTimeout(r, 150));
+    if (pendiente()) return false;
+    const db = nube;
+    const r = await leerDeLaNube<Devolucion[]>("devoluciones", () => traerTabla(db, "devoluciones"), { completa: true });
+    if (r.error || !r.data || pendiente()) return false;
+    guardar({ ...snapshot(), devoluciones: r.data });
+    return true;
+  },
+
 
   /* Vuelve a traer de la base la ficha de un alumno (su fila y su seguimiento): el servidor acaba de cambiarla (dio o quitó
      accesos, se firmó el contrato) y así se ve sin recargar. Antes espera a que no quede nada suyo por escribir. */
@@ -4231,7 +4256,7 @@ export const acciones = {
       `Las pasarelas informaron ${crudos.length === 1 ? "1 reembolso" : `${crudos.length} reembolsos`}: ${partes}.`,
     );
     guardar({ ...e, devoluciones, actividad: lista });
-    if (r.nuevas.length) empujar({ tipo: "upsert", tabla: "devoluciones", filas: r.nuevas });
+    if (r.nuevas.length) empujar({ tipo: "upsert", tabla: "devoluciones", filas: r.nuevas, soloNuevas: "id" });
     for (const a of [...r.atadas, ...r.actualizadas]) empujarUpdate("devoluciones", [a.devolucionId], a.cambios as Record<string, unknown>);
     empujar({ tipo: "upsert", tabla: "actividad", filas: [nuevo] });
     return r;
@@ -4938,7 +4963,7 @@ export const acciones = {
       pagos: pagosCambiados.size ? e.pagos.map((p) => pagosCambiados.get(p.id) ?? p) : e.pagos,
       actividad: lista,
     });
-    if (nuevos.length) empujar({ tipo: "upsert", tabla: "movimientos", filas: nuevos });
+    if (nuevos.length) empujar({ tipo: "upsert", tabla: "movimientos", filas: nuevos, soloNuevas: "proveedor,referencia" });
     for (const [id, parche] of parches) empujarUpdate("movimientos", [id], parche);
     for (const p of pagosCambiados.values()) empujarUpdate("pagos", [p.id], { feeMonto: p.feeMonto, feeRate: p.feeRate });
     if (nuevo) empujar({ tipo: "upsert", tabla: "actividad", filas: [nuevo] });

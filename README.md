@@ -477,6 +477,11 @@ correr `supabase/honorarios.sql` (tablas, políticas, niveles de acceso y la col
   (ids `gas_ef_*`). No se cargan closers, director ni comisiones de procesamiento: la app los calcula de los cobros.
 - **Dar de baja una venta** (cancelada o reembolsada, desde la ficha): las cuotas que faltaban cobrar quedan escritas
   como canceladas (borrado lógico), dejan de ser por cobrar y mora, y su servicio pasa a baja. Reactivarla las devuelve.
+  Lo que ya se cobró sigue contando y sigue comisionando (`comisionaLoCobrado`, `lib/comision.ts`): sólo lo descuenta una
+  devolución cargada, en el mes en que se devolvió la plata.
+- **Importar de las pasarelas nunca pisa lo que ya está**: antes de importar se relee la base (`prepararImportacion`), a la
+  cola va como `soloNuevas` (lo que existe se deja como está) y la base frena que una devolución decidida se vuelva a crear
+  (`supabase/devoluciones-no-se-pisan.sql`).
 - **Alarmas de cobranza**: desde los 7 días de atraso, contador rojo al lado de Finanzas y aviso en el Dashboard y en
   Finanzas (cuántos pasaron los 15 y los 20 días y quién es el más atrasado).
 - **Webinars**: cada venta se ata a su webinar (por el proyecto WEB-, los UTMs o, en el embudo de webinar, por la fecha:

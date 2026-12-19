@@ -6,7 +6,7 @@ import type {
 } from "./types";
 import type { RangoMes } from "./metricas";
 import { calcularPyL, closerDeCuota, cobraEnFecha, costosDelMes, pagosDelMes, parteMarketing, tasaDeComision, ventasDelMes } from "./finanzas";
-import { comprobanteRechazado } from "./comision";
+import { comisionaLoCobrado, comprobanteRechazado } from "./comision";
 import { esPeriodo, finDelDia, moverPeriodo, nombrePeriodo, periodoDe, rangoDePeriodo } from "./periodos";
 import { aMonedaBase, categoriaDe, normalizar } from "./gastos";
 import { totalMarcados } from "./pagos-equipo";
@@ -620,8 +620,9 @@ const esTotal = (c: ConceptoPago) =>
   (c.alcance ?? "todas") === "todas" && !c.productoIds?.length && !c.sinVentasSinComision && !c.sinExcluidasMarketing && !c.sinEmbudoIds?.length
   && !inicioDeVentas(c);
 
-/* Si una venta cuenta para este concepto. Con cualquier filtro, las ventas
-   canceladas no cuentan (como en las comisiones de Finanzas), y en las del
+/* Si una venta cuenta para este concepto. Lo cobrado de
+   una venta que después se canceló cuenta igual (comisionaLoCobrado, la misma
+   regla que las comisiones de Finanzas), y en las del
    closer, el setter o el director tampoco las que cerró quien no comisiona:
    "si la venta la cerró Yari, no comisiona nadie".
    Con un cobro (`p`), el del closer va para el closer de la cuota (el que
@@ -644,7 +645,7 @@ function veredicto(cx: Contexto, c: ConceptoPago, m: MiembroEquipo, v: Venta | u
   /* Al director se le explica también lo que dirige otro (o nadie): es justo lo que separa su lista de la suma de los closers. Hay pocos
      directores y las ventas de otro no se repiten acá cuando están canceladas, así que la lista no se llena de ruido. */
   const deOtroDirector = alcance === "director" && v.directorId !== m.id;
-  if (v.estado === "cancelada") return deOtroDirector ? { cuenta: false } : no("La venta está cancelada");
+  if (!comisionaLoCobrado(v)) return deOtroDirector ? { cuenta: false } : no("La venta está cancelada");
   if (deOtroDirector) {
     const otro = v.directorId ? cx.equipo.get(v.directorId)?.nombre : undefined;
     const inicio = inicioDeVentas(c);

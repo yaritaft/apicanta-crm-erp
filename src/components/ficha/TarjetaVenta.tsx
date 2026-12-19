@@ -5,6 +5,7 @@ import { AlertTriangle, Check, Link2, Lock, Paperclip, Pencil, Receipt, Trash2 }
 import { Badge, Bar, Button, IconButton } from "@/components/ui/ui";
 import { useToast } from "@/components/ui/Toast";
 import { saldoVenta } from "@/lib/finanzas";
+import { comisionaLoCobrado } from "@/lib/comision";
 import { verComprobante } from "@/lib/comprobantes";
 import { fechaLarga, money } from "@/lib/format";
 import type { Cuota, EstadoApp, EstadoVenta, Pago, Venta } from "@/lib/types";
@@ -269,7 +270,7 @@ export function TarjetaVenta({ e, venta, resaltada, abierta, onAlternar, onPagar
           {!activa && saldo.cobrado > 0.01 && (
             <p className="t-sm t-muted" role="note">
               Está {venta.estado === "reembolsada" ? "reembolsada" : "cancelada"} pero conserva {M(saldo.cobrado, 2)} cobrados, que siguen sumando
-              como plata cobrada.{puedeBaja && onEliminar ? " Si la cargaron de más, eliminala." : " Si la cargaron de más, pedile a Finanzas que la elimine."}
+              como plata cobrada{comisionaLoCobrado(venta) ? " y comisionando: sólo lo descuenta una devolución cargada" : ""}.{puedeBaja && onEliminar ? " Si la cargaron de más, eliminala." : " Si la cargaron de más, pedile a Finanzas que la elimine."}
             </p>
           )}
 
