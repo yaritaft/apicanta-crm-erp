@@ -15,7 +15,8 @@
    pesos eso es un error de mil veces. Con un solo punto y tres cifras
    detrás, el punto es de miles; si no, es la coma decimal de otro teclado. */
 export function leerMonto(texto: string): number {
-  const t = texto.trim().replace(/\s|US\$|\$/gi, "");
+  /* El menos de la app es «−», no «-»: copiado de una pantalla tiene que seguir siendo negativo. */
+  const t = texto.trim().replace(/\s|US\$|\$/gi, "").replace(/^[−–]/, "-");
   if (!t) return NaN;
   const coma = t.lastIndexOf(",");
   const punto = t.lastIndexOf(".");
@@ -111,7 +112,7 @@ export function escribirEnCampo(
   const decimales = opciones.decimales ?? 2;
   const negativos = opciones.negativos ?? false;
   const marcador = dondeEstaElDecimal(crudo, cursor, decimales, opciones);
-  const negativo = negativos && /^\s*-/.test(crudo);
+  const negativo = negativos && /^\s*(US\$|\$)?\s*[-−–]/i.test(crudo);
 
   let enteros = "";
   let decs = "";

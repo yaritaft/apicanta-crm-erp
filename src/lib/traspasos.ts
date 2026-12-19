@@ -518,7 +518,7 @@ const entre = (iso: string | undefined, desde: number, hasta: number) => {
 
 /* La llegada de un pase que la sincronización vio salir y todavía no vio
    llegar no se cuenta: la plata está en el camino. */
-const llego = (t: Traspaso) => !esperaLlegada(t);
+export const llego = (t: Traspaso) => !esperaLlegada(t);
 
 /** De qué cuenta salió un gasto, si lo dice: el id exacto (`extra.cuentaId`) o el nombre que se escribió al cargarlo (`extra.cuenta`:
  *  «Mercury», «Stripe», «Financiera ARS Juan»). Un nombre vale si es el de una sola cuenta, o una palabra del nombre de una sola

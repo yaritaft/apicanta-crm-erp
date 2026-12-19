@@ -18,7 +18,9 @@ import {
   MESES_DE_COLCHON, cajaEsperada, cobrosSinVenta, detalleDeSaldo, enOtros, monedasDelSaldo, runway, totalDelDetalle, ultimoArqueo, type MovimientoCaja,
 } from "@/lib/caja";
 import "./arqueo-detalle.css";
-import { arqueoVivo, cuentasDelArqueo, esperadoDelArqueo } from "@/lib/arqueo";
+import { arqueoVivo, cuentasDelArqueo, detalleDelArqueo, esperadoDelArqueo } from "@/lib/arqueo";
+import { pistaDe, resumenDePorQue, toleranciaDe } from "@/lib/por-que-no-da";
+import { PorQueNoDa } from "@/components/finanzas/PorQueNoDa";
 import { cambioDeLlegada, conLlegadasDichas, estabaEnCamino, pasesParaPreguntar, pistasDeLlegada, rutaDe, saldosEsperados } from "@/lib/traspasos";
 import { controlarSaldos, cuentaConMovimientos, quePasa, saldoParaElArqueo, textoDeLoPendiente, TOLERANCIA_DE_SALDO, type ControlDeSaldos } from "@/lib/saldos-reales";
 import { traerMovimientosDelBanco, traerSaldosReales } from "@/lib/saldos-cliente";
@@ -208,7 +210,8 @@ export function CajaVista({ embebido = false, rangoFijo }: {
               const v = vivos.get(a.id)!;
               return (
                 <span title={v.cambio ? `Con los datos de hoy. Al guardarlo daba ${v.guardada.diferencia === null ? "—" : `${v.guardada.diferencia > 0 ? "+" : "−"}${M(Math.abs(v.guardada.diferencia))}`}: desde entonces se cargó o se corrigió algo de esas fechas.` : undefined}>
-                  <Diferencia d={v.diferencia} M={M} />{v.cambio && <span className="t-sm t-subtle" data-arqueo="recalculado"> · hoy</span>}
+                  <Diferencia d={v.diferencia} M={M} da={v.porque.da} />{v.cambio && <span className="t-sm t-subtle" data-arqueo="recalculado"> · hoy</span>}
+                  {v.porque.partidas.length > 0 && <span className="t-sm t-subtle porque__resumen" title={resumenDePorQue(v.porque, (m, mo) => money(m, mo), 9)}>{v.porque.partidas[0].nombre}{v.porque.partidas.length > 1 ? ` y ${v.porque.partidas.length - 1} más` : ""}</span>}
                 </span>
               );
             } },
@@ -259,7 +262,7 @@ export function CajaVista({ embebido = false, rangoFijo }: {
       {arqueando && <NuevoArqueo e={e} traerAlAbrir={arqueando === "traer"} onCerrar={() => setArqueando(false)} onListo={(a) => {
         setArqueando(false);
         toast(a.diferencia === null || a.diferencia === undefined ? "Arqueo guardado: es el punto de partida."
-          : Math.abs(a.diferencia) < 1 ? "Arqueo guardado: las cuentas dan." : `Arqueo guardado: ${a.diferencia > 0 ? "sobran" : "faltan"} ${M(Math.abs(a.diferencia))}.`);
+          : arqueoVivo(e, a).porque.da ? "Arqueo guardado: las cuentas dan." : `Arqueo guardado: ${a.diferencia > 0 ? "sobran" : "faltan"} ${M(Math.abs(a.diferencia))}.`);
       }} />}
       {pase && (
         <FormTraspaso
@@ -304,9 +307,11 @@ export function CajaVista({ embebido = false, rangoFijo }: {
   );
 }
 
-function Diferencia({ d, M }: { d?: number | null; M: (n: number, dec?: number) => string }) {
+function Diferencia({ d, M, da }: { d?: number | null; M: (n: number, dec?: number) => string; da?: boolean }) {
   if (d === null || d === undefined) return <span className="t-subtle">—</span>;
-  if (Math.abs(d) < 1) return <Badge variante="success">Da</Badge>;
+  /* El total da porque lo que sobra en una cuenta falta en otra: no es lo mismo que dar. */
+  if (da === false && Math.abs(d) < 1) return <Badge variante="warning">Se compensan</Badge>;
+  if (da || Math.abs(d) < 1) return <Badge variante="success">Da</Badge>;
   return <Badge variante={d < 0 ? "danger" : "warning"}>{d > 0 ? "Sobran " : "Faltan "}{M(Math.abs(d))}</Badge>;
 }
 
@@ -519,7 +524,8 @@ function NuevoArqueo({ e, onCerrar, onListo, traerAlAbrir = false }: { e: Estado
   const [verOtros, setVerOtros] = useState(false);
   const principales = cuentas.filter((p) => !enOtros(p));
   const otros = cuentas.filter(enOtros);
-  const otrosAbiertos = verOtros || otros.some((p) => textos[p.id]?.trim());
+  /* Una cuenta plegada con plata también hay que contarla: si no, resta del total y nadie ve por qué. */
+  const otrosAbiertos = verOtros || otros.some((p) => textos[p.id]?.trim() || Math.abs(porCuenta.get(p.id)?.esperado ?? 0) >= toleranciaDe(p.moneda ?? "USD"));
 
   const saldos: SaldoCuenta[] = cuentas.flatMap((p) => {
     const t = textos[p.id];
@@ -541,6 +547,9 @@ function NuevoArqueo({ e, onCerrar, onListo, traerAlAbrir = false }: { e: Estado
   const cambios = new Map(cuentas.filter((p) => monedasDelSaldo(p).length).map((p) => [p.id, lineasDe(p).map((l) => ({ moneda: l.codigo, tipoCambio: l.tipoCambio }))]));
   const calculo = esperadoDelArqueo(eConLlegadas, { fecha, saldos, total, tipoCambio: tipoCambio > 0 ? tipoCambio : undefined }, { previo: previo ?? null, cambios, dinero: (m, mo) => money(m, mo, 2) });
   const { mov, primer, sinVenta, esperado, cambioDePesos } = calculo;
+  const faltanContar = calculo.porque.partidas.filter((p) => p.tipo === "sin-contar");
+  /* En qué cuentas no dio el arqueo anterior: un conteo mal hecho vuelve en el siguiente con el signo al revés. */
+  const delAnterior = useMemo(() => (previo && previo.esperado != null ? { arqueo: previo, porque: arqueoVivo(e, previo).porque } : undefined), [e, previo]);
   const deLaCuenta = (p: Procesador) => calculo.cuentas.find((c) => c.procesador.id === p.id);
   const sinVentaDe = (p: Procesador) => deLaCuenta(p)?.sinVenta;
   const cambioDe = (p: Procesador) => deLaCuenta(p)?.cambio ?? { total: 0, lineas: [] };
@@ -663,7 +672,9 @@ function NuevoArqueo({ e, onCerrar, onListo, traerAlAbrir = false }: { e: Estado
       const dif = difDeLaCuenta(p);
       /* Lo contado contra lo que tendría que haber: el casillero se pinta
          (verde si da, ámbar si no) y adentro va el tilde o la diferencia. */
-      const da = dif !== null && Math.abs(dif) < 1;
+      const da = dif !== null && Math.abs(dif) < toleranciaDe(moneda);
+      /* Hay (o debe haber) plata y nadie escribió nada: el casillero se pinta y lo dice, porque resta entera del total. */
+      const sinContar = saldos.length > 0 && dif === null && esperadoCuenta !== undefined && Math.abs(esperadoCuenta) >= toleranciaDe(moneda) && !textos[p.id]?.trim();
       /* En pesos la diferencia puede ser de millones: adentro va corta (−1,25 M) y entera al pasar el mouse. */
       const cuanto = dif === null ? 0 : Math.abs(dif);
       const marca = dif === null || da ? ""
@@ -705,7 +716,7 @@ function NuevoArqueo({ e, onCerrar, onListo, traerAlAbrir = false }: { e: Estado
             {s?.salio ? enSuMoneda(-s.salio, true) : "—"}
           </span>
           <span role="cell" data-titulo="Tendría que haber" className="t-num">
-            {esperadoCuenta !== undefined ? money(esperadoCuenta, moneda) : deEstaCuenta(p.id)
+            {esperadoCuenta !== undefined ? money(esperadoCuenta, moneda, 2) : deEstaCuenta(p.id)
               ? <span className="t-sm t-subtle" title={deEstaCuenta(p.id)!.nota}>Primer conteo</span> : "—"}
             {sinVentaCuenta && sinVentaCuenta.monto > 0 && (
               <span
@@ -723,13 +734,22 @@ function NuevoArqueo({ e, onCerrar, onListo, traerAlAbrir = false }: { e: Estado
                 incl. {cambio.total > 0 ? "+" : "−"}{money(Math.abs(cambio.total), moneda)} por el cambio
               </span>
             )}
+            {esperadoCuenta !== undefined && !conDetalle && monedas.length === 0 && !automaticos[p.id] && (dif === null || dif !== 0 && da) && (
+              <button
+                type="button" className="arqueo-hay-eso" aria-label={`En ${p.nombre} hay justo ${money(esperadoCuenta, moneda, 2)}`}
+                title="Si miraste la cuenta y hay justo esto, tocá acá: lo copia con centavos."
+                onClick={() => setTextos({ ...textos, [p.id]: escribirMonto(esperadoCuenta) })}
+              >
+                Hay justo eso
+              </button>
+            )}
           </span>
           <span
-            role="cell" className="arqueo-hay" title={dice} data-estado={dif === null ? undefined : da ? "da" : "difiere"}
+            role="cell" className="arqueo-hay" title={dice} data-estado={sinContar ? "difiere" : dif === null ? undefined : da ? "da" : "difiere"}
             style={marca ? { "--marca": `${Math.round(marca.length * 6.5)}px` } as React.CSSProperties : undefined}
           >
             <InputMonto
-              aria-label={`Saldo de ${p.nombre}`} placeholder={moneda === "ARS" ? "$ 0" : "US$ 0"} negativos
+              aria-label={`Saldo de ${p.nombre}`} placeholder={sinContar ? "Sin contar" : moneda === "ARS" ? "$ 0" : "US$ 0"} negativos
               readOnly={conDetalle} title={conDetalle ? "Es la suma de las monedas de abajo, en dólares." : undefined}
               value={textos[p.id] ?? ""}
               onChange={(ev) => { setTextos({ ...textos, [p.id]: ev.target.value }); if (automaticos[p.id]) setAutomaticos(({ [p.id]: _x, ...resto }) => resto); }}
@@ -790,7 +810,7 @@ function NuevoArqueo({ e, onCerrar, onListo, traerAlAbrir = false }: { e: Estado
       abierto ancho onCerrar={onCerrar} onGuardar={guardar} guardarTexto="Guardar el arqueo"
       puedeGuardar={saldos.length > 0 && !faltaTc}
       titulo="Arqueo de caja"
-      sub="Escribí cuánto hay hoy en cada cuenta, en su moneda. Las que no tocás no se cuentan."
+      sub="Escribí cuánto hay en cada cuenta, en su moneda y con centavos. Si alguna no tiene nada, poné 0."
     >
       <div className="form-grid">
         <Field label="Día del arqueo"><Input type="date" value={dia} onChange={(ev) => setDia(ev.target.value || diaAr(hoyIso()))} /></Field>
@@ -848,7 +868,9 @@ function NuevoArqueo({ e, onCerrar, onListo, traerAlAbrir = false }: { e: Estado
         {esperado !== null ? (
           <>
             <span>Esperado <strong className="t-num">{M(esperado)}</strong></span>
-            {saldos.length > 0 && <Diferencia d={Math.round((total - esperado) * 100) / 100} M={M} />}
+            {saldos.length > 0 && (faltanContar.length > 0
+              ? <Badge variante="warning">{faltanContar.length === 1 ? "Falta contar 1 cuenta" : `Falta contar ${faltanContar.length} cuentas`}</Badge>
+              : <Diferencia d={calculo.diferencia} M={M} da={calculo.porque.da} />)}
           </>
         ) : <span className="t-subtle">Es el primer arqueo: queda como punto de partida.</span>}
         {primer.cuentas.length > 0 && (
@@ -876,6 +898,7 @@ function NuevoArqueo({ e, onCerrar, onListo, traerAlAbrir = false }: { e: Estado
           </span>
         )}
       </div>
+      {saldos.length > 0 && <PorQueNoDa porque={calculo.porque} base={base} contando pistaDe={(p) => pistaDe(eConLlegadas, { fecha }, calculo, p, { anterior: delAnterior })} />}
       <Field label="Notas" span2><Textarea rows={2} value={notas} onChange={(ev) => setNotas(ev.target.value)} placeholder="Qué se revisó, qué no dio" /></Field>
     </ModalForm>
   );
@@ -884,6 +907,7 @@ function NuevoArqueo({ e, onCerrar, onListo, traerAlAbrir = false }: { e: Estado
 function VerArqueo({ e, a, onCerrar }: { e: EstadoApp; a: Arqueo; onCerrar: () => void }) {
   const M = (n: number) => money(n, e.ajustes.monedaBase);
   const v = useMemo(() => arqueoVivo(e, a), [e, a]);
+  const { calculo, vecinos, seguido } = useMemo(() => detalleDelArqueo(e, a), [e, a]);
   return (
     <Modal abierto onCerrar={onCerrar} titulo={`Arqueo del ${fechaLarga(a.fecha)}`} sub={a.por ? `Lo cargó ${a.por}` : undefined}>
       <dl className="caja-mov">
@@ -909,13 +933,14 @@ function VerArqueo({ e, a, onCerrar }: { e: EstadoApp; a: Arqueo; onCerrar: () =
             Ya {v.cambioDePesos < 0 ? "resta" : "suma"} {M(Math.abs(v.cambioDePesos))} por el tipo de cambio de los pesos: no es plata que falte ni que sobre.
           </dd>
         )}
-        {v.diferencia !== null && (<><dt>Diferencia</dt><dd className="t-num"><Diferencia d={v.diferencia} M={M} /></dd></>)}
+        {v.diferencia !== null && (<><dt>Diferencia</dt><dd className="t-num"><Diferencia d={v.diferencia} M={M} da={v.porque.da} /></dd></>)}
         {v.cambio && (
           <dd className="t-sm t-subtle" style={{ gridColumn: "1 / -1", textAlign: "left" }}>
             Al guardarlo esperaba {M(v.guardada.esperado ?? 0)} ({v.guardada.diferencia === null ? "—" : `${v.guardada.diferencia > 0 ? "sobraban" : "faltaban"} ${M(Math.abs(v.guardada.diferencia))}`}): desde entonces se cargó o se corrigió algo de esas fechas.
           </dd>
         )}
       </dl>
+      {v.diferencia !== null && <div style={{ marginTop: 16 }}><PorQueNoDa seguido={seguido} porque={v.porque} base={e.ajustes.monedaBase} pistaDe={(p) => pistaDe(e, a, calculo, p, vecinos)} /></div>}
       {a.notas && <p className="t-sm t-muted" style={{ whiteSpace: "pre-wrap", marginTop: 12 }}>{a.notas}</p>}
     </Modal>
   );

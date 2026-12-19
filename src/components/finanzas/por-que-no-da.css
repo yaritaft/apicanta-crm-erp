@@ -1,0 +1,22 @@
+/* «De dónde sale la diferencia»: un renglón por cuenta, dentro del arqueo. */
+.porque {
+  display: flex; flex-direction: column; gap: var(--space-2);
+  margin: 0 0 var(--space-4); padding: var(--space-4);
+  border: 1px solid var(--warning); border-radius: var(--radius-md); background: var(--surface-100);
+}
+.porque__titulo { margin: 0; font-size: 15px; line-height: 20px; font-weight: 600; color: var(--ink); }
+.porque__lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.porque__fila { display: flex; flex-direction: column; gap: 2px; padding: var(--space-3) 0; border-top: 1px solid var(--border); line-height: 19px; text-wrap: pretty; }
+.porque__fila:first-child { border-top: 0; }
+.porque__cabeza { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--space-3); font-size: 14px; line-height: 20px; }
+.porque__cuenta { font-weight: 600; color: var(--ink); min-width: 0; }
+.porque__monto { font-weight: 600; color: var(--warning); }
+.porque__monto .t-subtle { font-weight: 400; }
+.porque__centavos { margin: 0; line-height: 19px; flex: 1 1 100%; }
+/* «Hay eso»: copia lo esperado al centavo en el casillero. */
+.arqueo-hay-eso { display: block; margin-left: auto; padding: 0; border: 0; background: none; font: inherit; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--accent, var(--ink-muted)); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.arqueo-hay-eso:hover { color: var(--ink); }
+.arqueo-hay-eso:focus-visible { outline: 2px solid var(--focus, currentColor); outline-offset: 2px; border-radius: 4px; }
+@media (max-width: 760px) { .arqueo-hay-eso { margin-left: 0; padding: 6px 0; } }
+/* En la tabla de arqueos: en qué cuenta está la diferencia. */
+.porque__resumen { display: block; line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; margin-left: auto; }

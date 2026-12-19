@@ -6,6 +6,7 @@ import { fechaDePago, montoOriginalConSigno } from "./gastos";
 import { arqueoEnSuCuenta, enSuCuenta } from "./cuenta-unificada";
 import { fechaDeAcreditacion, retenciones } from "./acreditacion";
 import { esDevolucionConfirmada, pesosQueSalieron } from "./devoluciones";
+import { partirLaDiferencia, type PorQueNoDa } from "./por-que-no-da";
 
 /* ==================================================================
    Cuánto tenía que dar un arqueo: UNA sola cuenta para el formulario, la
@@ -62,6 +63,8 @@ export interface EsperadoDelArqueo {
   diferencia: number | null;
   /* La suma de lo que tendría que haber cada cuenta contra el total, partida por partida. */
   conciliacion: ConciliacionDelArqueo | null;
+  /* De dónde sale la diferencia, partida por partida (lib/por-que-no-da.ts). `porque.da` es lo que decide si el arqueo da: los centavos no cuentan. */
+  porque: PorQueNoDa;
 }
 
 export interface ConciliacionDelArqueo {
@@ -192,23 +195,35 @@ export function esperadoDelArqueo(
   const esperado = enDolares === null ? null : r2(enDolares + cambioDePesos);
   const diferencia = esperado === null ? null : r2(a.total - esperado) || 0;
 
-  return { previo, mov, cuentas, primer, sinVenta: cobrosSinVenta(e, previo?.fecha ?? null, a.fecha, tipoCambio), ajusteTotal, cambioDePesos, esperado, diferencia, conciliacion };
+  const porque = partirLaDiferencia(cuentas, a.saldos, diferencia, conciliacion?.sinCuenta ?? 0, tipoCambio, base);
+
+  return { porque, previo, mov, cuentas, primer, sinVenta: cobrosSinVenta(e, previo?.fecha ?? null, a.fecha, tipoCambio), ajusteTotal, cambioDePesos, esperado, diferencia, conciliacion };
 }
 
 /** Un arqueo guardado, con la diferencia de hoy: si se cargó lo que faltaba (o se arregló una cuenta de la app), se mueve sola. `guardada` es la de
  *  cuando se contó, como constancia. */
-export interface ArqueoVivo { arqueo: Arqueo; esperado: number | null; diferencia: number | null; cambioDePesos: number; guardada: { esperado: number | null; diferencia: number | null }; cambio: boolean }
+export interface ArqueoVivo { arqueo: Arqueo; esperado: number | null; diferencia: number | null; cambioDePesos: number; guardada: { esperado: number | null; diferencia: number | null }; cambio: boolean; porque: PorQueNoDa }
 
 export function arqueoVivo(e: EstadoApp, a: Arqueo): ArqueoVivo {
   const guardada = { esperado: a.esperado ?? null, diferencia: a.diferencia ?? null };
+  const soloElTotal = (d: number | null): PorQueNoDa => ({ partidas: [], centavos: 0, da: d === null || Math.abs(d) < 1 });
   /* El primero no tiene contra qué compararse: es el punto de partida. */
-  if (guardada.esperado === null) return { arqueo: a, esperado: null, diferencia: null, cambioDePesos: 0, guardada, cambio: false };
+  if (guardada.esperado === null) return { arqueo: a, esperado: null, diferencia: null, cambioDePesos: 0, guardada, cambio: false, porque: soloElTotal(null) };
   const x = esperadoDelArqueo(e, a);
   /* Sin el arqueo anterior (se borró) no hay de dónde recalcular: vale lo guardado. */
-  if (x.esperado === null) return { arqueo: a, esperado: guardada.esperado, diferencia: guardada.diferencia, cambioDePesos: 0, guardada, cambio: false };
+  if (x.esperado === null) return { arqueo: a, esperado: guardada.esperado, diferencia: guardada.diferencia, cambioDePesos: 0, guardada, cambio: false, porque: soloElTotal(guardada.diferencia) };
   /* Los guardados antes del 07/12 esperaban sin el cambio de los pesos: eso no es «se cargó algo de esas fechas», ya se explica aparte. */
   const cambio = x.diferencia !== null && Math.abs(x.diferencia - (guardada.diferencia ?? 0)) >= 1
     && Math.abs(x.diferencia + x.cambioDePesos - (guardada.diferencia ?? 0)) >= 1;
-  return { arqueo: a, esperado: x.esperado, diferencia: x.diferencia, cambioDePesos: x.cambioDePesos, guardada, cambio };
+  return { arqueo: a, esperado: x.esperado, diferencia: x.diferencia, cambioDePesos: x.cambioDePesos, guardada, cambio, porque: x.porque };
 }
 
+
+/** Un arqueo guardado con todo lo necesario para decir de dónde sale su diferencia: el cálculo de hoy y los arqueos de al lado (un conteo mal hecho
+ *  aparece en uno y, con el signo al revés, en el que sigue). */
+export function detalleDelArqueo(e: EstadoApp, a: Arqueo) {
+  const orden = [...(e.arqueos ?? [])].sort((x, y) => Date.parse(x.fecha) - Date.parse(y.fecha));
+  const k = orden.findIndex((x) => x.id === a.id);
+  const vecino = (x?: Arqueo) => (x && x.esperado !== null && x.esperado !== undefined ? { arqueo: x, porque: esperadoDelArqueo(e, x).porque } : undefined);
+  return { calculo: esperadoDelArqueo(e, a), seguido: k >= 0 ? orden[k + 1] : undefined, vecinos: { anterior: k > 0 ? vecino(orden[k - 1]) : undefined, siguiente: k >= 0 ? vecino(orden[k + 1]) : undefined } };
+}
