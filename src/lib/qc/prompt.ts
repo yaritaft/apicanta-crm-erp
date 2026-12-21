@@ -7,7 +7,7 @@
 import { GUION_ESCRITO } from "./prompt-informe";
 import { ESTADOS_PASO, FALLAS_QC, PASOS_GUION, pasosParaPrompt, type FallaMarcada, type Monologo, type PasoMarcado } from "./pasos";
 
-export const VERSION_PROMPT = "qc-2026-12-16";
+export const VERSION_PROMPT = "qc-2026-12-21";
 
 export const ETAPAS_QC = [
   { id: "apertura", titulo: "Apertura y marco", corto: "Apertura" },
@@ -30,7 +30,6 @@ export const PUNTOS_CHECKLIST = [
   { id: "ingles", titulo: "Nivel de inglés" },
   { id: "meta_ingreso", titulo: "Meta en número" },
   { id: "urgencia", titulo: "Urgencia / costo de no hacerlo" },
-  { id: "decisor", titulo: "Quién decide" },
   { id: "recursos", titulo: "Recursos para invertir" },
   { id: "pedido", titulo: "Pidió la decisión" },
 ] as const;
@@ -39,7 +38,7 @@ export type PuntoChecklist = (typeof PUNTOS_CHECKLIST)[number]["id"];
 /* Las mismas opciones de Estado de llamada que carga el closer (lib/crm.ts), menos las automáticas y las de no-show: si hubo
    grabación, hubo llamada. «No es de venta» marca una grabación que no correspondía analizar. */
 export const RESULTADOS_QC = [
-  "Compra Full", "Compra Cuotas", "Reserva", "Compra Downsell", "Seguimiento de Pago", "Seguimiento Nutrición",
+  "Compra Full", "Compra Cuotas", "Reserva", "Posible reserva", "Compra Downsell", "Seguimiento de Pago", "Seguimiento Nutrición",
   "Califica Downsell", "NO Calificado", "Llamada Interrumpida", "Reagendó", "No es de venta",
 ] as const;
 
@@ -61,7 +60,7 @@ resuelta: "si" si el prospecto la soltó con evidencia en la transcripción; "pa
 Por defecto, al prospecto se le podía vender. "No tengo la plata" es objeción de flujo y se trabaja con estructura de pago, no descalifica. NO_CALIFICADO solo si hay cita que muestre que el problema no es el que la mentoría resuelve, o insolvencia real DESPUÉS de que el closer preguntó ingreso, ahorros, tarjeta/crédito y alternativas (familia, préstamo). Si hubo señal de dinero y el closer no hizo ese trabajo: NO_VERIFICADO (falla del closer, no del lead). Si no hubo señal de dinero, CALIFICADO salvo evidencia contraria.
 
 ## Los pasos del guion (lo que marcás; las notas las calcula el sistema)
-No pongas notas. Marcá CADA paso de esta lista, sin saltear ninguno, con uno de: hecho · parcial (lo hizo a medias o tarde, o le faltó una parte de lo que pide) · no · no_aplica (sólo en los casos que el paso dice). Con hecho o parcial, la cita literal del closer y su minuto; con no, en «porque» qué buscaste y no encontraste. La nota de cada etapa sale de la proporción de pasos hechos, y la general del promedio de las etapas: si marcás bien cada paso, la nota es justa.
+No pongas notas. Marcá CADA paso de esta lista, sin saltear ninguno, con uno de: hecho · parcial (lo hizo a medias o tarde, o le faltó una parte de lo que pide) · no · no_aplica (sólo en los casos que el paso dice). Con hecho o parcial, la cita literal del closer y su minuto; con no, en «porque» qué buscaste y no encontraste. La nota de cada etapa sale de la proporción de pasos hechos (la consecuencia de inacción pesa 3 y el seguimiento con día y hora 0,3), y la general del promedio de las etapas: si marcás bien cada paso, la nota es justa. «Reserva» es sólo si pagó la seña en la llamada; si quedó en pagarla otro día, el resultado es «Posible reserva» y la llamada se mide como que no cerró.
 
 ${pasosParaPrompt(Object.fromEntries(ETAPAS_QC.map((e) => [e.id, e.titulo])) as Record<EtapaQc, string>)}
 

@@ -20,7 +20,12 @@ export interface PasoGuion {
   /** Cuándo va no_aplica (si no se dice, el paso siempre aplica). */
   noAplica?: string;
   nuevo?: boolean;
+  /** Cuánto pesa en su etapa (1 si no se dice). Acordado con Santi y Mariano el 21/12: la consecuencia de inacción vale 3 y el
+      seguimiento con día y hora 0,3. */
+  peso?: number;
 }
+
+export const pesoDe = (id: string): number => PASOS_GUION.find((p) => p.id === id)?.peso ?? 1;
 
 export const PASOS_GUION: PasoGuion[] = [
   // 1 · Apertura y marco
@@ -46,12 +51,8 @@ export const PASOS_GUION: PasoGuion[] = [
     cuenta: "pregunta por qué es importante para él y repregunta («¿hay algo más?», «¿por qué?») hasta llegar a algo personal." },
   { id: "de_por_que_ahora", etapa: "descubrimiento", titulo: "¿Por qué ahora?",
     cuenta: "pregunta qué lo hace importante ahora, qué lo detonó o por qué no lo pospone." },
-  { id: "de_decisor", etapa: "descubrimiento", titulo: "Quién decide", nuevo: true,
-    cuenta: "antes del precio, pregunta si la decisión la toma él o la charla con alguien (pareja, familia, socio)." },
   { id: "de_plata", etapa: "descubrimiento", titulo: "Con qué plata cuenta", nuevo: true,
     cuenta: "antes del precio, pregunta por su situación de plata para invertir: ahorros, tarjeta, si cubre los gastos, si tendría que organizarse. Cualquier pregunta del closer sobre ahorros o finanzas del hogar es válida, aunque la haga por otro motivo («¿cuánto tenés ahorrado?» para un viaje o una boda). Citá la PRIMERA que haga en la llamada: si fue antes o después del precio lo decide el sistema con «minutoPrecio»." },
-  { id: "de_horas", etapa: "descubrimiento", titulo: "Tiempo por semana", nuevo: true,
-    cuenta: "pregunta cuántas horas por semana le puede dedicar." },
   { id: "de_escucha", etapa: "descubrimiento", titulo: "El prospecto habla",
     cuenta: "en el descubrimiento el prospecto habla la mayor parte: preguntas abiertas, sin charlas largas del closer ni motivos que el prospecto no dijo. Este paso lo decide el sistema con la lista «monologos»: marcalo como te parezca, no cuenta." },
 
@@ -61,8 +62,8 @@ export const PASOS_GUION: PasoGuion[] = [
   { id: "me_emocion", etapa: "meta", titulo: "Se queda en la emoción",
     cuenta: "sobre la respuesta de la visualización, repregunta o la valida (el «ack»), o corrige el condicional («si llegara» → «cuando llegue»).",
     noAplica: "no hubo visualización (ya se descuenta en ese paso)." },
-  { id: "me_consecuencia", etapa: "meta", titulo: "Consecuencia de inacción (C)",
-    cuenta: "antes del precio, le hace decir cómo se ve seguir igual («si no hacés nada y pasan seis meses / un año…», «¿te ves con el mismo sueldo?») y si se conformaría." },
+  { id: "me_consecuencia", etapa: "meta", titulo: "Consecuencia de inacción (C)", peso: 3,
+    cuenta: "le hace decir cómo se ve seguir igual («si no hacés nada y pasan seis meses / un año…», «¿te ves con el mismo sueldo?») y si se conformaría. Vale en cualquier momento de la llamada: antes del precio o al final, cuando el prospecto no quiere pagar. Es el paso que más pesa." },
   { id: "me_responsabilidad", etapa: "meta", titulo: "Responsabilidad y decisión",
     cuenta: "le hace decir que el cambio depende de él («¿quién es el único que puede cambiarlo?», «¿estás dispuesto a…?») o marca una línea en la arena." },
 
@@ -70,11 +71,14 @@ export const PASOS_GUION: PasoGuion[] = [
   { id: "pr_transicion", etapa: "presentacion", titulo: "Transición con permiso",
     cuenta: "pide permiso para mostrar cómo trabaja Yari y deja claro que después decide si se suma." },
   { id: "pr_yari", etapa: "presentacion", titulo: "Historia de Yari",
-    cuenta: "cuenta la historia de Yari (de dónde arrancó y a dónde llegó)." },
+    cuenta: "cuenta la historia de Yari (de dónde arrancó y a dónde llegó).",
+    noAplica: "la saltea a propósito porque con ese prospecto juega en contra: por ejemplo, no tiene inglés o título y pasar de 700 a 7.000 lo alejaría en vez de acercarlo. Tiene que verse en la llamada que la presentación se armó para él." },
   { id: "pr_que_es", etapa: "presentacion", titulo: "Qué no es y qué sí",
     cuenta: "dice qué no es (curso genérico, bootcamp, videos sueltos) y qué sí (mentoría personalizada)." },
   { id: "pr_casos", etapa: "presentacion", titulo: "Casos parecidos",
     cuenta: "muestra casos de alumnos parecidos al prospecto (edad, inglés, experiencia o rol). Parcial si los casos no se parecen o no los conecta con él." },
+  { id: "pr_personaliza", etapa: "presentacion", titulo: "Personaliza con lo que dijo",
+    cuenta: "la presentación retoma lo que más le pesa al prospecto de lo que contó en el descubrimiento (su objetivo, su motivo, su miedo, su perfil) y hace foco ahí, en vez de contarla igual que a cualquiera. No hace falta usar todo: alcanza con lo que más pesa. Parcial si sólo lo nombra de pasada." },
   { id: "pr_ancla", etapa: "presentacion", titulo: "Ancla el precio y lo pausa",
     cuenta: "dice el valor y lo pone en pausa para explicar la metodología («se recupera con el primer sueldo», «después vemos números»). Decir el precio en la presentación y pausarlo es lo que pide el guion: no es una falla." },
   { id: "pr_tres_pasos", etapa: "presentacion", titulo: "Los 3 pasos con un sí",
@@ -82,9 +86,7 @@ export const PASOS_GUION: PasoGuion[] = [
   { id: "pr_compromiso", etapa: "presentacion", titulo: "Compromiso",
     cuenta: "plantea que el resultado pide compromiso de su parte (ejemplo del gimnasio o equivalente) y le pregunta si lo tiene." },
   { id: "pr_doble_certeza", etapa: "presentacion", titulo: "Doble certeza",
-    cuenta: "pregunta si ve con claridad cómo lo logra y si ve algún motivo por el cual no lo lograría. Parcial si hace sólo una de las dos." },
-  { id: "pr_temperatura", etapa: "presentacion", titulo: "Temperatura", nuevo: true,
-    cuenta: "antes del precio mide qué tan seguro está (del 1 al 10 o equivalente) y, si no está en lo más alto, qué le falta." },
+    cuenta: "pregunta si ve con claridad cómo lo logra. La segunda pregunta («¿ves algún motivo por el cual no lo lograríamos?») es opcional: el closer la hace según la certeza que ve. Parcial si busca la señal sin preguntarla (lo da por entendido)." },
 
   // 5 · Precio y formas de pago
   { id: "in_permiso", etapa: "inversion", titulo: "Permiso y total",
@@ -117,22 +119,22 @@ export const PASOS_GUION: PasoGuion[] = [
     noAplica: "la llamada se cortó antes de poder pedirla." },
   { id: "ci_cobro", etapa: "cierre", titulo: "Cobra en la llamada",
     cuenta: "concreta el pago en la llamada (link o transferencia, espera, comprobante) y, si el banco bloquea, busca otra vía en el momento.",
-    noAplica: "el prospecto no compró ni reservó." },
+    noAplica: "el prospecto no pagó nada en la llamada. Una reserva que se paga otro día («mañana te pago los 200») no es venta: es posible reserva y la llamada se mide como que no cerró." },
   { id: "ci_bienvenida", etapa: "cierre", titulo: "Datos y bienvenida",
     cuenta: "pide documento y dirección para el contrato y da la bienvenida: accesos por mail, Liliana le escribe, próximos pasos.",
-    noAplica: "el prospecto no compró ni reservó." },
+    noAplica: "el prospecto no pagó nada en la llamada (una posible reserva tampoco cuenta)." },
   { id: "ci_opciones_escrito", etapa: "cierre", titulo: "Opciones por escrito",
     cuenta: "si no cierra, le deja las opciones de pago por escrito o la reserva si el freno es la plata del día.",
-    noAplica: "el prospecto compró o reservó." },
-  { id: "ci_seguimiento", etapa: "cierre", titulo: "Seguimiento con día y hora",
-    cuenta: "si no cierra, agenda el próximo contacto con día y hora concretos, y con quien decide si decide con otra persona. «Espero tu respuesta» o «cualquier cosa me escribís» = no.",
-    noAplica: "el prospecto compró o reservó." },
+    noAplica: "el prospecto pagó en la llamada (compra o reserva pagada). Si quedó una posible reserva para otro día, aplica." },
+  { id: "ci_seguimiento", etapa: "cierre", titulo: "Seguimiento con día y hora", peso: 0.3,
+    cuenta: "si no cierra, agenda el próximo contacto con día y hora concretos, y con quien decide si decide con otra persona. «Espero tu respuesta» o «cualquier cosa me escribís» = no. Pesa poco: muchos closers hacen el seguimiento a su ritmo.",
+    noAplica: "el prospecto pagó en la llamada (compra o reserva pagada). Si quedó una posible reserva para otro día, aplica." },
 ];
 
 /** Fallas que restan en la etapa donde pasan (una vez cada una: un error, un castigo). */
 export const FALLAS_QC = [
   { id: "tono", titulo: "Tono", resta: 3,
-    que: "humilla, insulta o pone calificativos sobre la persona (cobarde, procrastinador, nada sobre su capacidad), frases de género, usa su situación familiar para avergonzarlo, groserías dirigidas a él, sarcasmo ante una duda (p. ej. «te vas a quedar comiendo arroz o en la calle por invertir…»). Confrontar con permiso o incluyéndose («a mí también me pasó», «estás muy en escasez» sobre algo que él mismo nombró) NO es falla." },
+    que: "humilla, insulta o pone calificativos sobre la persona (cobarde, cagón, nada sobre su capacidad), frases de género, usa su situación familiar para avergonzarlo, groserías dirigidas a él, sarcasmo ante una duda (p. ej. «te vas a quedar comiendo arroz o en la calle por invertir…»). Confrontar con permiso o incluyéndose («a mí también me pasó», «estás muy en escasez» sobre algo que él mismo nombró) NO es falla. Decirle que viene procrastinando o preguntarle si quiere seguir procrastinando tampoco (sobre todo si él contó que lo viene posponiendo): es parte del método." },
   { id: "promesa", titulo: "Promesa", resta: 2,
     que: "promete sueldo o plazo («en dos meses conseguís trabajo y lo cubrís», «no hay chance de que no lo ganes», «te garantizamos»). Nombrar la garantía extendida oficial (acompañarlo sin cargo hasta lograrlo con el reporte semanal) NO es promesa." },
   { id: "cuidado", titulo: "Cuidado", resta: 3,
@@ -148,16 +150,18 @@ const VALOR: Record<EstadoPaso, number | null> = { hecho: 1, parcial: 0.5, no: 0
     tenía 10 en cierre porque la llamada se cortó y sólo quedó «pide la decisión»). */
 export const MIN_PASOS_ETAPA = 2;
 const r1 = (n: number) => Math.round(n * 10) / 10;
+const r2 = (n: number) => Math.round(n * 100) / 100;
 
 export interface NotasCalculadas {
   etapas: Record<EtapaQc, number | null>;
   general: number | null;
   /** Por etapa: pasos cumplidos sobre los que aplican y lo que restaron las fallas (para mostrar la cuenta). */
-  detalle: Record<EtapaQc, { hechos: number; aplican: number; resta: number }>;
+  detalle: Record<EtapaQc, { hechos: number; aplican: number; resta: number; pasos: number }>;
 }
 
 /**
- * La nota de cada etapa = 10 × (hechos + ½ parciales) / pasos que aplican, menos lo que restan las fallas de esa etapa (mínimo 1).
+ * La nota de cada etapa = 10 × (puntos sumados) / (puntos posibles de los pasos que aplican), menos lo que restan las fallas de esa
+ * etapa (mínimo 1). Cada paso vale su peso (1 si no se dice): hecho = peso, parcial = la mitad, no = 0.
  * Una etapa con menos de MIN_PASOS_ETAPA pasos que apliquen queda sin nota (N/A). La nota general = el promedio de las etapas con nota.
  * Un paso que falta en la lista del modelo cuenta como «no»: si no está marcado, no se hizo.
  */
@@ -168,11 +172,14 @@ export function calcularNotas(pasos: PasoMarcado[], fallas: FallaMarcada[], etap
   for (const e of etapasIds) {
     let suma = 0;
     let aplican = 0;
+    let pasosQueCuentan = 0;
     for (const def of PASOS_GUION.filter((p) => p.etapa === e)) {
       const v = VALOR[porId.get(def.id)?.estado ?? "no"];
       if (v === null) continue;
-      suma += v;
-      aplican += 1;
+      const peso = def.peso ?? 1;
+      suma += v * peso;
+      aplican += peso;
+      pasosQueCuentan += 1;
     }
     const vistos = new Set<string>();
     let resta = 0;
@@ -181,8 +188,10 @@ export function calcularNotas(pasos: PasoMarcado[], fallas: FallaMarcada[], etap
       vistos.add(f.tipo);
       resta += FALLAS_QC.find((x) => x.id === f.tipo)?.resta ?? 0;
     }
-    detalle[e] = { hechos: suma, aplican, resta };
-    etapas[e] = aplican >= MIN_PASOS_ETAPA ? r1(Math.max(1, Math.min(10, (10 * suma) / aplican - resta))) : null;
+    suma = r2(suma);
+    aplican = r2(aplican);
+    detalle[e] = { hechos: suma, aplican, resta, pasos: pasosQueCuentan };
+    etapas[e] = pasosQueCuentan >= MIN_PASOS_ETAPA ? r1(Math.max(1, Math.min(10, (10 * suma) / aplican - resta))) : null;
   }
   const conNota = Object.values(etapas).filter((n): n is number => typeof n === "number");
   return { etapas, general: conNota.length ? r1(conNota.reduce((a, b) => a + b, 0) / conNota.length) : null, detalle };
@@ -320,19 +329,21 @@ export function porQueCadaNota(
   const porId = new Map(pasos.map((p) => [p.paso, p]));
   const celda = (s: string) => s.replace(/\|/g, "/").replace(/\s+/g, " ").trim();
   const NOMBRE: Record<EstadoPaso, string> = { hecho: "✔ 1", parcial: "½", no: "✘ 0", no_aplica: "No cuenta" };
+  const punto = (est: EstadoPaso, peso: number) => peso === 1 || est === "no_aplica" ? NOMBRE[est]
+    : est === "hecho" ? `✔ ${COMA(peso)}` : est === "parcial" ? `½ (${COMA(r2(peso / 2))} de ${COMA(peso)})` : `✘ 0 de ${COMA(peso)}`;
   const bloques = etapas.map((e) => {
     const d = calc.detalle[e.id];
     const n = calc.etapas[e.id];
     const suyas = fallas.filter((f) => f.etapa === e.id);
     const cuenta = n === null
-      ? (d.aplican ? `Sin nota: sólo ${d.aplican} paso se podía evaluar, y con uno solo la nota sería 10 o 1 sin decir nada.` : "Sin nota: ningún paso de esta etapa se podía evaluar.")
-      : `${COMA(d.hechos)} de ${d.aplican} pasos = ${COMA(r1((10 * d.hechos) / d.aplican))}${d.resta ? ` − ${d.resta} por fallas` : ""}${(10 * d.hechos) / d.aplican - d.resta < 1 ? " (el mínimo es 1)" : ""}.`;
+      ? (d.pasos ? `Sin nota: sólo ${d.pasos} paso se podía evaluar, y con uno solo la nota sería 10 o 1 sin decir nada.` : "Sin nota: ningún paso de esta etapa se podía evaluar.")
+      : `${COMA(d.hechos)} de ${COMA(d.aplican)} puntos = ${COMA(r1((10 * d.hechos) / d.aplican))}${d.resta ? ` − ${d.resta} por fallas` : ""}${(10 * d.hechos) / d.aplican - d.resta < 1 ? " (el mínimo es 1)" : ""}.`;
     const filas = PASOS_GUION.filter((p) => p.etapa === e.id).map((def) => {
       const p = porId.get(def.id);
       const cita = p?.cita && p.estado !== "no" && p.estado !== "no_aplica" ? `«${p.cita}»` : "";
       const porque = p?.estado === "hecho" ? cita || (p.porque ?? "") : [p?.porque ?? "No apareció en la llamada.", cita].filter(Boolean).join(" ");
       const min = p?.minuto && p.estado !== "no" && p.estado !== "no_aplica" ? ` [${p.minuto}]` : "";
-      return `| ${def.titulo}${def.nuevo ? " (Nuevo)" : ""} | ${NOMBRE[p?.estado ?? "no"]} | ${celda(porque)}${min} |`;
+      return `| ${def.titulo}${def.nuevo ? " (Nuevo)" : ""}${def.peso && def.peso !== 1 ? ` (vale ${COMA(def.peso)})` : ""} | ${punto(p?.estado ?? "no", def.peso ?? 1)} | ${celda(porque)}${min} |`;
     });
     const restas = suyas.map((f) => {
       const t = FALLAS_QC.find((x) => x.id === f.tipo);
@@ -342,7 +353,7 @@ export function porQueCadaNota(
   });
   const conNota = etapas.map((e) => calc.etapas[e.id]).filter((x): x is number => x !== null);
   const general = calc.general === null ? "" : `\n\n**Nota general: ${COMA(calc.general)}/10.** Es el promedio de las etapas con nota: (${conNota.map(COMA).join(" + ")}) / ${conNota.length}.`;
-  return `**Por qué cada nota**\n\nCada paso del guion vale 1 si lo hizo, ½ si lo hizo a medias o tarde y 0 si no apareció. Los que no se podían evaluar no cuentan.\n\n${bloques.join("\n\n")}${general}`;
+  return `**Por qué cada nota**\n\nCada paso del guion vale 1 si lo hizo, ½ si lo hizo a medias o tarde y 0 si no apareció. La consecuencia de inacción vale 3 y el seguimiento con día y hora 0,3. Los que no se podían evaluar no cuentan.\n\n${bloques.join("\n\n")}${general}`;
 }
 
 /** Mete «Por qué cada nota» en el informe, justo después de la tabla de etapas (o al final si no la encuentra). */
@@ -373,7 +384,7 @@ export function notasParaInforme(
   const bloques = etapas.map((e) => {
     const d = calc.detalle[e.id];
     const n = calc.etapas[e.id];
-    const cab = `${e.titulo}: ${n === null ? "N/A" : `${n}/10`} (${d.hechos} de ${d.aplican} pasos${d.resta ? `, menos ${d.resta} por fallas` : ""})`;
+    const cab = `${e.titulo}: ${n === null ? "N/A" : `${n}/10`} (${d.hechos} de ${d.aplican} puntos${d.resta ? `, menos ${d.resta} por fallas` : ""})`;
     const filas = PASOS_GUION.filter((p) => p.etapa === e.id).map((def) => {
       const p = porId.get(def.id);
       const est = p?.estado ?? "no";

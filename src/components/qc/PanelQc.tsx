@@ -242,7 +242,9 @@ function BadgeResultado({ q, L }: { q: QcLlamada; L: InformeLeido | null }) {
   const tono = tonoResultado(L?.resultado, q.resultadoSugerido);
   if (!tono) return null;
   const sug = q.resultadoSugerido ?? "";
-  const texto = tono === "seguimiento" && /reserv/i.test(`${L?.resultado ?? ""} ${sug}`) ? "Reservó" : TEXTO_TONO[tono];
+  /* «Posible reserva» (21/12): quedó en pagar la seña otro día; no es venta todavía. */
+  const texto = /posible reserva/i.test(sug) ? "Posible reserva"
+    : tono === "seguimiento" && /reserv/i.test(`${L?.resultado ?? ""} ${sug}`) ? "Reservó" : TEXTO_TONO[tono];
   const Icono = tono === "si" ? CheckCircle2 : tono === "no" ? XCircle : CircleDot;
   return (
     <div className={`qcp__badge qcp__badge--${tono}`}>
