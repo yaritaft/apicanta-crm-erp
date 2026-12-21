@@ -500,6 +500,14 @@ a { color: inherit; text-decoration: none; }
 .sel__limpiar { flex: none; border: 0; border-top: 1px solid var(--border); background: transparent; color: var(--brand); font: inherit; font-size: 13px; font-weight: 600; padding: 10px 12px; text-align: left; cursor: pointer; }
 .sel__limpiar:hover { background: var(--surface-300); }
 .sel__vacio { padding: 10px; font-size: 13px; color: var(--ink-subtle); }
+/* El título de un grupo de opciones (OpcionSelect.grupo): queda pegado arriba mientras se recorre su grupo. */
+.sel__grupo {
+  position: sticky; top: -4px; z-index: 1; padding: 10px 10px 4px; background: var(--surface-100);
+  font-size: 11.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-subtle);
+}
+.sel__grupo:first-child { padding-top: 6px; }
+/* Con grupos, la opción activa no queda tapada por el título pegado arriba al recorrer con el teclado. */
+.sel__lista:has(.sel__grupo) { scroll-padding-top: 34px; }
 .fecha__panel { padding: var(--space-3); gap: var(--space-2); }
 .fecha__nav { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--space-2); }
 .fecha__mes { font-size: 13.5px; font-weight: 700; color: var(--ink); text-transform: capitalize; }
@@ -3438,6 +3446,12 @@ span.kpis__etiqueta:hover { color: var(--ink); text-decoration: none; }
 .crm-selector__op--activa { background: var(--crm-vista-activa); }
 .crm-selector__check { margin-left: auto; color: var(--crm-azul); flex: none; }
 .crm-selector__vacio { padding: 10px 12px; color: var(--crm-tinta-3); }
+/* El título de un grupo de opciones (OpcionCrm.grupo), pegado arriba mientras se recorre su grupo. */
+.crm-selector__grupo {
+  position: sticky; top: 0; z-index: 1; padding: 10px 12px 4px; background: var(--crm-pop-fondo);
+  font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--crm-tinta-3);
+}
+.crm-selector__lista:has(.crm-selector__grupo) { scroll-padding-top: 32px; }
 
 /* El texto largo abierto sobre la celda. */
 .crm-largo { padding: 0; border-radius: 3px; box-shadow: 0 0 0 2px var(--crm-sel), 0 8px 24px rgba(0, 0, 0, .18); }

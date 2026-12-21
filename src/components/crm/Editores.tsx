@@ -34,7 +34,7 @@ export function SelectorOpciones({
   /* Un estado oculto no se ofrece (Ajustes → CRM), salvo el que la celda ya
      tiene: se sigue viendo y sigue elegido. */
   const visibles = ofrecidas(opciones, valor);
-  const lista = visibles.filter((o) => sinTildes(o.nombre).includes(sinTildes(q.trim())));
+  const lista = visibles.filter((o) => sinTildes(o.nombre).includes(sinTildes(q.trim())) || Boolean(o.grupo && sinTildes(o.grupo).includes(sinTildes(q.trim()))));
   /* Abierta escribiendo, la resaltada es la primera que coincide; si no, la
      que ya tenía la celda. */
   const [i, setI] = useState(() => (inicial ? 0 : Math.max(0, visibles.findIndex((o) => elegidas.includes(o.nombre)))));
@@ -60,8 +60,10 @@ export function SelectorOpciones({
       />
       <div className="crm-selector__lista" role="listbox" ref={listaRef}>
         {lista.map((o, n) => (
+          <React.Fragment key={o.nombre}>
+          {o.grupo && o.grupo !== lista[n - 1]?.grupo && <div className="crm-selector__grupo" role="presentation">{o.grupo}</div>}
           <div
-            key={o.nombre} data-i={n} role="option" aria-selected={elegidas.includes(o.nombre)}
+            data-i={n} role="option" aria-selected={elegidas.includes(o.nombre)}
             className={`crm-selector__op${n === k ? " crm-selector__op--activa" : ""}`}
             onMouseEnter={() => setI(n)}
             onMouseDown={(ev) => { ev.preventDefault(); onElegir(o.nombre); }}
@@ -69,6 +71,7 @@ export function SelectorOpciones({
             <Chip texto={o.nombre} color={o.color} />
             {elegidas.includes(o.nombre) && <Check size={14} className="crm-selector__check" aria-hidden />}
           </div>
+          </React.Fragment>
         ))}
         {lista.length === 0 && <div className="crm-selector__vacio">Ninguna opción coincide</div>}
       </div>

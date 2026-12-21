@@ -16,7 +16,8 @@ const LISTAS: { clave: keyof ListasCs; titulo: string; ayuda: string }[] = [
   { clave: "stacks", titulo: "Stack", ayuda: "Frontend, Backend, Full Stack…" },
   { clave: "programas", titulo: "Programa", ayuda: "Hackear IT, Hackear Biz, Principals…" },
   { clave: "accesos", titulo: "Acceso", ayuda: "Completos, downsell, sin acceso" },
-  { clave: "followUps", titulo: "Follow-up de los clientes", ayuda: "Onboarding, módulos, avanzando, no contesta…" },
+  { clave: "followUps", titulo: "Follow-up de los clientes", ayuda: "Onboarding, módulos de cada programa, CV, entrevistas… Se agrupan solas por lo que dicen («… - Hackear IT» va a Hackear IT)" },
+  { clave: "recomendaciones", titulo: "Recomendaciones del seguimiento", ayuda: "Lo que se le recomienda al registrar un seguimiento: simulacro, clases de consulta, a quién escribirle…" },
   { clave: "estadosContrato", titulo: "Estado del contrato", ayuda: "Enviado, falta firma, firmado y subido a Drive" },
   { clave: "garantias", titulo: "Garantía", ayuda: "Opcional: se sugieren al escribirla" },
   { clave: "followUpsTestimonio", titulo: "Follow-up de los testimonios", ayuda: "Si se agendó la llamada de grabación" },
@@ -27,7 +28,9 @@ const LISTAS: { clave: keyof ListasCs; titulo: string; ayuda: string }[] = [
   { clave: "estadosCv", titulo: "Estado de la revisión de CVs", ayuda: "En proceso, esperando cliente, con Yari… (Cerrado y Outboarding no se cuentan como pendientes)" },
 ];
 
-export function AjustarCs({ onCerrar }: { onCerrar: () => void }) {
+/* `soloListas`: quien edita el seguimiento (Servicio) pero no Ajustes cambia sólo las listas, sin las cadencias (Liliana, 21/12: cada
+   opción nueva del Follow Up tenía que pasar por alguien con Ajustes). La base lo deja por guardar_listas_de_servicio(). */
+export function AjustarCs({ onCerrar, soloListas = false }: { onCerrar: () => void; soloListas?: boolean }) {
   const e = useEstado();
   const toast = useToast();
   const cfg = configSeguimiento(e.ajustes.seguimiento);
@@ -45,13 +48,20 @@ export function AjustarCs({ onCerrar }: { onCerrar: () => void }) {
     cadenciaPorDefecto: Number(porDefecto), reintentoDias: Number(reintento), intentosHastaDejar: Number(intentos),
   });
 
-  function guardar() {
+  async function guardar() {
     /* Sólo se guarda lo que difiere de las listas de siempre: el resto sigue las de Lili si algún día cambian. */
     const propias: Partial<ListasCs> = {};
     for (const l of LISTAS) {
       const items = (listas[l.clave] ?? "").split("\n").map((x) => x.trim()).filter(Boolean);
       const base = LISTAS_POR_DEFECTO[l.clave];
       if (items.join("\n") !== base.join("\n")) propias[l.clave] = items;
+    }
+    if (soloListas) {
+      const r = await acciones.guardarListasServicio(propias);
+      if (!r.ok) { toast(r.error, "err"); return; }
+      toast("Listas de Servicio guardadas.");
+      onCerrar();
+      return;
     }
     /* `contarDesde` no se edita acá (lo pone Ajustes a mano): se lo conserva, si no, al guardar se perdería la fecha de arranque. */
     acciones.configurarSeguimiento({ ...nueva, listas: propias, contarDesde: cfg.contarDesde });
@@ -60,10 +70,10 @@ export function AjustarCs({ onCerrar }: { onCerrar: () => void }) {
   }
 
   return (
-    <ModalForm abierto onCerrar={onCerrar} titulo="Ajustar Customer Success" ancho onGuardar={guardar}
-      sub="Las cadencias del seguimiento y las listas de cada columna. Cambia lo que viene: no mueve lo ya cargado.">
+    <ModalForm abierto onCerrar={onCerrar} titulo={soloListas ? "Listas de Servicio" : "Ajustar Customer Success"} ancho onGuardar={guardar}
+      sub={soloListas ? "Las opciones de cada columna, una por renglón. Cambia lo que viene: no mueve lo ya cargado." : "Las cadencias del seguimiento y las listas de cada columna. Cambia lo que viene: no mueve lo ya cargado."}>
       <div className="cs-ficha">
-        <section className="cs-ficha__seccion">
+        {!soloListas && <section className="cs-ficha__seccion">
           <h3 className="cs-ficha__titulo">Seguimiento</h3>
           <div className="form-grid">
             <Field label="Cadencias (en días)" ayuda="Separadas por coma. De entrada: 7, 15 y 20." span2>
@@ -82,7 +92,7 @@ export function AjustarCs({ onCerrar }: { onCerrar: () => void }) {
           <p className="t-sm t-subtle" style={{ margin: 0 }}>
             Quedan así: cadencias {nueva.cadencias.join(", ")} · arranque cada {nueva.cadenciaPorDefecto} · reintento a los {nueva.reintentoDias} días · sugerir con {nueva.intentosHastaDejar} intentos.
           </p>
-        </section>
+        </section>}
         <section className="cs-ficha__seccion">
           <h3 className="cs-ficha__titulo">Listas de opciones</h3>
           <div className="form-grid">

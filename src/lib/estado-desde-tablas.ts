@@ -3,6 +3,8 @@
    mismo y las cuentas (kpis.ts, finanzas.ts…) dan igual en la pantalla y en Slack (Juan, 10/12: Julieta calculó el cash collected
    a mano y no contó la retención de Hotmart). Sin nada del navegador: sirve en los dos lados. */
 
+import { pasoNormal } from "./historial-seguimiento";
+import type { PasoSeguimiento } from "./types";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type {
   Actividad, Ajustes, Alumno, Campania, CampoPersonalizado, ChatLectura, EstadoApp, Etapa, EtapaServicio, FotoPerfil, GastoRecurrente,
@@ -126,6 +128,8 @@ export function estadoDesdeTablas(porTabla: Record<string, unknown[]>, ajustes: 
     resells: (porTabla.resells ?? []) as Resell[],
     /* Opcional: sin supabase/revision-cv.sql, ninguna. */
     revisionesCv: (porTabla.revisiones_cv ?? []) as RevisionCv[],
+    /* Opcional: sin supabase/historial-follow-up.sql, ninguno (y el Follow Up sigue andando sin historia). */
+    historialSeguimiento: ((porTabla.seguimiento_historial ?? []) as PasoSeguimiento[]).map(pasoNormal),
     /* Opcionales: sin supabase/proyectos.sql, ninguno. */
     proyectos: (porTabla.proyectos ?? []) as EstadoApp["proyectos"],
     tareas: (porTabla.tareas ?? []) as EstadoApp["tareas"],

@@ -4,6 +4,8 @@ import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef,
 import { createPortal } from "react-dom";
 import { CalendarDays, Check, ChevronLeft, ChevronRight, Search } from "lucide-react";
 
+const sinTildes = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
 /* ==================================================================
    Desplegable y calendario propios.
 
@@ -108,7 +110,9 @@ export function Panel({ pos, children, panelRef, ancho, className = "" }: {
    Desplegable
    ================================================================ */
 
-export interface OpcionSelect { valor: string; texto: string }
+/* `grupo`: si las opciones lo traen, la lista se parte con un título por grupo (el Follow Up de Servicio tiene más de 80). Van en el
+   orden en que llegan: el título sale cada vez que cambia el grupo. El buscador también busca por el nombre del grupo. */
+export interface OpcionSelect { valor: string; texto: string; grupo?: string }
 
 export function Desplegable({
   opciones, placeholder, error, value, onChange, disabled, autoFocus, id, name, style, className,
@@ -147,11 +151,13 @@ export function Desplegable({
   const conBuscador = lista.length > 8;
 
   const visibles = useMemo(() => {
-    const t = q.trim().toLowerCase();
-    return t ? lista.filter((o) => o.texto.toLowerCase().includes(t)) : lista;
+    /* Sin tildes ni mayúsculas: «modulo 4» encuentra «Módulo 4». */
+    const t = sinTildes(q.trim());
+    return t ? lista.filter((o) => sinTildes(o.texto).includes(t) || Boolean(o.grupo && sinTildes(o.grupo).includes(t))) : lista;
   }, [lista, q]);
 
-  const pos = usePosicion(boton, abierto, Math.min(visibles.length * 38 + (conBuscador ? 52 : 12), 340), 200);
+  const titulos = visibles.filter((o, i) => o.grupo && o.grupo !== visibles[i - 1]?.grupo).length;
+  const pos = usePosicion(boton, abierto, Math.min(visibles.length * 38 + titulos * 30 + (conBuscador ? 52 : 12), 340), 200);
   const cerrar = useCallback(() => { setAbierto(false); setQ(""); }, []);
   const refs = useMemo(() => [boton, panel], []);
   useClicAfuera(abierto, refs, cerrar);
@@ -248,8 +254,10 @@ export function Desplegable({
             >
               {visibles.length === 0 && <div className="sel__vacio">Nada coincide</div>}
               {visibles.map((o, i) => (
+                <React.Fragment key={`${o.valor}-${i}`}>
+                {o.grupo && o.grupo !== visibles[i - 1]?.grupo && <div className="sel__grupo" role="presentation">{o.grupo}</div>}
                 <div
-                  key={`${o.valor}-${i}`} id={`${idLista}-${i}`} data-i={i}
+                  id={`${idLista}-${i}`} data-i={i}
                   role="option" aria-selected={o.valor === valor}
                   className={`sel__opcion${i === activa ? " sel__opcion--activa" : ""}${o.valor === "" ? " sel__opcion--vacia" : ""}`}
                   onMouseEnter={() => setActiva(i)}
@@ -258,6 +266,7 @@ export function Desplegable({
                   <span className="truncate">{o.texto}</span>
                   {o.valor === valor && <Check size={15} className="sel__check" />}
                 </div>
+                </React.Fragment>
               ))}
             </div>
           </div>

@@ -1,5 +1,6 @@
 "use client";
 
+import { opcionesDeFollowUp } from "@/lib/opciones-follow-up";
 import React, { useMemo, useState } from "react";
 import { Field, Input, Select, Switch, Textarea } from "@/components/ui/ui";
 import { ModalForm } from "@/components/ui/Modal";
@@ -252,7 +253,7 @@ export function FichaClienteCs({ fila: filaAhora, onCerrar }: { fila: FilaClient
           <h3 className="cs-ficha__titulo">Seguimiento</h3>
           <div className="form-grid">
             <Field label="Follow-up">
-              <Select value={b.followUp} aria-label="Follow-up" placeholder="Sin definir" opciones={conActual(listas.followUps, b.followUp)} onChange={(ev) => set("followUp", ev.target.value)} />
+              <Select value={b.followUp} aria-label="Follow-up" placeholder="Sin definir" opciones={opcionesDeFollowUp(listas.followUps, b.followUp)} onChange={(ev) => set("followUp", ev.target.value)} />
             </Field>
             <Field label="Cadencia de contacto">
               <Select value={b.cadencia} aria-label="Cadencia" opciones={[...new Set([...cfg.cadencias, s.cadenciaDias])].sort((x, y) => x - y).map((d) => ({ valor: String(d), texto: `Cada ${d} días` }))} onChange={(ev) => set("cadencia", ev.target.value)} />

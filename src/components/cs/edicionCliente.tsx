@@ -9,6 +9,7 @@ import { puedeEditar } from "@/lib/permisos";
 import { nombresDeVendedores } from "@/lib/vendedores";
 import { corregirPersonaDesdeServicio } from "@/components/ficha/unificar-cliente";
 import { PAISES } from "@/lib/crm-tabla";
+import { opcionesDeFollowUp } from "@/lib/opciones-follow-up";
 import { formatoDia, textoDeAtraso } from "@/lib/seguimiento";
 import { diaDelOutboarding, esOutboarding } from "@/lib/outboarding";
 import { fechaLarga } from "@/lib/format";
@@ -41,7 +42,8 @@ export function useEdicionCliente(filas: readonly FilaCliente[], hoy: string) {
     switch (clave) {
       case "stack": return opciones(listas.stacks);
       case "acceso": return opciones(listas.accesos);
-      case "followUp": return opciones(listas.followUps);
+      /* Más de 80 opciones (Liliana, 21/12): por grupo, como las pidió (lib/opciones-follow-up.ts). */
+      case "followUp": return opcionesDeFollowUp(listas.followUps).map((o) => ({ nombre: o.valor, color: "gris1" as const, grupo: o.grupo }));
       case "contrato": return opciones(CONTRATOS);
       case "estadoContrato": return opciones(listas.estadosContrato);
       case "mentor": return opciones(SESIONES_MENTOR.map((n) => `${n} ${n === 1 ? "sesión" : "sesiones"}`));

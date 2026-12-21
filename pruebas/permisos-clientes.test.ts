@@ -123,7 +123,8 @@ test("la base (tipos-cuenta.sql + customer-success.sql + customer-success-lili.s
   const editan = parchar(cuerpo(base, "areas_que_editan"), ["contactos", "comentarios"]);
   /* Las tablas cuya política usa nivel_area('finanzas') directo, sin pasar por estas dos funciones
      (supabase/gastos-recurrentes.sql y supabase/devoluciones.sql; las whatsapp_* tienen políticas propias en supabase/whatsapp-lector*.sql): la app las lista en LEEN y EDITAN pero la base no. */
-  const PROPIAS = new Set(["gastos_recurrentes", "bajas_software", "devoluciones", "whatsapp_lector", "whatsapp_grupos", "whatsapp_miembros", "whatsapp_qr"]);
+  /* seguimiento_historial (supabase/historial-follow-up.sql) usa ve/edita('seguimiento_alumnos'): los mismos permisos que el seguimiento, sin tocar estas funciones. */
+  const PROPIAS = new Set(["gastos_recurrentes", "bajas_software", "devoluciones", "whatsapp_lector", "whatsapp_grupos", "whatsapp_miembros", "whatsapp_qr", "seguimiento_historial"]);
   for (const [tabla, areas] of Object.entries(LEEN)) {
     if (areas.length === 0 || PROPIAS.has(tabla)) continue;
     assert.deepEqual([...(leen[tabla] ?? [])].sort(), [...areas].sort(), `lee ${tabla}`);

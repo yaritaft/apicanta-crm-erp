@@ -238,6 +238,8 @@ export const LEEN: Record<string, AreaId[]> = {
   /* Los closers también (por Ventas, que el setter no tiene: lleva el Cash Collect): sus resells viven en Mis llamadas (supabase/resells-closers.sql); «sólo lo suyo» los recorta. */
   resells: ["alumnos", "ventas"],
   revisiones_cv: ["alumnos"],
+  /* El historial del Follow Up: lo mismo que el seguimiento (supabase/historial-follow-up.sql usa ve/edita de seguimiento_alumnos). */
+  seguimiento_historial: ["alumnos"],
   gastos: ["finanzas"],
   movimientos: ["finanzas"],
   arqueos: ["finanzas"],
@@ -282,6 +284,8 @@ export const EDITAN: Record<string, AreaId[]> = {
   testimonios: ["alumnos"],
   resells: ["alumnos", "ventas"],
   revisiones_cv: ["alumnos"],
+  /* El historial del Follow Up: lo mismo que el seguimiento (supabase/historial-follow-up.sql usa ve/edita de seguimiento_alumnos). */
+  seguimiento_historial: ["alumnos"],
   webinars: ["webinars"],
   campaigns: ["marketing"],
   adsets: ["marketing"],
@@ -519,7 +523,7 @@ export function resumenDeTipo(t: Pick<TipoCuenta, "id" | "areas" | "soloLoSuyo" 
 const QUE_ES: Record<string, string> = {
   ventas: "las ventas", cuotas: "las cuotas", pagos: "los cobros", leads: "los leads", contactos: "las personas",
   sesiones: "las llamadas", comentarios: "los comentarios", alumnos: "los alumnos", reportes: "los reportes",
-  etapas_servicio: "las etapas del servicio", seguimiento_alumnos: "el seguimiento de alumnos", testimonios: "los testimonios", resells: "la agenda de resells", revisiones_cv: "las revisiones de CV", webinars: "los webinars", gastos: "los gastos",
+  etapas_servicio: "las etapas del servicio", seguimiento_alumnos: "el seguimiento de alumnos", testimonios: "los testimonios", resells: "la agenda de resells", revisiones_cv: "las revisiones de CV", seguimiento_historial: "el historial del seguimiento", webinars: "los webinars", gastos: "los gastos",
   movimientos: "la conciliación", arqueos: "la caja", traspasos: "los movimientos entre cuentas", gastos_recurrentes: "los gastos fijos", bajas_software: "las bajas de software",
   devoluciones: "las devoluciones",
   transacciones: "las transacciones", ajustes: "los Ajustes",

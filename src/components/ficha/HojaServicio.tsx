@@ -10,7 +10,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   BadgeCheck, Briefcase, Cake, CalendarCheck, CalendarClock, CalendarDays, CalendarPlus, Contact, CreditCard, FileClock, FileSignature, Flag, GraduationCap,
   Hash, HeartHandshake, Home, IdCard, KeyRound, Layers, Link2, Mail, MapPin, MessageSquareText, Phone, PhoneCall, PhoneMissed, Plus,
-  Pencil, Repeat2, ShieldCheck, Signal, StickyNote, Timer, Trash2, UserRound, Users, Video,
+  Pencil, Repeat2, ShieldCheck, Signal, StickyNote, Timer, Trash2, UserRound, Users, Video, ClipboardCheck, Lightbulb, ArrowRight,
 } from "lucide-react";
 import { Badge, Button, Empty, Select } from "@/components/ui/ui";
 import { Confirmar } from "@/components/ui/Modal";
@@ -34,6 +34,8 @@ import { esVentaDeBaja } from "@/lib/contratos-de-baja";
 import { AvisoAlumnoRepetido } from "./AvisoAlumnoRepetido";
 import { NotaDeCharla } from "./NotaDeCharla";
 import { comentariosDeSeguimiento } from "@/lib/nota-de-charla";
+import { cambioElFollowUp, historialDelAlumno, recomendacionesDadas } from "@/lib/historial-seguimiento";
+import { opcionesDeFollowUp } from "@/lib/opciones-follow-up";
 import { diaDeNegocio } from "@/lib/dia-negocio";
 import { SimulacrosAlumno } from "@/components/simulacros/Simulacros";
 import { ConsultasAlumno } from "@/components/consultas/Consultas";
@@ -190,6 +192,8 @@ function useSolapasQueSeDeslizan(elegida: string) {
 /* Los estados de resell con los mismos colores que en la agenda (tonoDeResell): verde Upgrade, rojo lo que sale, amarillo el resto. */
 const VARIANTE_DE_TONO: Record<TonoPastilla, "success" | "danger" | "warning" | "neutral" | "info"> = { ok: "success", malo: "danger", aviso: "warning", info: "info", neutra: "neutral" };
 
+/* Cuántos pasos del historial del seguimiento se ven de entrada; el resto, con «Ver todo el historial». */
+const HISTORIAL_A_LA_VISTA = 12;
 const SOLAPAS_DE_OTRA_AREA: readonly string[] = ["zoom", "testimonio", "cv", "reportes"];
 const SOLAPAS_DEL_CLOSER = SOLAPAS_SERVICIO.filter((s) => !SOLAPAS_DE_OTRA_AREA.includes(s));
 
@@ -208,6 +212,9 @@ function HojaDeUnServicio({ e, p, f, venta, producto, conChat, reserva }: {
   const hoy = hoyDelNegocio();
   /* Las notas de «Comentar el de hoy» y todo lo que Servicio dejó en el chat de la ficha, con sus capturas (Liliana, 11/12): una sola fuente. */
   const notasDeSeguimiento = useMemo(() => comentariosDeSeguimiento(p.comentarios, e.equipo), [p.comentarios, e.equipo]);
+  const historial = useMemo(() => historialDelAlumno(f.alumno.id, e.historialSeguimiento ?? [],
+    notasDeSeguimiento.map((x) => ({ ...x, id: x.c.id, creadoEn: x.c.creadoEn }))), [f.alumno.id, e.historialSeguimiento, notasDeSeguimiento]);
+  const recomendaciones = useMemo(() => recomendacionesDadas(f.alumno.id, e.historialSeguimiento ?? []), [f.alumno.id, e.historialSeguimiento]);
   const cfg = configSeguimiento(e.ajustes.seguimiento);
   const filas = useMemo(() => filasClientes(e, hoy), [e, hoy]);
   const { listas, opcionesDe, sugerenciasDe, guardar } = useEdicionCliente(filas, hoy);
@@ -215,7 +222,9 @@ function HojaDeUnServicio({ e, p, f, venta, producto, conChat, reserva }: {
   const [solapa, setSolapa] = useSolapaServicio(conChat ? permitidas.filter((s) => s !== "chat") : permitidas);
   const solapasRef = useSolapasQueSeDeslizan(solapa);
   const [editando, setEditando] = useState<ClaveCliente | "programa" | null>(null);
-  const [nota, setNota] = useState(false);
+  /* «Anotar la charla» (charla) o «Registrar seguimiento» (seguimiento): el mismo asistente (NotaDeCharla). */
+  const [nota, setNota] = useState<false | "charla" | "seguimiento">(false);
+  const [verTodoElHistorial, setVerTodoElHistorial] = useState(false);
   const [editarAlumno, setEditarAlumno] = useState<Alumno | null>(null);
   /* Testimonio y resell se cargan y corrigen acá mismo, con los formularios de sus pantallas (Alumnos → Testimonios / Resells). */
   const [formTestimonio, setFormTestimonio] = useState<{ t?: Testimonio } | null>(null);
@@ -411,7 +420,11 @@ function HojaDeUnServicio({ e, p, f, venta, producto, conChat, reserva }: {
           <span className="hs-hoy__acc">
             <Button sm variante="primary" icono={<PhoneCall size={14} />} onClick={() => gestos.contacte(f)}>Lo contacté</Button>
             <Button sm variante="secondary" icono={<PhoneMissed size={14} />} onClick={() => gestos.noContesto(f, cfg)}>No contestó</Button>
-            <Button sm variante="ghost" icono={<MessageSquareText size={14} />} onClick={() => setNota(true)}
+            <Button sm variante="secondary" icono={<ClipboardCheck size={14} />} onClick={() => setNota("seguimiento")}
+              title="En qué está (el Follow Up), qué le recomendaste y un comentario: queda en su historial sin perder lo anterior">
+              Registrar seguimiento
+            </Button>
+            <Button sm variante="ghost" icono={<MessageSquareText size={14} />} onClick={() => setNota("charla")}
               title="Lo que hablaron (una queja, una sugerencia, un agradecimiento), con fotos o videos, y a quién del equipo avisarle">
               Anotar la charla
             </Button>
@@ -420,7 +433,10 @@ function HojaDeUnServicio({ e, p, f, venta, producto, conChat, reserva }: {
       )}
       {nota && (
         <NotaDeCharla e={e} contactoId={p.clave} nombre={alumno.nombre} puedeContactar={activo && puede}
-          onContacte={() => gestos.contacte(f)} onCerrar={() => setNota(false)} />
+          onContacte={() => gestos.contacte(f)} onCerrar={() => setNota(false)}
+          seguimiento={nota === "seguimiento" ? {
+            alumnoId: alumno.id, followUp: f.followUp, opciones: opcionesDeFollowUp(listas.followUps, f.followUp), recomendaciones: listas.recomendaciones,
+          } : undefined} />
       )}
 
       <div ref={solapasRef} className="hs-solapas" role="tablist" aria-label="Qué ver del servicio">
@@ -623,27 +639,86 @@ function HojaDeUnServicio({ e, p, f, venta, producto, conChat, reserva }: {
             {dato("reporte", false)}
             {dato("semanasSin", false)}
           </Bloque>
-          {/* Un comentario por cada seguimiento, con su día y quién lo escribió, para que quien la cubra tenga el contexto (Lili, 10/12).
-              Son las notas de «Anotar la charla»: viven en el chat de la ficha, con sus fotos y a quién se avisó. */}
-          <BloqueServicio titulo="Comentarios de cada seguimiento" extra={puede ? (
-            <Button sm variante="ghost" icono={<MessageSquareText size={14} />} onClick={() => setNota(true)}>Comentar el de hoy</Button>
+          {/* El historial del seguimiento (Liliana, 21/12): cada cambio del Follow Up con cómo estaba y cómo quedó, lo que se le
+              recomendó y el comentario de ese día, más las notas de «Anotar la charla» y lo que Servicio dejó en el chat (Lili, 10/12 y
+              11/12). Un solo lugar, del más nuevo al más viejo (lib/historial-seguimiento.ts). */}
+          <BloqueServicio titulo="Historial del seguimiento" extra={puede ? (
+            <Button sm variante="ghost" icono={<ClipboardCheck size={14} />} onClick={() => setNota("seguimiento")}>Registrar seguimiento</Button>
           ) : undefined}>
-            {notasDeSeguimiento.length === 0
-              ? <p className="hs-nada">Todavía no hay comentarios de seguimiento.{puede ? " Con «Comentar el de hoy» queda lo que hablaron, con fecha y fotos si hace falta." : ""}</p>
-              : notasDeSeguimiento.map(({ c, n }) => (
-                <div key={c.id} className="hs-fila hs-fila--texto">
-                  <span className="hs-fila__rot">
-                    <span className="hs-fila__ico" aria-hidden><MessageSquareText size={15} /></span>
-                    <span>{`${formatoDia(diaDeNegocio(c.creadoEn), hoy)} · ${c.autor || "Sin autor"}${!n ? " · en el chat" : n.tipo === "Charla" ? "" : ` · ${n.tipo}`}`}</span>
-                  </span>
-                  <div className="hs-fila__val">
-                    <div className="hs-nota">
-                      {[n ? n.texto : c.texto.trim(), n?.avisados ? `Avisó a ${n.avisados.replace(/@/g, "").trim()}` : ""].filter(Boolean).join("\n") || (c.adjuntos?.length ? null : "(sin texto)")}
-                      {c.adjuntos?.length ? <Adjuntos lista={c.adjuntos} /> : null}
+            {recomendaciones.length > 0 && (
+              <Fila icono={<Lightbulb size={15} />} rotulo="Se le recomendó" ayuda="Todo lo que se le recomendó en sus seguimientos, con el último día">
+                <span className="hs-recos">
+                  {recomendaciones.map((r) => (
+                    <span key={r.texto} className="hs-reco" title={`${r.veces === 1 ? "Una vez" : `${r.veces} veces`}; la última, el ${formatoDia(diaDeNegocio(r.ultima), hoy)}`}>
+                      {r.texto}<span className="hs-reco__dia t-num">{formatoDia(diaDeNegocio(r.ultima), hoy)}</span>
+                    </span>
+                  ))}
+                </span>
+              </Fila>
+            )}
+            {historial.length === 0
+              ? <p className="hs-nada">Todavía no hay seguimientos anotados.{puede ? " Con «Registrar seguimiento» queda en qué está, qué le recomendaste y un comentario, sin perder lo anterior." : ""}</p>
+              : (verTodoElHistorial ? historial : historial.slice(0, HISTORIAL_A_LA_VISTA)).map((h) => {
+                if (h.tipo === "nota") {
+                  const { c, n } = h.nota;
+                  return (
+                    <div key={c.id} className="hs-fila hs-fila--texto">
+                      <span className="hs-fila__rot">
+                        <span className="hs-fila__ico" aria-hidden><MessageSquareText size={15} /></span>
+                        <span>{`${formatoDia(diaDeNegocio(c.creadoEn), hoy)} · ${c.autor || "Sin autor"}${!n ? " · en el chat" : n.tipo === "Charla" ? "" : ` · ${n.tipo}`}`}</span>
+                      </span>
+                      <div className="hs-fila__val">
+                        <div className="hs-nota">
+                          {[n ? n.texto : c.texto.trim(), n?.avisados ? `Avisó a ${n.avisados.replace(/@/g, "").trim()}` : ""].filter(Boolean).join("\n") || (c.adjuntos?.length ? null : "(sin texto)")}
+                          {c.adjuntos?.length ? <Adjuntos lista={c.adjuntos} /> : null}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                }
+                const { paso } = h;
+                const cambio = cambioElFollowUp(paso);
+                const c = h.nota?.c;
+                const textoNota = h.nota ? (h.nota.n ? h.nota.n.texto : h.nota.c.texto.trim()) : "";
+                const comentario = textoNota || paso.comentario;
+                const avisados = h.nota?.n?.avisados;
+                return (
+                  <div key={paso.id} className="hs-fila hs-fila--texto hs-paso">
+                    <span className="hs-fila__rot">
+                      <span className="hs-fila__ico" aria-hidden>{cambio ? <Flag size={15} /> : <ClipboardCheck size={15} />}</span>
+                      <span title={new Date(paso.en).toLocaleString("es-AR")}>{`${formatoDia(diaDeNegocio(paso.en), hoy)} · ${paso.autor || "Sin autor"}`}</span>
+                    </span>
+                    <div className="hs-fila__val">
+                      <div className="hs-nota">
+                        {cambio && (
+                          <span className="hs-paso__cambio">
+                            {paso.followUpAntes?.trim()
+                              ? <><span className="hs-paso__antes">{paso.followUpAntes}</span><ArrowRight size={13} className="hs-paso__flecha" aria-label="pasó a" /></>
+                              : <span className="t-subtle">Quedó en</span>}
+                            <span className="hs-paso__despues">{paso.followUp?.trim() || "Sin Follow Up"}</span>
+                          </span>
+                        )}
+                        {paso.recomendaciones.length > 0 && (
+                          <span className="hs-recos hs-recos--paso">
+                            <span className="t-subtle t-sm">Se le recomendó:</span>
+                            {paso.recomendaciones.map((r) => <span key={r} className="hs-reco">{r}</span>)}
+                          </span>
+                        )}
+                        {comentario && <span className="hs-paso__comentario">{comentario}</span>}
+                        {avisados && <span className="t-subtle t-sm">Avisó a {avisados.replace(/@/g, "").trim()}</span>}
+                        {c?.adjuntos?.length ? <Adjuntos lista={c.adjuntos} /> : null}
+                      </div>
                     </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
+            {historial.length > HISTORIAL_A_LA_VISTA && (
+              <div className="hs-pie-bloque">
+                <Button sm variante="ghost" onClick={() => setVerTodoElHistorial((x) => !x)}>
+                  {verTodoElHistorial ? "Ver menos" : `Ver todo el historial (${historial.length})`}
+                </Button>
+              </div>
+            )}
           </BloqueServicio>
           <Bloque titulo="Comentarios generales">
             {dato("comentarios", false)}

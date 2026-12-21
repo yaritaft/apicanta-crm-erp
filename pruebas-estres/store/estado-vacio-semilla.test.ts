@@ -90,8 +90,8 @@ test("el buscador de lecturas sin guarda marca el uso de una colección opcional
   }
 });
 
-test("las colecciones opcionales (seguimientos, testimonios, resells, revisionesCv, gastosRecurrentes, bajasSoftware, chatLecturas, fotosPerfil, gruposWpp, registrosPorWebinar, costosWpp) siempre se leen con ?? []", () => {
-  assert.deepEqual([...OPCIONALES].sort(), ["bajasSoftware", "chatLecturas", "costosWpp", "fotosPerfil", "gastosRecurrentes", "gruposWpp", "objetivos", "plantillas", "proyectos", "registrosPorWebinar", "resells", "revisionesCv", "seguimientos", "tareaComentarios", "tareas", "testimonios"], "cambió el conjunto de colecciones opcionales: revisá cada lugar que las lee");
+test("las colecciones opcionales (seguimientos, testimonios, resells, revisionesCv, gastosRecurrentes, bajasSoftware, historialSeguimiento, chatLecturas, fotosPerfil, gruposWpp, registrosPorWebinar, costosWpp) siempre se leen con ?? []", () => {
+  assert.deepEqual([...OPCIONALES].sort(), ["bajasSoftware", "chatLecturas", "costosWpp", "fotosPerfil", "gastosRecurrentes", "gruposWpp", "historialSeguimiento", "objetivos", "plantillas", "proyectos", "registrosPorWebinar", "resells", "revisionesCv", "seguimientos", "tareaComentarios", "tareas", "testimonios"], "cambió el conjunto de colecciones opcionales: revisá cada lugar que las lee");
   const sinGuarda: string[] = [];
   const recorrer = (dir: string) => {
     for (const f of readdirSync(dir)) {

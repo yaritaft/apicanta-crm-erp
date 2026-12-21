@@ -40,6 +40,8 @@ export const TABLAS = [
   "resells",
   /* La revisión de CVs de Customer Success (supabase/revision-cv.sql). No se llama como su colección (`revisionesCv`). */
   "revisiones_cv",
+  /* El historial del Follow Up de cada alumno (supabase/historial-follow-up.sql). No se llama como su colección (`historialSeguimiento`). */
+  "seguimiento_historial",
   /* Proyectos y tareas (supabase/proyectos.sql, Martina). tarea_comentarios no se llama como su colección (`tareaComentarios`). */
   "proyectos", "tareas", "tarea_comentarios", "objetivos", "plantillas",
 ] as const;
@@ -99,6 +101,8 @@ export const TABLAS_OPCIONALES = new Set<string>([
   "resells",
   /* Nueva (supabase/revision-cv.sql): hasta que corra, la revisión de CVs queda sólo en este navegador. */
   "revisiones_cv",
+  /* Nueva (supabase/historial-follow-up.sql): hasta que corra, el historial del Follow Up queda sólo en este navegador. */
+  "seguimiento_historial",
   /* Nuevas (supabase/proyectos.sql): hasta que corra, los proyectos y las tareas quedan sólo en este navegador. */
   "proyectos", "tareas", "tarea_comentarios", "objetivos", "plantillas",
 ]);

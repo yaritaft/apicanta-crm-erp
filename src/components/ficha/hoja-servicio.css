@@ -124,3 +124,25 @@
 .hs-nota { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; min-width: 0; }
 .hs-nota .chatx-adjuntos { width: 100%; white-space: normal; }
 .hs-vigencia .cs-pastilla { white-space: normal; max-width: 100%; height: auto; min-height: 22px; padding: 3px 9px; line-height: 16px; border-radius: 11px; text-align: right; }
+
+/* El historial del seguimiento (Liliana, 21/12): cada paso con cómo estaba y cómo quedó el Follow Up, lo que se le recomendó y el
+   comentario. Las recomendaciones van como etiquetas; arriba, el resumen de todo lo que se le recomendó con su último día. */
+.hs-paso__cambio { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; font-weight: 500; }
+.hs-paso__antes { color: var(--ink-subtle); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--ink-subtle) 60%, transparent); }
+.hs-paso__flecha { flex: none; color: var(--ink-subtle); }
+.hs-paso__despues { color: var(--ink); font-weight: 600; }
+.hs-paso__comentario { white-space: pre-wrap; color: var(--ink); font-weight: 400; }
+.hs-paso .hs-nota { gap: 6px; }
+.hs-recos { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 6px; min-width: 0; }
+.hs-recos--paso { justify-content: flex-start; }
+.hs-reco {
+  display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 2px 9px; border-radius: 10px; font-size: 12px; line-height: 18px;
+  font-weight: 500; white-space: normal; text-align: left; color: var(--brand); background: color-mix(in srgb, var(--brand) 9%, transparent);
+  border: 1px solid color-mix(in srgb, var(--brand) 28%, transparent);
+}
+.hs-reco__dia { color: var(--ink-subtle); font-weight: 400; white-space: nowrap; }
+/* En el celular las recomendaciones van abajo del rótulo, a todo el ancho, y no apretadas en una columna. */
+@media (max-width: 640px) {
+  .hs-fila:has(.hs-recos) .hs-fila__val { flex-basis: 100%; }
+  .hs-recos { justify-content: flex-start; }
+}

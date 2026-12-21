@@ -35,10 +35,13 @@ export const CONFIG_POR_DEFECTO: ConfigSeguimiento = {
 /* Las listas de opciones de Customer Success que se pueden ajustar (lib/clientes-cs.ts trae las de siempre). */
 export const CLAVES_DE_LISTAS: (keyof ListasCs)[] = [
   "stacks", "programas", "accesos", "followUps", "estadosContrato", "garantias",
-  "followUpsTestimonio", "estadosVideo", "quienGraba", "resellsTestimonio", "estadosResell", "estadosCv",
+  "followUpsTestimonio", "estadosVideo", "quienGraba", "resellsTestimonio", "estadosResell", "estadosCv", "recomendaciones",
 ];
 
 /** Las listas que alguien ajustó, limpias: sin repetidos ni vacíos, de hasta 100 opciones de 60 caracteres. Una lista vacía no es un ajuste (vale la de siempre). */
+export const LARGO_MAXIMO_DE_OPCION = 120;
+export const OPCIONES_MAXIMAS_POR_LISTA = 300;
+
 export function listasPropias(l: unknown): Partial<ListasCs> | undefined {
   if (!l || typeof l !== "object") return undefined;
   const out: Partial<ListasCs> = {};
@@ -48,9 +51,11 @@ export function listasPropias(l: unknown): Partial<ListasCs> | undefined {
     const vistos = new Set<string>();
     const lista: string[] = [];
     for (const x of v) {
-      const s = typeof x === "string" ? x.trim().slice(0, 60) : "";
+      /* Topes holgados: una recomendación («Se recomienda escribirle a Aldana por consultas sobre CV y LinkedIn») pasa los 60
+         caracteres y el Follow Up ya tiene más de 80 opciones. Con los topes viejos (60 y 100) se cortaban sin avisar. */
+      const s = typeof x === "string" ? x.trim().slice(0, LARGO_MAXIMO_DE_OPCION) : "";
       if (s && !vistos.has(s.toLowerCase())) { vistos.add(s.toLowerCase()); lista.push(s); }
-      if (lista.length >= 100) break;
+      if (lista.length >= OPCIONES_MAXIMAS_POR_LISTA) break;
     }
     if (lista.length) out[k] = lista;
   }

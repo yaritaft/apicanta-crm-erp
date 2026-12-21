@@ -148,7 +148,7 @@ export function etapaDelFollowUp(followUp: string | null | undefined): EtapaAlum
   if (f.includes("caso de exito") || f.includes("ganancia mayor")) return "exito";
   if (f.includes("resell") || f.includes("renovacion")) return "renovacion";
   if (["no contesta", "no responde", "no avanzando", "pauso", "pausa", "devolucion", "limitaciones", "excusas", "no aplica", "lento", "no tiene resultados", "sin resultados"].some((x) => f.includes(x))) return "riesgo";
-  if (["edicion cv", "linkedin", "likendin", "entrevistas", "take home"].some((x) => f.includes(x))) return "busqueda";
+  if (["edicion cv", "linkedin", "likendin", "entrevistas", "take home", "contacto de aldana"].some((x) => f.includes(x))) return "busqueda";
   if (["reserva", "onboarding", "demora"].some((x) => f.includes(x))) return "iniciando";
   return "cursando";
 }

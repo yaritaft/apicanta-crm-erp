@@ -579,6 +579,28 @@ export interface ListasCs {
   estadosResell: string[];
   /* Revisión de CVs: la etapa en que va cada una (lib/revision-cv.ts). */
   estadosCv: string[];
+  /* Lo que se le recomienda al alumno en un seguimiento (Liliana, 21/12): queda en el historial del seguimiento. */
+  recomendaciones: string[];
+}
+
+/* Un paso del seguimiento de un alumno (supabase/historial-follow-up.sql, lib/historial-seguimiento.ts). Liliana, 21/12: «cada vez que
+   modifico el Follow Up se genere un registro histórico… sin perder los estados anteriores». Lo escribe la app al registrar un
+   seguimiento (con las recomendaciones y el comentario) y, si el Follow Up cambia por otro lado (la tabla, un botón, el servidor), un
+   disparador de la base: ningún cambio queda sin anotar. */
+export interface PasoSeguimiento {
+  id: ID;
+  alumnoId: ID;
+  en: string;
+  autor: string;
+  /* Cómo estaba y cómo quedó. Iguales (o los dos vacíos): no cambió, sólo se anotaron recomendaciones o un comentario. */
+  followUpAntes: string | null;
+  followUp: string | null;
+  recomendaciones: string[];
+  comentario: string;
+  /* El mensaje del chat de la ficha con el comentario y sus archivos, si se escribió ahí. */
+  comentarioId: ID | null;
+  /* app: lo registró alguien en la app · base: lo anotó el disparador · actividad: recuperado del historial de actividad. */
+  origen: "app" | "base" | "actividad";
 }
 
 /* Lo que se ajusta del seguimiento (Alumnos → Clientes → Ajustar). Sin
@@ -760,6 +782,8 @@ export type ColorCrm = `${"azul" | "cian" | "turquesa" | "verde" | "amarillo" | 
 export interface OpcionCrm {
   nombre: string;
   color: ColorCrm;
+  /* Con muchas opciones (el Follow Up de Servicio), el título del grupo en el selector (components/crm/Editores.tsx). No se guarda. */
+  grupo?: string;
   /* Qué dice de la llamada: "hecha" la cuenta como hecha en la Agenda y el
      Dashboard; "no-show", como que no vino. Sin esto no la toca. */
   llamada?: "hecha" | "no-show";
@@ -1069,6 +1093,8 @@ export interface EstadoApp {
   resells?: Resell[];
   /* La revisión de CVs de Customer Success (supabase/revision-cv.sql). */
   revisionesCv?: RevisionCv[];
+  /* El historial del Follow Up de cada alumno (supabase/historial-follow-up.sql). */
+  historialSeguimiento?: PasoSeguimiento[];
   /* Proyectos y tareas (supabase/proyectos.sql, lib/tareas/tipos.ts). */
   proyectos?: import("./tareas/tipos").Proyecto[];
   tareas?: import("./tareas/tipos").Tarea[];

@@ -11,9 +11,10 @@ import type {
 import type { CampoOpcionesCrm, ChatLectura, ConfigSeguimiento, FotoPerfil, GrupoWppResumen, Resell, RevisionCv, SeguimientoAlumno, Testimonio } from "./types";
 import { lecturaAlLeer, recibidosAlLlegar } from "./chat-equipo";
 import { configSeguimiento, conDiasDeContacto, seguimientoVacio } from "./seguimiento";
+import { hayQueAnotar, pasoDeCambio } from "./historial-seguimiento";
 import { resellNormal, retiroDelTestimonioAgendado, seguimientoCompleto, siguienteNumero, testimonioNormal } from "./clientes-cs";
 import { revisionCvNormal } from "./revision-cv";
-import type { BajaSoftware, PagadoPorFuera } from "./types";
+import type { BajaSoftware, ListasCs, PagadoPorFuera } from "./types";
 import { cierrePorFuera, tienePagadoPorFuera } from "./pagado-por-fuera";
 import type { EsquemaPago, EstadoSeguimientoCobro, NotaCobro, SeguimientoCobro, EstadoTraspaso, EtapaServicio, ExtraLiquidacion, Gasto, GastoRecurrente, ID as IdMiembro, Liquidacion, MiembroEquipo, ResultadoLiquidacion, TipoCuenta, Traspaso } from "./types";
 import { alDesmarcar, gastoDelPago, type PagoARegistrar } from "./pagos-liquidacion";
@@ -799,6 +800,7 @@ function ordenDeSiembra(e: EstadoApp): [string, unknown[]][] {
        el. Con la FK en la base, otro orden rechaza la siembra entera. */
     ["etapas", e.etapas], ["webinars", e.webinars], ["contactos", e.contactos], ["leads", e.leads],
     ["alumnos", e.alumnos], ["seguimiento_alumnos", e.seguimientos ?? []], ["testimonios", e.testimonios ?? []], ["resells", e.resells ?? []], ["revisiones_cv", e.revisionesCv ?? []],
+    ["seguimiento_historial", e.historialSeguimiento ?? []],
     ["sesiones", e.sesiones], ["reportes", e.reportes],
     ["campanias", e.campanias], ["metas", e.metas], ["campos", e.campos],
     ["ventas", e.ventas], ["cuotas", e.cuotas], ["movimientos", e.movimientos],
@@ -859,7 +861,7 @@ async function vaciarNube() {
     "liquidaciones", "honorarios",
     "tarea_comentarios", "tareas", "objetivos", "plantillas", "proyectos",
     "actividad", "fotos_perfil", "chat_lecturas", "comentarios", "arqueos", "traspasos", "gastos_recurrentes", "bajas_software", "campos", "metas", "devoluciones", "pagos", "movimientos", "cuotas", "ventas", "gastos",
-    "campanias", "reportes", "sesiones", "seguimiento_alumnos", "testimonios", "resells", "revisiones_cv", "alumnos", "leads", "contactos", "webinars",
+    "campanias", "reportes", "sesiones", "seguimiento_historial", "seguimiento_alumnos", "testimonios", "resells", "revisiones_cv", "alumnos", "leads", "contactos", "webinars",
     "etapas", "equipo", "embudos", "procesadores", "productos",
     "etapas_servicio",
   ];
@@ -2596,10 +2598,10 @@ export const acciones = {
 
   /* ---------- Chat del equipo, en la ficha de cada persona ---------- */
 
-  comentar(contactoId: ID, texto: string, autor: string, autorEmail?: string, adjuntos: Adjunto[] = [], respondeA?: ID, citaA?: ID): void {
+  comentar(contactoId: ID, texto: string, autor: string, autorEmail?: string, adjuntos: Adjunto[] = [], respondeA?: ID, citaA?: ID): ID | null {
     const limpio = texto.trim();
     /* Un mensaje puede ser sólo una foto o una nota de voz: lo que no puede es estar vacío del todo. */
-    if (!limpio && adjuntos.length === 0) return;
+    if (!limpio && adjuntos.length === 0) return null;
     const e = snapshot();
     const c: Comentario = {
       id: nuevoId("com"), contactoId, autor, texto: limpio, creadoEn: ahora(),
@@ -2610,6 +2612,7 @@ export const acciones = {
     };
     guardar({ ...e, comentarios: [...(e.comentarios ?? []), c] });
     empujar({ tipo: "upsert", tabla: "comentarios", filas: [c] });
+    return c.id;
   },
 
   /** Mi foto de perfil (o, si soy dueño, la de otro del equipo). `foto` es la data URL ya recortada y achicada. */
@@ -2752,6 +2755,8 @@ export const acciones = {
   guardarSeguimiento(
     alumnoId: ID, cambio: (s: SeguimientoAlumno, quien: string) => SeguimientoAlumno,
     detalle: (despues: SeguimientoAlumno) => string,
+    /* Lo que se anota en el historial junto con el cambio (registrarSeguimiento): las recomendaciones y el comentario. */
+    nota?: { recomendaciones?: string[]; comentario?: string; comentarioId?: ID | null },
   ): SeguimientoAlumno | null {
     const e = snapshot();
     const alumno = e.alumnos.find((a) => a.id === alumnoId);
@@ -2767,7 +2772,16 @@ export const acciones = {
     const despues = conDiasDeContacto(antes, cambio(antes, quien));
     const estado = estadoTrasFollowUp(e, alumno, existente?.followUp, despues.followUp);
     const { lista, nuevo } = registrar(e, "alumno", alumnoId, alumno.nombre, "actualizo", detalle(despues) + (estado?.texto ?? ""));
-    guardar({ ...e, seguimientos: [...(e.seguimientos ?? []).filter((s) => s.alumnoId !== alumnoId), despues], actividad: lista, ...(estado ? { alumnos: estado.alumnos } : {}) });
+    /* Cada cambio del Follow Up deja su paso en el historial, ANTES de guardar el cambio: así el disparador de la base sabe que ya está
+       anotado y no lo repite (supabase/historial-follow-up.sql; Liliana, 21/12). */
+    const paso = hayQueAnotar(existente?.followUp, despues.followUp, nota?.recomendaciones, nota?.comentario)
+      ? pasoDeCambio({ alumnoId, antes: existente?.followUp ?? "", despues: despues.followUp, autor: quien, ...nota })
+      : null;
+    guardar({
+      ...e, seguimientos: [...(e.seguimientos ?? []).filter((s) => s.alumnoId !== alumnoId), despues], actividad: lista, ...(estado ? { alumnos: estado.alumnos } : {}),
+      ...(paso ? { historialSeguimiento: [...(e.historialSeguimiento ?? []), paso] } : {}),
+    });
+    if (paso) empujar({ tipo: "upsert", tabla: "seguimiento_historial", filas: [paso] });
     empujar({ tipo: "upsert", tabla: "seguimiento_alumnos", filas: [despues] });
     if (estado) empujarUpdate("alumnos", [alumnoId], { estado: estado.estado });
     empujar({ tipo: "upsert", tabla: "actividad", filas: [nuevo] });
@@ -2782,7 +2796,15 @@ export const acciones = {
     const previo = (e.seguimientos ?? []).find((s) => s.alumnoId === fila.alumnoId);
     const estado = estadoTrasFollowUp(e, alumno, previo?.followUp, fila.followUp);
     const { lista, nuevo } = registrar(e, "alumno", alumno.id, alumno.nombre, "actualizo", detalle + (estado?.texto ?? ""));
-    guardar({ ...e, seguimientos: [...(e.seguimientos ?? []).filter((s) => s.alumnoId !== fila.alumnoId), fila], actividad: lista, ...(estado ? { alumnos: estado.alumnos } : {}) });
+    /* Deshacer también es un cambio del Follow Up: queda en el historial, dicho como lo que es. */
+    const paso = hayQueAnotar(previo?.followUp, fila.followUp)
+      ? pasoDeCambio({ alumnoId: alumno.id, antes: previo?.followUp ?? "", despues: fila.followUp, autor: firma(e), comentario: "Se deshizo el cambio anterior." })
+      : null;
+    guardar({
+      ...e, seguimientos: [...(e.seguimientos ?? []).filter((s) => s.alumnoId !== fila.alumnoId), fila], actividad: lista, ...(estado ? { alumnos: estado.alumnos } : {}),
+      ...(paso ? { historialSeguimiento: [...(e.historialSeguimiento ?? []), paso] } : {}),
+    });
+    if (paso) empujar({ tipo: "upsert", tabla: "seguimiento_historial", filas: [paso] });
     empujar({ tipo: "upsert", tabla: "seguimiento_alumnos", filas: [fila] });
     if (estado) empujarUpdate("alumnos", [alumno.id], { estado: estado.estado });
     empujar({ tipo: "upsert", tabla: "actividad", filas: [nuevo] });
@@ -2926,6 +2948,52 @@ export const acciones = {
   },
 
   /* Las cadencias y los reintentos del seguimiento (Ajustes.seguimiento). */
+  /* Registra un seguimiento (Liliana, 21/12): cómo quedó el Follow Up, qué se le recomendó y el comentario. Si el Follow Up no
+     cambia, igual queda el paso con las recomendaciones y el comentario. El comentario con archivos va además al chat de la ficha
+     (comentarioId): el historial lo muestra una sola vez. */
+  registrarSeguimiento(alumnoId: ID, r: { followUp: string; recomendaciones: string[]; comentario: string; comentarioId?: ID | null }): boolean {
+    const e = snapshot();
+    const existente = (e.seguimientos ?? []).find((s) => s.alumnoId === alumnoId);
+    const recomendaciones = [...new Set(r.recomendaciones.map((x) => x.trim()).filter(Boolean))];
+    const comentario = r.comentario.trim();
+    if (!hayQueAnotar(existente?.followUp, r.followUp, recomendaciones, comentario) && !r.comentarioId) return false;
+    const cambia = (existente?.followUp ?? "").trim() !== r.followUp.trim();
+    const partes = [
+      cambia ? `Follow-up: ${r.followUp || "sin definir"}.` : "Seguimiento registrado.",
+      recomendaciones.length ? `Se le recomendó: ${recomendaciones.join("; ")}.` : "",
+    ].filter(Boolean).join(" ");
+    const cuando = ahora();
+    acciones.guardarSeguimiento(alumnoId, (s, quien) => ({ ...s, followUp: r.followUp, actualizadoEn: cuando, actualizadoPor: quien }), () => partes,
+      { recomendaciones, comentario, comentarioId: r.comentarioId ?? null });
+    /* Sin cambio de Follow Up ni nada que anotar en la ficha, guardarSeguimiento no deja paso: se lo deja acá (sólo el comentario del chat). */
+    if (!hayQueAnotar(existente?.followUp, r.followUp, recomendaciones, comentario) && r.comentarioId) {
+      const e2 = snapshot();
+      const paso = pasoDeCambio({ alumnoId, antes: existente?.followUp ?? "", despues: r.followUp, autor: firma(e2), comentarioId: r.comentarioId });
+      guardar({ ...e2, historialSeguimiento: [...(e2.historialSeguimiento ?? []), paso] });
+      empujar({ tipo: "upsert", tabla: "seguimiento_historial", filas: [paso] });
+    }
+    return true;
+  },
+
+  /* Las listas de opciones de Servicio (Follow Up, recomendaciones…). Las cambia quien edita el seguimiento, sin permiso de Ajustes:
+     la base lo deja por guardar_listas_de_servicio() (supabase/historial-follow-up.sql). Sólo toca `listas`: las cadencias quedan. */
+  async guardarListasServicio(listas: Partial<ListasCs>): Promise<{ ok: true } | { ok: false; error: string }> {
+    const e = snapshot();
+    const cfg = configSeguimiento(e.ajustes.seguimiento);
+    const nueva = configSeguimiento({ ...cfg, listas });
+    if (nube) {
+      const r = await nube.rpc("guardar_listas_de_servicio", { p_listas: nueva.listas ?? {} });
+      if (r.error) {
+        return { ok: false, error: /permiso/i.test(r.error.message) ? "No tenés permiso para cambiar las listas de Servicio." : "No se pudieron guardar las listas. Probá de nuevo." };
+      }
+    }
+    const e2 = snapshot();
+    const { lista, nuevo } = registrar(e2, "config", "seguimiento", "Seguimiento de alumnos", "actualizo", "Se cambiaron las listas de opciones de Servicio.");
+    guardar({ ...e2, ajustes: { ...e2.ajustes, seguimiento: nueva }, actividad: lista });
+    empujar({ tipo: "upsert", tabla: "actividad", filas: [nuevo] });
+    return { ok: true };
+  },
+
   configurarSeguimiento(cfg: ConfigSeguimiento): void {
     const e = snapshot();
     const ajustes = { ...e.ajustes, seguimiento: configSeguimiento(cfg) };

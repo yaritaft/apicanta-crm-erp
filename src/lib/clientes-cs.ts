@@ -1,5 +1,6 @@
 import { sinTildes } from "./crm";
 import { ESTADOS_CV } from "./revision-cv";
+import { FOLLOW_UPS_POR_DEFECTO, RECOMENDACIONES_POR_DEFECTO } from "./opciones-follow-up";
 import { paisCon } from "./pais-de-telefono";
 import { diaAInstante, diaDeNegocio } from "./dia-negocio";
 import { rachasAHoy } from "./reportes";
@@ -40,17 +41,8 @@ export const LISTAS_POR_DEFECTO: ListasCs = {
      «Hackear IT» lo conservan (es lo que compraron) y se sigue viendo en su ficha. */
   programas: ["Hackear AI", "Downsell", "Hackear Biz", "Principals", "Principal Mastermind"],
   accesos: ["Completos", "Downsell", "Sin acceso"],
-  followUps: [
-    "Onboarding", ...Array.from({ length: 13 }, (_, i) => `Módulo ${i}`), "Módulo IA", "Take Home Challenge",
-    "Avanzando", "No avanzando", "No contesta",
-    /* Lili, 23/10: el que ya hay que llamar para venderle la renovación (etapa «Renovación», lib/panel-servicio.ts). */
-    "Agendar para resell",
-    /* Lili, 22/10. «Outboarding» también: es el que deja «No renueva» y saca al alumno del servicio. */
-    "Roadmap", "Contenido Hackear AI", "Con entrevistas", "Caso de éxito", "No aplica recomendaciones", "Avanza lento",
-    "Vio todo no tiene resultados", "Outboarding",
-    /* Lili, 22/10: la reserva pagada por fuera de la app; mientras diga esto, no entra al seguimiento (lib/reservas.ts). */
-    "Reserva",
-  ],
+  /* Las de siempre y, desde el 21/12, las de cada programa, CV, entrevistas y resultados (lib/opciones-follow-up.ts las agrupa). */
+  followUps: [...FOLLOW_UPS_POR_DEFECTO],
   estadosContrato: ["Enviado", "Falta firma", "Firmado y subido a Drive"],
   garantias: [],
   /* «No se graba, porque no se concretó» (Lili, 19/11): la llamada de testimonio no se hizo y no se va a hacer; no es que no quiera. */
@@ -66,6 +58,7 @@ export const LISTAS_POR_DEFECTO: ListasCs = {
      se eligen varios a la vez («No quiere renovar» + «Outbording»). */
   estadosResell: ["2da Agenda", "Upgrade a Hackear IA", "No quiere renovar", "Outbording", "Seguimiento", "Garantía Extendida", "Alumno vigente", "No responde", "No se presentó"],
   estadosCv: [...ESTADOS_CV],
+  recomendaciones: [...RECOMENDACIONES_POR_DEFECTO],
 };
 
 /* Un testimonio que ya no se va a grabar: dijo que no, o la llamada de grabación no se concretó (Lili, 19/11). No queda nada para agendar,

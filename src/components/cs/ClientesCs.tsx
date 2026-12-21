@@ -207,14 +207,15 @@ export function ClientesCs({ onNuevo }: { onNuevo: () => void }) {
             <MenuMas acciones={[
               ...(puede && resumen.sinNumero > 0 ? [{ texto: `Numerar (${resumen.sinNumero})`, icono: <Hash size={15} />, onClick: numerar, title: "Les da su N.º de alumno, del más viejo al más nuevo, a los que todavía no tienen" }] : []),
               ...(puede ? [{ texto: "Importar", icono: <FileDown size={15} />, onClick: () => setImportando(true) }] : []),
-              ...(puedeAjustar ? [{ texto: "Ajustar listas", icono: <Settings2 size={15} />, onClick: () => setAjustando(true) }] : []),
+              /* Servicio cambia sus listas (Follow Up, recomendaciones…) sin pedirle a nadie (Liliana, 21/12); las cadencias, sólo con Ajustes. */
+              ...(puedeAjustar || puede ? [{ texto: "Ajustar listas", icono: <Settings2 size={15} />, onClick: () => setAjustando(true) }] : []),
             ]} />
             {puede && <Button sm variante="primary" icono={<Plus size={15} />} onClick={onNuevo}>Nuevo cliente</Button>}
           </>
         }
       />
       {fichaDe && <FichaClienteCs fila={fichaDe} onCerrar={() => setFicha(null)} />}
-      {ajustando && <AjustarCs onCerrar={() => setAjustando(false)} />}
+      {ajustando && <AjustarCs soloListas={!puedeAjustar} onCerrar={() => setAjustando(false)} />}
       {importando && <ImportarCs onCerrar={() => setImportando(false)} />}
     </>
   );
