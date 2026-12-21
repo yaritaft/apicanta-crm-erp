@@ -34,8 +34,11 @@ export type DecisionBarrido =
 const DIA = 86_400_000;
 /** Una llamada es «fresca» durante 3 días: el closer pega el link ese día o el siguiente. */
 const FRESCA = 3 * DIA;
-/** Entre un barrido de lo fresco y el siguiente. */
-export const ENTRE_FRESCOS = 30 * 60_000;
+/** Entre un barrido de lo fresco y el siguiente. Desde el 21/12 corre aunque nadie haya pegado un link: así la grabación entra
+    sola minutos después de la llamada y el QC la analiza (Juan: «apenas se termine una llamada ya se esté analizando»). */
+export const ENTRE_FRESCOS = 10 * 60_000;
+/** Lo que mira el barrido de lo fresco cuando no hay links pendientes: los últimos 2 días. */
+export const VENTANA_FRESCA = 2 * DIA;
 /** Entre un barrido de todo lo pendiente (lo que Fathom no mostró la vez anterior) y el siguiente. */
 export const ENTRE_COMPLETOS = 20 * 3600_000;
 
@@ -46,7 +49,9 @@ const ms = (iso: string | null) => (iso ? Date.parse(iso) : NaN);
     Ajustes) no espera a que toque. */
 export function decidirBarrido(e: EstadoBarrido, pendientes: { inicia: string }[], ahora: number, forzar = false): DecisionBarrido {
   if (e.cursor) return { accion: "seguir" };
-  if (pendientes.length === 0) return { accion: "nada", motivo: "sin-pendientes" };
+  const ultimoFrescoSolo = Math.max(ms(e.ultimoFresco) || 0, ms(e.ultimoCompleto) || 0);
+  const ultimosDias = { accion: "empezar" as const, tipo: "fresco" as const, desde: new Date(ahora - VENTANA_FRESCA).toISOString() };
+  if (pendientes.length === 0) return ahora - ultimoFrescoSolo >= ENTRE_FRESCOS ? ultimosDias : { accion: "nada", motivo: "esperando" };
   const inicios = pendientes.map((p) => Date.parse(p.inicia)).filter(Number.isFinite);
   const piso = ahora - 365 * DIA;
   const desdeDe = (xs: number[]) => new Date(Math.max(Math.min(...xs) - DIA, piso)).toISOString();
@@ -54,6 +59,8 @@ export function decidirBarrido(e: EstadoBarrido, pendientes: { inicia: string }[
   const ultimoCompleto = ms(e.ultimoCompleto), ultimoFresco = Math.max(ms(e.ultimoFresco) || 0, ultimoCompleto || 0);
   const tocaCompleto = forzar || !Number.isFinite(ultimoCompleto) || ahora - ultimoCompleto >= ENTRE_COMPLETOS;
   if (tocaCompleto && inicios.length) return { accion: "empezar", tipo: "completo", desde: desdeDe(inicios) };
-  if (frescas.length && (ahora - ultimoFresco >= ENTRE_FRESCOS)) return { accion: "empezar", tipo: "fresco", desde: desdeDe(frescas) };
+  if (ahora - ultimoFresco >= ENTRE_FRESCOS) {
+    return frescas.length ? { accion: "empezar", tipo: "fresco", desde: new Date(Math.min(Date.parse(desdeDe(frescas)), ahora - VENTANA_FRESCA)).toISOString() } : ultimosDias;
+  }
   return { accion: "nada", motivo: "esperando" };
 }

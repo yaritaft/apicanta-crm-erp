@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { decidirGrabacion, idDeShare, leerReunion, llamadaDe, llamadaDeLink, segundosDeEspera, type Grabacion, type LlamadaCandidata } from "./fathom";
+import { decidirGrabacion, idDeShare, leerReunion, llamadaDe, llamadaDeLink, MARGEN_MAIL_LEJOS, segundosDeEspera, type Grabacion, type LlamadaCandidata } from "./fathom";
 import { equiposDeVentas, leerEquipos } from "./fathom-equipos";
 import { desdeDelDiagnostico, diagnosticar, leerMiembrosDeFathom, type Diagnostico, type LlamadaDiag, type MiembroDiag, type PasadaPorEquipo } from "./fathom-diagnostico";
 
@@ -97,7 +97,7 @@ export async function guardarGrabacion(db: SupabaseClient, payload: unknown): Pr
     if (Number.isFinite(t)) {
       const [ll, eq] = await Promise.all([
         db.from("sesiones").select("id, email, inicia, anfitrion")
-          .gte("inicia", new Date(t - 4 * 3600_000).toISOString()).lte("inicia", new Date(t + 4 * 3600_000).toISOString()),
+          .gte("inicia", new Date(t - MARGEN_MAIL_LEJOS).toISOString()).lte("inicia", new Date(t + MARGEN_MAIL_LEJOS).toISOString()),
         db.from("equipo").select("nombre, email"),
       ]);
       if (ll.error) return { ok: false, guardada: false, sesionId: null, error: ll.error.message };

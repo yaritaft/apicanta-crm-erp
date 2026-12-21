@@ -163,7 +163,11 @@ test("Fathom: la grabación se ata a la llamada del invitado (no a la de otro) y
     { id: "ana-lejos", email: "ana@cliente.com", inicia: "2026-10-09T15:00:00Z", anfitrion: "Cami Ruiz" },
   ];
   assert.equal(llamadaDe(g as never, llamadas, [{ nombre: "Cami Ruiz", email: "closer@apicanta.com" }]), "la-de-ana");
-  assert.equal(llamadaDe({ ...g, invitados: [{ email: "closer@apicanta.com" }] } as never, llamadas, []), null, "una reunión interna no se ata a nada");
+  assert.equal(llamadaDe({ ...g, invitados: [{ email: "closer@apicanta.com" }, { email: "lili@apicanta.com" }] } as never, llamadas,
+    [{ nombre: "Cami Ruiz", email: "closer@apicanta.com" }, { nombre: "Lili Paz", email: "lili@apicanta.com" }]), null, "una reunión interna no se ata a nada");
+  assert.equal(llamadaDe({ ...g, invitados: [{ email: "closer@apicanta.com" }] } as never, llamadas, []), null, "sin invitados y grabada por alguien que no está en Equipo: no se adivina");
+  assert.equal(llamadaDe({ ...g, invitados: [{ email: "closer@apicanta.com" }] } as never, llamadas, [{ nombre: "Cami Ruiz", email: "closer@apicanta.com" }]), "otra-persona",
+    "Meet improvisado del closer a la hora de su turno (21/12)");
   assert.equal(decidirGrabacion({ sesionId: "s1", emparejadaPor: "a-mano" }, "s2").sesionId, "s1");
   assert.deepEqual(decidirGrabacion(null, null), { guardar: false, sesionId: null, por: null });
 });

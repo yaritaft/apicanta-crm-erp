@@ -82,10 +82,12 @@ test("la llamada que ya tiene pegado el link de la grabación la recibe aunque e
 test("una reunión sin llamada de Calendly (personal, interna o con otro mail) no se guarda: 200 para que Fathom no la reintente", async () => {
   const inicia = new Date(Date.now() - 3600000).toISOString();
   sembrar(inicia);
+  nube.nube.filas("equipo").push({ id: "eq_2", nombre: "Lili Paz", email: "lili@apicanta.com" });
+  /* 21/12: sin invitados, a la hora del turno del closer, es su llamada (Meet improvisado); fuera del turno, no. */
   const casos = [
-    reunion("rec_personal", [], inicia), reunion("rec_otro", ["otra@persona.com"], inicia),
-    reunion("rec_lejos", ["ana@cliente.com"], new Date(Date.parse(inicia) + 6 * 3600000).toISOString()),
-    reunion("rec_interna", ["cami@apicanta.com"], inicia),
+    reunion("rec_personal", [], new Date(Date.parse(inicia) + 2 * 3600000).toISOString()), reunion("rec_otro", ["otra@persona.com"], inicia),
+    reunion("rec_lejos", ["ana@cliente.com"], new Date(Date.parse(inicia) + 40 * 3600000).toISOString()),
+    reunion("rec_interna", ["lili@apicanta.com"], inicia),
   ];
   for (const c of casos) {
     const r = await enviar(JSON.stringify(c));
@@ -93,6 +95,14 @@ test("una reunión sin llamada de Calendly (personal, interna o con otro mail) n
     assert.deepEqual(await r.json(), { recibido: true, guardado: false });
   }
   assert.equal(graba().length, 0);
+});
+
+test("un Meet improvisado (sólo el closer anotado) a la hora de su turno se ata a esa llamada (21/12)", async () => {
+  const inicia = new Date(Date.now() - 3600000).toISOString();
+  sembrar(inicia);
+  const r = await enviar(JSON.stringify(reunion("rec_meet", [], new Date(Date.parse(inicia) + 10 * 60000).toISOString())));
+  assert.deepEqual(await r.json(), { recibido: true, guardado: true });
+  assert.equal(graba()[0].sesionId, "cal_A");
 });
 
 test("la grabación atada a mano no se desata sola: un aviso nuevo de la misma reunión no la cambia de llamada", async () => {

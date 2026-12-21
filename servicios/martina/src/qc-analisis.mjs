@@ -3,7 +3,7 @@
 
    La lógica NO está reescrita: src/qc-erp/ es src/lib/qc del ERP sin los tipos (scripts/armar-qc.mjs), así los prompts y las reglas
    tienen una sola fuente. Acá sólo está el ciclo:
-   - cada 15 min, hasta 2 grabaciones nuevas → análisis corto (qc_llamadas, estado «listo»);
+   - cada 5 min (antes 15), hasta 2 grabaciones nuevas → análisis corto (qc_llamadas, estado «listo»);
    - después, 1 informe largo por vuelta (~3 min) con su mensaje de Slack armado, que publica qc-slack.mjs;
    - desde el 08/12 corre con el plan Max de Juan en Sonnet 5.5 (motor-qc.mjs), sin costo por llamada; si falla, por la API;
    - cada informe va al cerebro como documento PRIVADO de Juan (test@apicanta.com y ceo@tumetamorfosis.com): el QC lo ve sólo él
@@ -16,7 +16,7 @@ import { pendientesQc, analizarGrabacion } from "./qc-erp/analizar.mjs";
 import { pendientesInforme, generarInformeLargo } from "./qc-erp/informe-largo.mjs";
 import { MOTOR_QC, logMotorQc } from "./motor-qc.mjs";
 
-const CADA_MS = 15 * 60_000;
+const CADA_MS = 5 * 60_000; /* 21/12: cada 5 min, para que la llamada se analice apenas entra la grabación (antes 15) */
 const POR_VUELTA = 2;
 const QUIENES_VEN = (process.env.QC_VEN || "test@apicanta.com,ceo@tumetamorfosis.com").split(",").map((x) => x.trim().toLowerCase()).filter(Boolean);
 const ERP = (process.env.QC_BASE_URL || config.erpUrl || "https://apicanta-erp.vercel.app").replace(/\/$/, "");
@@ -108,7 +108,7 @@ export function crearQcAnalisis({ log, cerebro }) {
       if (!config.tieneIA) return log("QC: sin clave de Claude, no analizo llamadas.");
       if (process.env.MARTINA_QC_ANALISIS === "0") return log("QC: apagado (MARTINA_QC_ANALISIS=0).");
       logMotorQc(log);
-      log(`QC: analizo las llamadas nuevas de los closers cada 15 min (${MOTOR_QC === "suscripcion" ? `suscripción de Claude, ${process.env.QC_MODELO}` : "API de Anthropic"}) y guardo los informes en el cerebro.`);
+      log(`QC: analizo las llamadas nuevas de los closers cada 5 min (${MOTOR_QC === "suscripcion" ? `suscripción de Claude, ${process.env.QC_MODELO}` : "API de Anthropic"}) y guardo los informes en el cerebro.`);
       setTimeout(vuelta, 3 * 60_000);
       setInterval(vuelta, CADA_MS);
     },

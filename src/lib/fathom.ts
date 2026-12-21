@@ -128,13 +128,21 @@ export function llamadaDeLink(
 
 export interface LlamadaCandidata { id: string; email?: string | null; inicia: string; anfitrion?: string | null }
 
+/* Por el mail del invitado: primero lo que empieza a menos de 4 horas y, si no hay, hasta 36 horas (21/12: la llamada con Milton
+   se hizo al otro día del turno de Calendly sin reagendarlo, y era una venta). */
 const MARGEN = 4 * 3600_000;
+export const MARGEN_MAIL_LEJOS = 36 * 3600_000;
+/* Sin invitados (un Meet armado en el momento: Santiago graba así todas): la llamada de ese closer que arranca a esa hora. */
+export const ANTES_DEL_TURNO = 15 * 60_000;
+export const DESPUES_DEL_TURNO = 45 * 60_000;
 const sinTildes = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
 const corto = (s: string) => sinTildes(s).split(/\s+/).slice(0, 2).join(" ");
 
-/** La llamada de Calendly de una grabación: la del invitado (por su correo,
-    sin contar los del equipo) que empieza a menos de 4 horas; si hay más de
-    una, la del closer que grabó y, si no, la más cercana en el tiempo. */
+/** La llamada de Calendly de una grabación:
+    - por el correo del invitado (sin contar los del equipo): la que empieza a menos de 4 horas o, si no hay, a menos de 36; si hay
+      más de una, la del closer que grabó y, si no, la más cercana en el tiempo;
+    - si la grabación no tiene invitados de afuera (Meet improvisado), la llamada del closer que grabó cuyo turno arranca entre 15
+      minutos después y 45 minutos antes de que empiece la grabación. */
 export function llamadaDe(
   g: Pick<Grabacion, "empieza" | "grabadaDesde" | "creadoEn" | "invitados" | "grabadoPor" | "grabadoPorNombre">,
   llamadas: LlamadaCandidata[],
@@ -145,15 +153,28 @@ export function llamadaDe(
   const internos = new Set(equipo.map((m) => (m.email ?? "").trim().toLowerCase()).filter(Boolean));
   if (g.grabadoPor) internos.add(g.grabadoPor.toLowerCase());
   const externos = new Set(g.invitados.map((i) => i.email?.toLowerCase() ?? "").filter((x) => x && !internos.has(x)));
-  if (externos.size === 0) return null;
   const quienGrabo = equipo.find((m) => g.grabadoPor && (m.email ?? "").trim().toLowerCase() === g.grabadoPor.toLowerCase())?.nombre
     ?? g.grabadoPorNombre ?? "";
-  const candidatas = llamadas
+  const esDeQuienGrabo = (a?: string | null) => Boolean(quienGrabo && a && corto(a) === corto(quienGrabo));
+  if (externos.size === 0) {
+    /* Sólo un Meet donde no hay nadie más anotado (ni del equipo: eso es una reunión interna) y grabado por alguien de Equipo. */
+    const otros = g.invitados.filter((i) => i.email && i.email.toLowerCase() !== (g.grabadoPor ?? "").toLowerCase());
+    const delEquipo = equipo.some((m) => g.grabadoPor && (m.email ?? "").trim().toLowerCase() === g.grabadoPor.toLowerCase());
+    if (otros.length || !delEquipo) return null;
+    const suyas = llamadas
+      .filter((l) => esDeQuienGrabo(l.anfitrion))
+      .map((l) => ({ l, desde: t - Date.parse(l.inicia) }))
+      .filter((x) => Number.isFinite(x.desde) && x.desde >= -ANTES_DEL_TURNO && x.desde <= DESPUES_DEL_TURNO)
+      .sort((a, b) => Math.abs(a.desde) - Math.abs(b.desde));
+    return suyas[0]?.l.id ?? null;
+  }
+  const porMail = llamadas
     .filter((l) => l.email && externos.has(l.email.trim().toLowerCase()))
     .map((l) => ({ l, delta: Math.abs(Date.parse(l.inicia) - t) }))
-    .filter((x) => Number.isFinite(x.delta) && x.delta <= MARGEN);
+    .filter((x) => Number.isFinite(x.delta) && x.delta <= MARGEN_MAIL_LEJOS);
+  const cerca = porMail.filter((x) => x.delta <= MARGEN);
+  const candidatas = cerca.length ? cerca : porMail;
   if (candidatas.length === 0) return null;
-  const esDeQuienGrabo = (a?: string | null) => Boolean(quienGrabo && a && corto(a) === corto(quienGrabo));
   candidatas.sort((a, b) => Number(esDeQuienGrabo(b.l.anfitrion)) - Number(esDeQuienGrabo(a.l.anfitrion)) || a.delta - b.delta);
   return candidatas[0].l.id;
 }
