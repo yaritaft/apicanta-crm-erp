@@ -28,7 +28,7 @@ import { useToast } from "@/components/ui/Toast";
 import { ChatEquipo } from "./ChatEquipo";
 import { BloqueServicio, FilaServicio } from "./FilaServicio";
 import { LinkParaAgendar } from "./LinkParaAgendar";
-import { LINK_1A1_LILI, LINK_1A1_NAHUEL } from "@/lib/links-uno-a-uno";
+import { LINK_1A1_LILI, LINK_1A1_NAHUEL, origenDeSesion } from "@/lib/links-uno-a-uno";
 import { FormSesionUnoAUno } from "./FormSesionUnoAUno";
 import { PausasAlumno } from "./PausasAlumno";
 import { BienvenidaAlumno } from "@/components/contratos/BienvenidaAlumno";
@@ -736,7 +736,7 @@ function HojaDeUnServicio({ e, p, f, venta, producto, conChat, reserva }: {
           : { tono: b.quedan ? "hs-chip--ok" : "", texto: b.quedan ? `Le ${b.quedan === 1 ? "queda" : "quedan"} ${b.quedan} de ${b.incluidas}` : `Tomó las ${b.incluidas}` };
         const sesion = (s: SesionUnoAUno) => (
           <FilaServicio key={s.id} icono={<CalendarCheck size={15} />} rotulo={formatoDia(s.fecha, hoy)}
-            detalle={[s.sesionId ? `Por Calendly${esDelMentor(s) && s.con !== "Mentor" ? `, con ${s.con}` : ""}${s.fecha > hoy ? " · todavía no pasó" : ""}` : "", s.notas].filter(Boolean).join(" · ") || undefined}>
+            detalle={[s.sesionId ? `Por ${origenDeSesion(s.sesionId)}${esDelMentor(s) && s.con !== "Mentor" ? `, con ${s.con}` : ""}${s.fecha > hoy ? " · todavía no pasó" : ""}` : "", s.notas].filter(Boolean).join(" · ") || undefined}>
             {s.grabacion ? <a className="link t-sm" href={s.grabacion} target="_blank" rel="noopener noreferrer">Grabación</a> : <span className="hs-guion">Sin grabación</span>}
             {puede && <Button sm variante="ghost" icono={<Pencil size={13} />} onClick={() => setFormSesion({ s })} aria-label={`Corregir la sesión del ${formatoDia(s.fecha, hoy)}`}>Editar</Button>}
           </FilaServicio>

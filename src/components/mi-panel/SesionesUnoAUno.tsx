@@ -21,7 +21,7 @@ export function SesionesUnoAUno({ sesiones, ahora }: { sesiones: SesionUnoAUnoQu
   return (
     <section className="mp-card mp-llamadas" aria-label="Tus sesiones 1 a 1">
       <div className="mp-cap-fila"><span className="mp-cap"><CalendarCheck size={14} aria-hidden /> Tus sesiones 1 a 1</span><span className="mp-cuenta">{sesiones.length}</span></div>
-      <span className="mp-nota" style={{ marginTop: 2 }}>Las que agendaron con vos por Calendly. Ya están en la ficha de cada alumno, en Bonos.</span>
+      <span className="mp-nota" style={{ marginTop: 2 }}>Las que agendaron con vos (por Calendly o Google Calendar). Ya están en la ficha de cada alumno, en Bonos.</span>
       <ul className="mp-llamadas__lista">
         {sesiones.map(({ sesion: s, alumno, numero, incluidas }) => {
           const esHoy = diaDeNegocio(s.inicia) === hoy;

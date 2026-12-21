@@ -5,7 +5,7 @@ import { acciones, fijarAcceso } from "@/lib/store";
 import { listasCs } from "@/lib/clientes-cs";
 import { LARGO_MAXIMO_DE_OPCION, listaConOpcionNueva, OPCIONES_MAXIMAS_POR_LISTA } from "@/lib/seguimiento";
 import { FOLLOW_UPS_POR_DEFECTO, grupoDeFollowUp, opcionesDeFollowUp } from "@/lib/opciones-follow-up";
-import { LINK_1A1_LILI, LINK_1A1_NAHUEL } from "@/lib/links-uno-a-uno";
+import { LINK_1A1_LILI, LINK_1A1_NAHUEL, origenDeSesion } from "@/lib/links-uno-a-uno";
 import type { EstadoApp } from "@/lib/types";
 
 /* Liliana, 21/12: «en vez de pedirte que se agregue determinada opción, que yo la pueda agregar fácilmente», y las seis que le
@@ -69,11 +69,20 @@ test("el Follow Up se puede ampliar desde los tres lugares donde se elige", () =
   assert.match(fichaCs, /agregarOpcionDeServicio\("followUps"/);
 });
 
-test("los links de 1 a 1: el de Nahuel llega solo (Calendly), el de Lili se anota a mano (Google Calendar)", () => {
+test("los links de 1 a 1: los dos llegan solos (Nahuel por Calendly, Lili por su Google Calendar conectado)", () => {
   assert.equal(LINK_1A1_NAHUEL.url, "https://calendly.com/nahuel-apicanta/sesion-1-a-1-nahuel");
   assert.equal(LINK_1A1_NAHUEL.llegaSolo, true);
   assert.equal(LINK_1A1_LILI.url, "https://calendar.app.google/7wHjMxK47Qwj4zf9A");
-  assert.equal(LINK_1A1_LILI.llegaSolo, false);
+  assert.equal(LINK_1A1_LILI.llegaSolo, true);
+  assert.equal(origenDeSesion("gcal:p:liliana@apicanta.com:abc"), "Google Calendar");
+  assert.equal(origenDeSesion("ses_123"), "Calendly");
+  assert.equal(origenDeSesion(undefined), null);
+  /* La base es la que las anota: el disparador de los eventos de Google y la guarda que no deja que una pestaña vieja las borre. */
+  const sql = readFileSync("supabase/sesiones-1a1-de-google.sql", "utf8");
+  assert.match(sql, /create trigger google_eventos_1a1_a_ficha after insert or update on public\.google_eventos/);
+  assert.match(sql, /'gcal:' \|\| e\.id/);
+  assert.match(sql, /calendly\\\.com/, "las de Calendly no entran dos veces");
+  assert.match(sql, /v->>'sesionId' like 'gcal:%'/, "la guarda también cuida las de Google");
   const ficha = readFileSync("src/components/ficha/HojaServicio.tsx", "utf8");
   assert.match(ficha, /<LinkParaAgendar link=\{LINK_1A1_NAHUEL\} \/>/);
   assert.match(ficha, /<LinkParaAgendar link=\{LINK_1A1_LILI\} \/>/);

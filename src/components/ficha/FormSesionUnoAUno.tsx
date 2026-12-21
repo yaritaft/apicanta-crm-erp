@@ -1,5 +1,6 @@
 "use client";
 
+import { origenDeSesion } from "@/lib/links-uno-a-uno";
 import React, { useState } from "react";
 import { Trash2 } from "lucide-react";
 import { Button, Field, Input, Select, Textarea } from "@/components/ui/ui";
@@ -68,7 +69,7 @@ export function FormSesionUnoAUno({ alumnoId, nombre, sesion, con, onCerrar }: {
         {/* Una de Calendly sale sola si se cancela allá (supabase/sesiones-1a1-y-avisos-de-resell.sql): acá no se borra, porque
             sigue agendada y la base la volvería a poner. */}
         {sesion?.sesionId ? (
-          <p className="t-sm t-subtle" style={{ gridColumn: "1 / -1", margin: 0 }}>Se agendó por Calendly: si se cancela allá, sale sola de la ficha.</p>
+          <p className="t-sm t-subtle" style={{ gridColumn: "1 / -1", margin: 0 }}>Se agendó por {origenDeSesion(sesion.sesionId)}: si se cancela allá, sale sola de la ficha.</p>
         ) : sesion && (
           <div style={{ gridColumn: "1 / -1" }}>
             <Button variante="ghost" sm icono={<Trash2 size={14} />} onClick={() => escribir(true)}>Borrar esta sesión</Button>
