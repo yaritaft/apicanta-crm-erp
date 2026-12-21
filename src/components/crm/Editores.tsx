@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { Check } from "lucide-react";
+import { Check, Plus } from "lucide-react";
 import { sinTildes } from "@/lib/crm";
 import { ofrecidas } from "@/lib/estados";
 import type { OpcionCrm } from "@/lib/types";
@@ -14,7 +14,7 @@ import { Chip, Flotante } from "./piezas";
    ================================================================== */
 
 export function SelectorOpciones({
-  ancla, opciones, valor, onElegir, onCerrar, inicial = "", ancho, cubrir, multiple,
+  ancla, opciones, valor, onElegir, onCerrar, inicial = "", ancho, cubrir, multiple, onCrear,
 }: {
   ancla: HTMLElement | null;
   opciones: OpcionCrm[];
@@ -28,6 +28,9 @@ export function SelectorOpciones({
   /* Se pueden tener varias a la vez: `valor` trae las elegidas separadas por coma, cada clic suma o saca una y la lista
      queda abierta (se cierra al hacer clic afuera). */
   multiple?: boolean;
+  /* Se puede sumar una opción que falta escribiéndola en el buscador (Liliana, 21/12: el Follow Up). Al final de la lista aparece
+     «Agregar "…" como opción nueva»; quien la recibe la guarda en la lista y la elige. */
+  onCrear?: (texto: string) => void;
 }) {
   const [q, setQ] = useState(inicial);
   const elegidas = multiple ? valor.split(",").map((x) => x.trim()).filter(Boolean) : [valor];
@@ -39,7 +42,12 @@ export function SelectorOpciones({
      que ya tenía la celda. */
   const [i, setI] = useState(() => (inicial ? 0 : Math.max(0, visibles.findIndex((o) => elegidas.includes(o.nombre)))));
   const listaRef = useRef<HTMLDivElement>(null);
-  const k = Math.min(i, Math.max(0, lista.length - 1));
+  const escrito = q.replace(/\s+/g, " ").trim();
+  const clave = (x: string) => sinTildes(x).replace(/[^a-z0-9]+/g, " ").trim();
+  /* Se ofrece si lo escrito no es ya una opción (sin mirar tildes ni mayúsculas). Va última, después de las que coinciden. */
+  const crear = onCrear && escrito && !visibles.some((o) => clave(o.nombre) === clave(escrito)) ? escrito : null;
+  const total = lista.length + (crear ? 1 : 0);
+  const k = Math.min(i, Math.max(0, total - 1));
 
   useEffect(() => {
     listaRef.current?.querySelector<HTMLElement>(`[data-i="${k}"]`)?.scrollIntoView({ block: "nearest" });
@@ -48,13 +56,13 @@ export function SelectorOpciones({
   return (
     <Flotante ancla={ancla} onCerrar={onCerrar} ancho={ancho} className="crm-selector" arriba={0} cubrir={cubrir}>
       <input
-        autoFocus className="crm-selector__buscar" placeholder="Encuentra una opción"
+        autoFocus className="crm-selector__buscar" placeholder={onCrear ? "Buscá o escribí una nueva" : "Encuentra una opción"}
         value={q} aria-label="Buscar una opción"
         onChange={(ev) => { setQ(ev.target.value); setI(0); }}
         onKeyDown={(ev) => {
-          if (ev.key === "ArrowDown") { ev.preventDefault(); setI(Math.min(k + 1, lista.length - 1)); }
+          if (ev.key === "ArrowDown") { ev.preventDefault(); setI(Math.min(k + 1, total - 1)); }
           else if (ev.key === "ArrowUp") { ev.preventDefault(); setI(Math.max(k - 1, 0)); }
-          else if (ev.key === "Enter") { ev.preventDefault(); if (lista[k]) onElegir(lista[k].nombre); }
+          else if (ev.key === "Enter") { ev.preventDefault(); if (lista[k]) onElegir(lista[k].nombre); else if (crear && onCrear) onCrear(crear); }
           else if (ev.key === "Tab") { ev.preventDefault(); onCerrar(); }
         }}
       />
@@ -73,8 +81,20 @@ export function SelectorOpciones({
           </div>
           </React.Fragment>
         ))}
-        {lista.length === 0 && <div className="crm-selector__vacio">Ninguna opción coincide</div>}
+        {lista.length === 0 && !crear && <div className="crm-selector__vacio">Ninguna opción coincide</div>}
+        {crear && onCrear && (
+          <div
+            data-i={lista.length} role="option" aria-selected={false}
+            className={`crm-selector__op crm-selector__crear${k === lista.length ? " crm-selector__op--activa" : ""}`}
+            onMouseEnter={() => setI(lista.length)}
+            onMouseDown={(ev) => { ev.preventDefault(); onCrear(crear); }}
+          >
+            <Plus size={14} aria-hidden />
+            <span>Agregar «{crear}» como opción nueva</span>
+          </div>
+        )}
       </div>
+      {onCrear && !escrito && <div className="crm-selector__pista">¿Falta una? Escribila arriba y se agrega.</div>}
     </Flotante>
   );
 }

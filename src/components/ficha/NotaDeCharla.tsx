@@ -216,7 +216,13 @@ export function NotaDeCharla({ e, contactoId, nombre, puedeContactar, onContacte
                 <label className="hk-label" htmlFor="nota-follow-up">Follow Up</label>
                 <Select id="nota-follow-up" value={followUp} placeholder="Sin definir" aria-label="Follow Up"
                   opciones={seguimiento.opciones}
-                  onChange={(ev) => { setFollowUp(ev.target.value); window.setTimeout(() => setI((x) => (x === 0 ? 1 : x)), 220); }} />
+                  onChange={(ev) => { setFollowUp(ev.target.value); window.setTimeout(() => setI((x) => (x === 0 ? 1 : x)), 220); }}
+                  onCrear={(t) => void acciones.agregarOpcionDeServicio("followUps", t).then((r) => {
+                    if (!r.ok) { toast(r.error, "err"); return; }
+                    setFollowUp(r.valor);
+                    if (r.nueva) toast(`«${r.valor}» ya es una opción del Follow Up, para todos`, "ok");
+                    window.setTimeout(() => setI((x) => (x === 0 ? 1 : x)), 220);
+                  })} />
               </div>
             </>
           )}

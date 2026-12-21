@@ -10,9 +10,9 @@ import type {
 } from "./types";
 import type { CampoOpcionesCrm, ChatLectura, ConfigSeguimiento, FotoPerfil, GrupoWppResumen, Resell, RevisionCv, SeguimientoAlumno, Testimonio } from "./types";
 import { lecturaAlLeer, recibidosAlLlegar } from "./chat-equipo";
-import { configSeguimiento, conDiasDeContacto, seguimientoVacio } from "./seguimiento";
+import { configSeguimiento, conDiasDeContacto, listaConOpcionNueva, seguimientoVacio } from "./seguimiento";
 import { hayQueAnotar, pasoDeCambio } from "./historial-seguimiento";
-import { resellNormal, retiroDelTestimonioAgendado, seguimientoCompleto, siguienteNumero, testimonioNormal } from "./clientes-cs";
+import { listasCs, resellNormal, retiroDelTestimonioAgendado, seguimientoCompleto, siguienteNumero, testimonioNormal } from "./clientes-cs";
 import { revisionCvNormal } from "./revision-cv";
 import type { BajaSoftware, ListasCs, PagadoPorFuera } from "./types";
 import { cierrePorFuera, tienePagadoPorFuera } from "./pagado-por-fuera";
@@ -2992,6 +2992,17 @@ export const acciones = {
     guardar({ ...e2, ajustes: { ...e2.ajustes, seguimiento: nueva }, actividad: lista });
     empujar({ tipo: "upsert", tabla: "actividad", filas: [nuevo] });
     return { ok: true };
+  },
+
+  /* Una opción nueva en una lista de Servicio, desde el desplegable donde se elige (Liliana, 21/12). Devuelve el valor a elegir:
+     el nuevo o, si ya estaba escrito de otra forma, el que había. */
+  async agregarOpcionDeServicio(clave: keyof ListasCs, texto: string): Promise<{ ok: true; valor: string; nueva: boolean } | { ok: false; error: string }> {
+    const listas = listasCs(snapshot().ajustes.seguimiento);
+    const r = listaConOpcionNueva(listas[clave], texto);
+    if (r.tipo === "no") return { ok: false, error: r.motivo };
+    if (r.tipo === "ya-esta") return { ok: true, valor: r.valor, nueva: false };
+    const g = await acciones.guardarListasServicio({ ...listas, [clave]: r.lista });
+    return g.ok ? { ok: true, valor: r.valor, nueva: true } : g;
   },
 
   configurarSeguimiento(cfg: ConfigSeguimiento): void {

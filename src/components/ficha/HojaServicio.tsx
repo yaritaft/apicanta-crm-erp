@@ -27,6 +27,8 @@ import { EnlaceDeReporte } from "@/components/cs/EnlaceDeReporte";
 import { useToast } from "@/components/ui/Toast";
 import { ChatEquipo } from "./ChatEquipo";
 import { BloqueServicio, FilaServicio } from "./FilaServicio";
+import { LinkParaAgendar } from "./LinkParaAgendar";
+import { LINK_1A1_LILI, LINK_1A1_NAHUEL } from "@/lib/links-uno-a-uno";
 import { FormSesionUnoAUno } from "./FormSesionUnoAUno";
 import { PausasAlumno } from "./PausasAlumno";
 import { BienvenidaAlumno } from "@/components/contratos/BienvenidaAlumno";
@@ -217,7 +219,7 @@ function HojaDeUnServicio({ e, p, f, venta, producto, conChat, reserva }: {
   const recomendaciones = useMemo(() => recomendacionesDadas(f.alumno.id, e.historialSeguimiento ?? []), [f.alumno.id, e.historialSeguimiento]);
   const cfg = configSeguimiento(e.ajustes.seguimiento);
   const filas = useMemo(() => filasClientes(e, hoy), [e, hoy]);
-  const { listas, opcionesDe, sugerenciasDe, guardar } = useEdicionCliente(filas, hoy);
+  const { listas, opcionesDe, sugerenciasDe, guardar, crearDe } = useEdicionCliente(filas, hoy);
   const permitidas = (soloMira ? SOLAPAS_DEL_CLOSER : SOLAPAS_SERVICIO).filter((s) => venta || s !== "pagos");
   const [solapa, setSolapa] = useSolapaServicio(conChat ? permitidas.filter((s) => s !== "chat") : permitidas);
   const solapasRef = useSolapasQueSeDeslizan(solapa);
@@ -268,7 +270,7 @@ function HojaDeUnServicio({ e, p, f, venta, producto, conChat, reserva }: {
           editor={editor} valor={valorEditableCliente(f, clave)} titulo={col.titulo} abierta={abierta}
           onAbrir={() => setEditando(clave)} onCerrar={() => setEditando((x) => (x === clave ? null : x))}
           onGuardar={(v) => guardar(f, clave, v)} opciones={opcionesDe(clave)} sugerencias={abierta ? sugerenciasDe(clave) : undefined}
-          vaciable={clave !== "estadoAlumno"} className="hs-editable"
+          vaciable={clave !== "estadoAlumno"} className="hs-editable" onCrear={crearDe(f, clave)}
         >
           {estaVacio(f, clave) ? (falta ? <span className="hs-vacio">Cargar</span> : <span className="hs-guion">—</span>) : contenidoCliente(clave, f, hoy)}
         </CeldaEditable>
@@ -746,6 +748,7 @@ function HojaDeUnServicio({ e, p, f, venta, producto, conChat, reserva }: {
               <FilaServicio icono={<CalendarClock size={15} />} rotulo="Se toman hasta" detalle="Dentro de los primeros 3 meses del programa; después se pierden">
                 {b.vencen ? <span className={`t-num${b.vencidas ? " hs-rojo" : ""}`}>{formatoDia(b.vencen, hoy)}</span> : <span className="hs-guion">Falta la fecha de inicio</span>}
               </FilaServicio>
+              <LinkParaAgendar link={LINK_1A1_NAHUEL} />
               {b.conMentor.map(sesion)}
               {puede && (
                 <div className="hs-pie-bloque">
@@ -754,6 +757,7 @@ function HojaDeUnServicio({ e, p, f, venta, producto, conChat, reserva }: {
               )}
             </BloqueServicio>
             <BloqueServicio titulo="Sesiones con Lili" extra={b.conOtros.length ? <span className="hs-chip">{b.conOtros.length} {b.conOtros.length === 1 ? "sesión" : "sesiones"}</span> : undefined}>
+              <LinkParaAgendar link={LINK_1A1_LILI} />
               {b.conOtros.length === 0 && <p className="hs-nada">Todavía no tuvo. Se anotan cuando hace falta un acompañamiento especial.</p>}
               {b.conOtros.map(sesion)}
               {puede && (

@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { CalendarDays, Check, ChevronLeft, ChevronRight, Search } from "lucide-react";
+import { CalendarDays, Check, ChevronLeft, ChevronRight, Plus, Search } from "lucide-react";
 
 const sinTildes = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
@@ -116,7 +116,7 @@ export interface OpcionSelect { valor: string; texto: string; grupo?: string }
 
 export function Desplegable({
   opciones, placeholder, error, value, onChange, disabled, autoFocus, id, name, style, className,
-  "aria-label": ariaLabel, "aria-labelledby": ariaLabelledby,
+  "aria-label": ariaLabel, "aria-labelledby": ariaLabelledby, onCrear,
 }: {
   opciones: readonly (string | OpcionSelect)[];
   placeholder?: string;
@@ -131,6 +131,9 @@ export function Desplegable({
   className?: string;
   "aria-label"?: string;
   "aria-labelledby"?: string;
+  /* Se puede sumar una opción que falta escribiéndola en el buscador (Liliana, 21/12: el Follow Up). Al final aparece
+     «Agregar "…" como opción nueva»; quien la recibe la guarda en su lista y la elige. */
+  onCrear?: (texto: string) => void;
 }) {
   const lista = useMemo<OpcionSelect[]>(() => {
     const xs = opciones.map((o) => (typeof o === "string" ? { valor: o, texto: o } : o));
@@ -148,7 +151,7 @@ export function Desplegable({
   const panel = useRef<HTMLDivElement>(null);
   const listaRef = useRef<HTMLDivElement>(null);
   const idLista = useId();
-  const conBuscador = lista.length > 8;
+  const conBuscador = lista.length > 8 || Boolean(onCrear);
 
   const visibles = useMemo(() => {
     /* Sin tildes ni mayúsculas: «modulo 4» encuentra «Módulo 4». */
@@ -156,8 +159,14 @@ export function Desplegable({
     return t ? lista.filter((o) => sinTildes(o.texto).includes(t) || Boolean(o.grupo && sinTildes(o.grupo).includes(t))) : lista;
   }, [lista, q]);
 
+  const escrito = q.replace(/\s+/g, " ").trim();
+  const claveDe = (x: string) => sinTildes(x).replace(/[^a-z0-9]+/g, " ").trim();
+  /* Se ofrece si lo escrito no es ya una opción (sin mirar tildes ni mayúsculas). Va última, después de las que coinciden. */
+  const crear = onCrear && claveDe(escrito) && !lista.some((o) => claveDe(o.texto) === claveDe(escrito)) ? escrito : null;
+  const total = visibles.length + (crear ? 1 : 0);
+
   const titulos = visibles.filter((o, i) => o.grupo && o.grupo !== visibles[i - 1]?.grupo).length;
-  const pos = usePosicion(boton, abierto, Math.min(visibles.length * 38 + titulos * 30 + (conBuscador ? 52 : 12), 340), 200);
+  const pos = usePosicion(boton, abierto, Math.min(total * 38 + titulos * 30 + (conBuscador ? 52 : 12) + (onCrear ? 34 : 0), 380), 200);
   const cerrar = useCallback(() => { setAbierto(false); setQ(""); }, []);
   const refs = useMemo(() => [boton, panel], []);
   useClicAfuera(abierto, refs, cerrar);
@@ -167,6 +176,12 @@ export function Desplegable({
     setQ("");
     setActiva(Math.max(0, lista.findIndex((o) => o.valor === valor)));
     setAbierto(true);
+  }
+
+  function crearla(texto: string) {
+    cerrar();
+    boton.current?.focus();
+    onCrear?.(texto);
   }
 
   function elegir(o: OpcionSelect) {
@@ -209,11 +224,11 @@ export function Desplegable({
   }
 
   function teclaPanel(ev: React.KeyboardEvent) {
-    if (ev.key === "ArrowDown") { ev.preventDefault(); setActiva((i) => Math.min(i + 1, visibles.length - 1)); }
+    if (ev.key === "ArrowDown") { ev.preventDefault(); setActiva((i) => Math.min(i + 1, total - 1)); }
     else if (ev.key === "ArrowUp") { ev.preventDefault(); setActiva((i) => Math.max(i - 1, 0)); }
     else if (ev.key === "Home") { ev.preventDefault(); setActiva(0); }
-    else if (ev.key === "End") { ev.preventDefault(); setActiva(visibles.length - 1); }
-    else if (ev.key === "Enter") { ev.preventDefault(); ev.stopPropagation(); const o = visibles[activa]; if (o) elegir(o); }
+    else if (ev.key === "End") { ev.preventDefault(); setActiva(total - 1); }
+    else if (ev.key === "Enter") { ev.preventDefault(); ev.stopPropagation(); const o = visibles[activa]; if (o) elegir(o); else if (crear) crearla(crear); }
     else if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); cerrar(); boton.current?.focus(); }
     else if (ev.key === "Tab") { cerrar(); }
   }
@@ -242,7 +257,7 @@ export function Desplegable({
               <div className="sel__buscar">
                 <Search size={15} />
                 <input
-                  value={q} placeholder="Buscar…" aria-label="Buscar opción"
+                  value={q} placeholder={onCrear ? "Buscá o escribí una nueva…" : "Buscar…"} aria-label="Buscar opción"
                   onChange={(ev) => { setQ(ev.target.value); setActiva(0); }}
                 />
               </div>
@@ -252,7 +267,7 @@ export function Desplegable({
               aria-activedescendant={visibles[activa] ? `${idLista}-${activa}` : undefined}
               aria-label={ariaLabel}
             >
-              {visibles.length === 0 && <div className="sel__vacio">Nada coincide</div>}
+              {visibles.length === 0 && !crear && <div className="sel__vacio">Nada coincide</div>}
               {visibles.map((o, i) => (
                 <React.Fragment key={`${o.valor}-${i}`}>
                 {o.grupo && o.grupo !== visibles[i - 1]?.grupo && <div className="sel__grupo" role="presentation">{o.grupo}</div>}
@@ -268,7 +283,20 @@ export function Desplegable({
                 </div>
                 </React.Fragment>
               ))}
+              {crear && (
+                <div
+                  id={`${idLista}-${visibles.length}`} data-i={visibles.length}
+                  role="option" aria-selected={false}
+                  className={`sel__opcion sel__crear${activa === visibles.length ? " sel__opcion--activa" : ""}`}
+                  onMouseEnter={() => setActiva(visibles.length)}
+                  onClick={() => crearla(crear)}
+                >
+                  <Plus size={15} aria-hidden />
+                  <span>Agregar «{crear}» como opción nueva</span>
+                </div>
+              )}
             </div>
+            {onCrear && !escrito && <div className="sel__pista">¿Falta una? Escribila arriba y se agrega.</div>}
           </div>
         </Panel>
       )}

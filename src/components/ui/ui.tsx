@@ -165,15 +165,17 @@ export function Textarea({ rows = 3, ...props }: React.TextareaHTMLAttributes<HT
 
 /* Desplegable propio (Campos.tsx) con la API del <select>: value,
    onChange(ev => ev.target.value), opciones y placeholder. */
-export function Select({ opciones, placeholder, error, ...props }: React.SelectHTMLAttributes<HTMLSelectElement> & {
-  opciones: readonly (string | { valor: string; texto: string })[]; placeholder?: string; error?: boolean;
+export function Select({ opciones, placeholder, error, onCrear, ...props }: React.SelectHTMLAttributes<HTMLSelectElement> & {
+  opciones: readonly (string | { valor: string; texto: string; grupo?: string })[]; placeholder?: string; error?: boolean;
+  /* Sumar una opción que falta escribiéndola en el buscador (ver Desplegable). */
+  onCrear?: (texto: string) => void;
 }) {
   return (
     <Desplegable
       opciones={opciones} placeholder={placeholder} error={error}
       value={props.value} onChange={props.onChange} disabled={props.disabled} autoFocus={props.autoFocus}
       id={props.id} name={props.name} style={props.style} className={props.className}
-      aria-label={props["aria-label"]} aria-labelledby={props["aria-labelledby"]}
+      aria-label={props["aria-label"]} aria-labelledby={props["aria-labelledby"]} onCrear={onCrear}
     />
   );
 }

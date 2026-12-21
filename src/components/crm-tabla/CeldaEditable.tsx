@@ -21,7 +21,7 @@ import type { OpcionCrm } from "@/lib/types";
 export const VACIAR = "Vaciar";
 
 export function CeldaEditable({
-  editor, valor, titulo, abierta, onAbrir, onCerrar, onGuardar, opciones, sugerencias, vaciable, ayuda, className, children, multiple,
+  editor, valor, titulo, abierta, onAbrir, onCerrar, onGuardar, opciones, sugerencias, vaciable, ayuda, className, children, multiple, onCrear,
 }: {
   editor: EditorColumna;
   /* Lo que hay, como texto para editar. */
@@ -37,6 +37,8 @@ export function CeldaEditable({
   vaciable?: boolean;
   /* Con opciones: se eligen varias (el valor es un texto separado por comas, y la lista queda abierta mientras se eligen). */
   multiple?: boolean;
+  /* Con opciones: se puede sumar una que falta escribiéndola (ver SelectorOpciones). Recibe el texto; guardar y elegir es suyo. */
+  onCrear?: (texto: string) => void;
   /* Lo que dice al pasar el mouse. */
   ayuda?: string;
   className?: string;
@@ -97,6 +99,7 @@ export function CeldaEditable({
             onGuardar(n === VACIAR ? "" : n); onCerrar();
           }}
           onCerrar={onCerrar}
+          onCrear={onCrear ? (t) => { onCrear(t); onCerrar(); } : undefined}
         />
       )}
       {abierta && editor === "largo" && (

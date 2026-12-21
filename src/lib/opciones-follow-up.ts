@@ -1,7 +1,7 @@
 /* Las opciones del Follow Up de los clientes y las recomendaciones del seguimiento, agrupadas como las pidió Liliana (21/12).
 
    Son más de 80 opciones: en el desplegable van por grupo (Hackear IT, Hackear AI, Hackear Biz, CV y LinkedIn, entrevistas,
-   resultados…) y con buscador. La lista que se usa es la de Ajustes → Servicio si alguien la cambió (lib/clientes-cs.ts → listasCs);
+   resultados…) y con buscador. Lili suma las que falten desde el mismo desplegable («Agregar … como opción nueva»). La lista que se usa es la de Ajustes → Servicio si alguien la cambió (lib/clientes-cs.ts → listasCs);
    esta es la de siempre. Una opción que alguien sume desde Ajustes y no esté acá cae en el grupo que diga su texto
    («Módulo 13 - Hackear IT» va a Hackear IT) o en «Otras»: nunca desaparece. */
 
@@ -22,6 +22,14 @@ export const GRUPOS_FOLLOW_UP: readonly GrupoDeOpciones[] = [
       "Take Home Challenge",
       /* Lili, 22/10: la reserva pagada por fuera de la app; mientras diga esto, no entra al seguimiento (lib/reservas.ts). */
       "Reserva",
+    ],
+  },
+  {
+    /* Lili, 21/12: «son follow up de hoy y se utilizan seguido». */
+    grupo: "Pausas y llamadas",
+    opciones: [
+      "Pausó la mentoría", "Retomó después de la pausa", "Inicia luego de la demora",
+      "Agendó llamada con el mentor", "Agendó llamada con el closer", "Agendó llamada con Lili",
     ],
   },
   { grupo: "Hackear IT", opciones: modulos(0, 12, "Hackear IT") },
@@ -82,6 +90,7 @@ export function grupoDeFollowUp(texto: string): string {
   if (/hackear biz$/.test(k)) return "Hackear Biz";
   if (/\b(cv|linkedin|likendin)\b/.test(k)) return "CV y LinkedIn";
   if (/entrevista/.test(k)) return "Procesos de entrevistas";
+  if (/\bpaus|\bdemora\b|\bagend\w* (una )?llamada\b/.test(k)) return "Pausas y llamadas";
   if (/resultado|caso de exito/.test(k)) return "Resultados y búsqueda laboral";
   if (/^modulo \d+$/.test(k)) return "Módulos sin programa";
   return GRUPO_OTRAS;

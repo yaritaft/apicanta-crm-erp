@@ -97,7 +97,7 @@ export function ClientesCs({ onNuevo }: { onNuevo: () => void }) {
   );
 
   /* ---------- Corregir en la celda (lo mismo que la ficha: cs/edicionCliente) ---------- */
-  const { opcionesDe, sugerenciasDe, guardar: guardarCelda } = useEdicionCliente(filas, hoy);
+  const { opcionesDe, sugerenciasDe, guardar: guardarCelda, crearDe } = useEdicionCliente(filas, hoy);
 
   /* ---------- Cada celda ---------- */
   const contenido = (clave: ClaveCliente, f: FilaCliente): React.ReactNode => contenidoCliente(clave, f, hoy);
@@ -149,7 +149,7 @@ export function ClientesCs({ onNuevo }: { onNuevo: () => void }) {
         editor={editor} valor={valorEditableCliente(f, clave)} titulo={titulo} abierta={abierta}
         onAbrir={() => setEditando({ id: f.id, clave })} onCerrar={() => setEditando((x) => (x?.id === f.id && x.clave === clave ? null : x))}
         onGuardar={(v) => guardarCelda(f, clave, v)} opciones={opcionesDe(clave)} sugerencias={abierta ? sugerenciasDe(clave) : undefined}
-        vaciable={clave !== "estadoAlumno"}
+        vaciable={clave !== "estadoAlumno"} onCrear={crearDe(f, clave)}
       >
         {contenido(clave, f)}
       </CeldaEditable>

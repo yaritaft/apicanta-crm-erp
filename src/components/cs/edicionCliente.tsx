@@ -97,7 +97,19 @@ export function useEdicionCliente(filas: readonly FilaCliente[], hoy: string) {
     });
   };
 
-  return { listas, opcionesDe, sugerenciasDe, guardar };
+  /* El Follow Up se puede ampliar desde el mismo desplegable (Liliana, 21/12): la opción nueva queda en la lista de Servicio para todos
+     y se elige en el alumno. Si ya estaba escrita de otra forma, se elige la que había. */
+  const crearDe = (f: FilaCliente, clave: ClaveCliente): ((texto: string) => void) | undefined => {
+    if (clave !== "followUp") return undefined;
+    return (texto) => {
+      void acciones.agregarOpcionDeServicio("followUps", texto).then((r) => {
+        if (!r.ok) { toast(r.error, "err"); return; }
+        guardar(f, clave, r.valor);
+      });
+    };
+  };
+
+  return { listas, opcionesDe, sugerenciasDe, guardar, crearDe };
 }
 
 /* El color de cada estado del contrato (lib/vigencia-contrato.ts): lo vencido sin definir es lo que hay que mirar. */

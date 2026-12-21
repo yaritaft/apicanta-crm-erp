@@ -62,6 +62,26 @@ export function listasPropias(l: unknown): Partial<ListasCs> | undefined {
   return Object.keys(out).length ? out : undefined;
 }
 
+/* Sumar una opción a una lista de Servicio desde el mismo desplegable (Liliana, 21/12: «en vez de pedirte que se agregue determinada
+   opción, que yo la pueda agregar fácilmente»). Si ya está escrita de otra forma («pauso mentoria» y «Pausó mentoría»), se usa la
+   que hay: no se duplica. */
+export type OpcionNueva =
+  | { tipo: "ya-esta"; valor: string }
+  | { tipo: "nueva"; valor: string; lista: string[] }
+  | { tipo: "no"; motivo: string };
+
+const claveDeOpcion = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+
+export function listaConOpcionNueva(lista: readonly string[], texto: string): OpcionNueva {
+  const valor = (texto ?? "").replace(/\s+/g, " ").trim();
+  if (!claveDeOpcion(valor)) return { tipo: "no", motivo: "Escribí la opción nueva." };
+  const igual = lista.find((x) => claveDeOpcion(x) === claveDeOpcion(valor));
+  if (igual) return { tipo: "ya-esta", valor: igual };
+  if (valor.length > LARGO_MAXIMO_DE_OPCION) return { tipo: "no", motivo: `Muy larga: hasta ${LARGO_MAXIMO_DE_OPCION} letras.` };
+  if (lista.length >= OPCIONES_MAXIMAS_POR_LISTA) return { tipo: "no", motivo: `La lista ya tiene ${OPCIONES_MAXIMAS_POR_LISTA} opciones: sacá alguna en Clientes → Más → Ajustar listas.` };
+  return { tipo: "nueva", valor, lista: [...lista, valor] };
+}
+
 /** La configuración que se usa: la de Ajustes, saneada, o la de siempre. */
 export function configSeguimiento(c?: Partial<ConfigSeguimiento> | null): ConfigSeguimiento {
   const cadencias = [...new Set((c?.cadencias ?? []).map((n) => Math.round(Number(n))).filter((n) => n >= 1 && n <= 365))]

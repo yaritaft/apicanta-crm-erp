@@ -500,6 +500,11 @@ a { color: inherit; text-decoration: none; }
 .sel__limpiar { flex: none; border: 0; border-top: 1px solid var(--border); background: transparent; color: var(--brand); font: inherit; font-size: 13px; font-weight: 600; padding: 10px 12px; text-align: left; cursor: pointer; }
 .sel__limpiar:hover { background: var(--surface-300); }
 .sel__vacio { padding: 10px; font-size: 13px; color: var(--ink-subtle); }
+/* «Agregar "…" como opción nueva» (Desplegable con onCrear): es una acción, va en el color de la acción. */
+.sel__crear { color: var(--brand); font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.sel__crear svg { flex: none; }
+.sel__crear.sel__opcion--activa { color: var(--brand); }
+.sel__pista { flex: none; padding: 8px 12px; border-top: 1px solid var(--border); font-size: 12px; color: var(--ink-subtle); }
 /* El título de un grupo de opciones (OpcionSelect.grupo): queda pegado arriba mientras se recorre su grupo. */
 .sel__grupo {
   position: sticky; top: -4px; z-index: 1; padding: 10px 10px 4px; background: var(--surface-100);
@@ -3446,6 +3451,10 @@ span.kpis__etiqueta:hover { color: var(--ink); text-decoration: none; }
 .crm-selector__op--activa { background: var(--crm-vista-activa); }
 .crm-selector__check { margin-left: auto; color: var(--crm-azul); flex: none; }
 .crm-selector__vacio { padding: 10px 12px; color: var(--crm-tinta-3); }
+/* Lo escrito se lee entero (no se corta con «…»): pasa a otro renglón. */
+.crm-selector__crear { color: var(--brand); font-weight: 600; font-size: 13px; height: auto; min-height: 38px; padding: 8px 12px; line-height: 1.35; overflow-wrap: anywhere; }
+.crm-selector__crear svg { flex: none; }
+.crm-selector__pista { flex: none; padding: 8px 12px; border-top: 1px solid var(--crm-linea); font-size: 12px; color: var(--crm-tinta-3); }
 /* El título de un grupo de opciones (OpcionCrm.grupo), pegado arriba mientras se recorre su grupo. */
 .crm-selector__grupo {
   position: sticky; top: 0; z-index: 1; padding: 10px 12px 4px; background: var(--crm-pop-fondo);

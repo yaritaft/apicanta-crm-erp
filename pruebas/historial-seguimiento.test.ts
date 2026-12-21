@@ -32,12 +32,17 @@ const DE_ANTES = [
   "No contesta", "Agendar para resell", "Roadmap", "Contenido Hackear AI", "Con entrevistas", "Caso de éxito", "No aplica recomendaciones",
   "Avanza lento", "Vio todo no tiene resultados", "Outboarding", "Reserva",
 ];
+/* Las que pidió Lili en un segundo mensaje del 21/12 (pruebas/follow-up-opcion-nueva.test.ts). */
+const PAUSAS_Y_LLAMADAS = [
+  "Pausó la mentoría", "Retomó después de la pausa", "Inicia luego de la demora",
+  "Agendó llamada con el mentor", "Agendó llamada con el closer", "Agendó llamada con Lili",
+];
 
 test("el Follow Up trae las 53 opciones que pidió Liliana y conserva todas las de antes, sin repetir", () => {
   const l = listasCs().followUps;
-  for (const x of [...PEDIDAS, ...DE_ANTES]) assert.ok(l.includes(x), x);
+  for (const x of [...PEDIDAS, ...DE_ANTES, ...PAUSAS_Y_LLAMADAS]) assert.ok(l.includes(x), x);
   assert.equal(PEDIDAS.length, 53);
-  assert.equal(l.length, PEDIDAS.length + DE_ANTES.length);
+  assert.equal(l.length, PEDIDAS.length + DE_ANTES.length + PAUSAS_Y_LLAMADAS.length);
   assert.equal(new Set(l.map((x) => x.toLowerCase())).size, l.length, "sin repetidas");
   assert.deepEqual([...FOLLOW_UPS_POR_DEFECTO], l);
 });
@@ -63,8 +68,9 @@ test("cada opción cae en su grupo, en el orden de los grupos; una opción nueva
   assert.equal(grupoDeFollowUp("Se encuentra con entrevistas técnicas"), "Procesos de entrevistas");
   assert.equal(grupoDeFollowUp("Envié contacto de Aldana"), "CV y LinkedIn");
   assert.equal(grupoDeFollowUp("Módulo 2"), "Módulos sin programa");
-  assert.equal(grupoDeFollowUp("PAUSO MENTORÍA"), GRUPO_OTRAS);
-  const op = opcionesDeFollowUp(listasCs().followUps, "PAUSO MENTORÍA");
+  assert.equal(grupoDeFollowUp("PAUSO MENTORÍA"), "Pausas y llamadas", "escrita como la escribió Lili, cae con las de pausas");
+  assert.equal(grupoDeFollowUp("LLAMÓ LA FAMILIA"), GRUPO_OTRAS);
+  const op = opcionesDeFollowUp(listasCs().followUps, "LLAMÓ LA FAMILIA");
   assert.equal(op.length, listasCs().followUps.length + 1, "el valor actual que no está en la lista se suma, al final");
   assert.equal(op[op.length - 1].grupo, GRUPO_OTRAS);
   const orden = [...GRUPOS_FOLLOW_UP.map((g) => g.grupo), GRUPO_OTRAS];
