@@ -245,6 +245,20 @@ export function listaDeCobros(lista: CobroContado[], nombres: NombresDeLista, mo
   };
 }
 
+/** Lo que se cuenta por cantidad (resells agendados, llamadas): cada uno con su nombre, todos (no se recortan: son pocos y
+ *  sirven para compararlos con la lista de otro), por el día de la llamada; y los que no cuentan, con el motivo. */
+export function listaDeAgendas(items: ItemDesglose[], moneda: Moneda, titulo: string, excluidos: ItemDesglose[] = []): ListaDesglose | undefined {
+  if (items.length === 0 && excluidos.length === 0) return undefined;
+  const porDia = (a: ItemDesglose, b: ItemDesglose) => t(a.fecha) - t(b.fecha) || a.cliente.localeCompare(b.cliente, "es");
+  return {
+    tipo: "agendas", titulo, moneda, total: items.length, items: [...items].sort(porDia).map(sinVacios),
+    ...(excluidos.length ? {
+      excluidos: [...excluidos].sort(porDia).slice(0, LIMITE_EXCLUIDOS).map(sinVacios),
+      totalExcluidos: excluidos.length,
+    } : {}),
+  };
+}
+
 /** Las ventas que entraron en lo medido (facturado, ventas cerradas). */
 export function listaDeVentas(ventas: Venta[], nombres: Pick<NombresDeLista, "servicio">, moneda: Moneda): ListaDesglose | undefined {
   if (ventas.length === 0) return undefined;

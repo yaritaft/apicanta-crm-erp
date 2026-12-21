@@ -14,7 +14,7 @@ import { grupoDeLinea } from "./equipo-por-tipo";
 import { fechaLarga, money, num, pct, tasaTexto } from "./format";
 import {
   conCorreccion, plataPaso, desgloseBono, desgloseDeudaQueEntra, desgloseDeudaQueSale, desgloseFijo, desgloseMedido, desglosePieza,
-  desgloseReversa, LIMITE_LISTA, listaDeCobros, listaDeItems, listaDeVentas, paso,
+  desgloseReversa, LIMITE_LISTA, listaDeAgendas, listaDeCobros, listaDeItems, listaDeVentas, paso,
   type CobroContado, type CobroExcluido, type Fuente, type PartesProfit,
 } from "./desglose";
 import { devolucionesDelMes, liquidadaEn, mesDeLiquidacion, reversasDeComision, type OpcionesDeReversas, type ParteReversa, type Reversa } from "./devoluciones";
@@ -699,6 +699,8 @@ const enRango = (iso: string | undefined, r: RangoMes) => {
    la cuenta, cuáles, y lo cobrado antes de restar el procesador. */
 interface Medido {
   valor: number; cuantos: string; n?: number; bruto?: number; cobros?: CobroContado[]; ventas?: Venta[];
+  /* Lo que se cuenta por cantidad (resells, llamadas): quiénes entraron y quiénes no, con el motivo (para la lista con nombres). */
+  agendas?: { titulo: string; items: ItemDesglose[]; excluidos: ItemDesglose[] };
   /* ConceptoPago.procesadoresDeTodas: lo que se quedaron los procesadores en TODAS las ventas de esos días (lo que se resta). */
   feesDeTodas?: number;
   /* Los cobros de esta persona que una regla dejó afuera, y por qué (para poder compararlos con otra lista). */
@@ -770,20 +772,38 @@ function medir(cx: Contexto, c: ConceptoPago, m: MiembroEquipo, r: RangoMes, her
       /* Agendadas: las que se reservaron en el mes (cuando entró la reserva),
          sin las canceladas. Hechas: las que se hicieron en el mes. */
       const utm = c.utmSource?.trim().toLowerCase();
-      let n = 0;
+      const items: ItemDesglose[] = [];
+      const excluidos: ItemDesglose[] = [];
       for (const s of cx.e.sesiones) {
-        if (b === "llamadas" ? s.estado === "cancelada" : s.estado !== "hecha") continue;
         if (!enRango(b === "llamadas" ? s.creadoEn : s.inicia, r)) continue;
         if (utm && (s.utm?.utm_source ?? "").trim().toLowerCase() !== utm) continue;
-        n++;
+        const it: ItemDesglose = { fecha: s.inicia, cliente: s.invitado?.trim() || "Sin nombre", closer: s.anfitrion, agendado: s.creadoEn, monto: 0 };
+        /* Las agendadas que se cancelaron se listan aparte (son las que se suelen contar de más a mano); las que no se
+           hicieron, en «hechas», no: son todas las demás de la agenda. */
+        if (b === "llamadas" ? s.estado === "cancelada" : s.estado !== "hecha") {
+          if (b === "llamadas") excluidos.push({ ...it, motivo: "Se canceló" });
+          continue;
+        }
+        items.push(it);
       }
-      return { valor: n, cuantos: "según la Agenda", n };
+      const n = items.length;
+      return { valor: n, cuantos: "según la Agenda", n, agendas: { titulo: b === "llamadas" ? "Las llamadas agendadas" : "Las llamadas hechas", items, excluidos } };
     }
     case "resells": {
       /* Los de la agenda de Customer Success, por el día de la llamada (lib/resells-agendados.ts: la misma cuenta que ve Lili). */
-      let n = 0;
-      for (const x of cx.e.resells ?? []) if (!x.cancelada && enRango(instanteDeAgenda(x), r)) n++;
-      return { valor: n, cuantos: "según la agenda de resells", n };
+      const items: ItemDesglose[] = [];
+      const excluidos: ItemDesglose[] = [];
+      for (const x of cx.e.resells ?? []) {
+        if (!enRango(instanteDeAgenda(x), r)) continue;
+        const it: ItemDesglose = {
+          fecha: instanteDeAgenda(x), cliente: x.nombre?.trim() || "Sin nombre", closer: x.closer || undefined,
+          agendado: x.agendadoEn ?? undefined, nota: x.casoDeExito ? "Testimonio" : undefined, monto: 0,
+        };
+        if (x.cancelada) excluidos.push({ ...it, motivo: "Se canceló: no cuenta" });
+        else items.push(it);
+      }
+      const n = items.length;
+      return { valor: n, cuantos: "según la agenda de resells", n, agendas: { titulo: "Los resells agendados", items, excluidos } };
     }
     default:
       return null;
@@ -956,7 +976,9 @@ function linea(
           fuente = {
             tipo: "medido", bruto: x.bruto, cuantos: x.n ?? 0,
             ...(x.feesDeTodas !== undefined ? { feesDeTodas: x.feesDeTodas } : {}),
-            lista: x.cobros ? listaDeCobros(x.cobros, nombresDeLista(cx), cx.base, x.excluidos) : x.ventas ? listaDeVentas(x.ventas, nombresDeLista(cx), cx.base) : undefined,
+            lista: x.cobros ? listaDeCobros(x.cobros, nombresDeLista(cx), cx.base, x.excluidos)
+              : x.ventas ? listaDeVentas(x.ventas, nombresDeLista(cx), cx.base)
+              : x.agendas ? listaDeAgendas(x.agendas.items, cx.base, x.agendas.titulo, x.agendas.excluidos) : undefined,
             ...(x.devoluciones ? { devoluciones: x.devoluciones, nDev: x.nDev ?? 0, crudo: x.crudo } : {}),
           };
         } else { falta = "Cargá la cantidad"; origen = "falta cargarla"; }
@@ -1004,6 +1026,10 @@ function linea(
           ? { vigencia: { desde: rm.desde.getDate(), hasta: rm.hasta.getDate(), mes: nombrePeriodo(cx.rango.clave) } }
           : {}),
       });
+      /* La lista con nombres dice también cuántos se suman del mes anterior: así «33 nombres» y «36» se entienden juntos. */
+      if (desglose.lista?.tipo === "agendas" && (vienen ?? 0) > 0) {
+        desglose.lista = { ...desglose.lista, vienen: { cantidad: vienen!, de: mesCorto(moverPeriodo(cx.rango.clave, -1)) } };
+      }
       break;
     }
   }
@@ -2152,6 +2178,10 @@ export function informeParaEnviar(p: PersonaLiquidada, periodo: string, corte?: 
     } else if (lista && lista.tipo === "ventas") {
       partes.push("", `${lista.titulo} (${lista.total}):`);
       for (const c of lista.items) partes.push(`• ${dia(c.fecha)} · ${c.cliente}${c.servicio ? ` · ${c.servicio}` : ""} · ${plata(c.monto, lista.moneda)}`);
+    } else if (lista && lista.tipo === "agendas") {
+      partes.push("", `${lista.titulo} (${lista.total}${lista.vienen ? ` + ${lista.vienen.cantidad} de ${lista.vienen.de}` : ""}):`);
+      lista.items.forEach((c, i) => partes.push(`${i + 1}. ${dia(c.fecha)} · ${c.cliente}${c.closer ? ` · ${c.closer}` : ""}${c.nota ? ` · ${c.nota}` : ""}`));
+      if (lista.excluidos?.length) partes.push(`No cuentan: ${lista.excluidos.map((c) => `${c.cliente} (${(c.motivo ?? "").split(":")[0].toLowerCase()})`).join(", ")}`);
     }
     partes.push("", `Lo que se paga por esto: ${plata(l.monto, l.moneda)}`);
     return partes.join("\n");

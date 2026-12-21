@@ -1952,11 +1952,16 @@ export interface ItemDesglose {
   ventaFecha?: string;
   /* Sólo en los que no cuentan (`excluidos`): por qué una regla lo dejó afuera. */
   motivo?: string;
+  /* Agendas (resells, llamadas): el día en que se reservó (la `fecha` es el de la llamada) y una aclaración corta («Testimonio»). */
+  agendado?: string;
+  nota?: string;
 }
 
 /* La lista corta: los más grandes, y cuántos faltan ver y cuánto suman. */
 export interface ListaDesglose {
-  tipo: "cobros" | "ventas";
+  /* «agendas»: lo que se cuenta por cantidad (resells agendados, llamadas), con el nombre de cada uno y sin montos (Aldana,
+     21/12: la liquidación decía «36» y Lili contaba 37, y sin los nombres no había cómo encontrar cuál faltaba). */
+  tipo: "cobros" | "ventas" | "agendas";
   titulo: string;
   /* La moneda de los montos de la lista: la del negocio. */
   moneda: Moneda;
@@ -1971,6 +1976,8 @@ export interface ListaDesglose {
      fecha. `totalExcluidos` es cuántos son en total (se guardan hasta 150). Sirve para comparar dos listas (los closers contra el director). */
   excluidos?: ItemDesglose[];
   totalExcluidos?: number;
+  /* Agendas de un tramo que acumula: los que se suman del mes anterior (lo que sobró de su tramo; no tienen nombre acá). */
+  vienen?: { cantidad: number; de: string };
 }
 
 export interface DesgloseLinea {

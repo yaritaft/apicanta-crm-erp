@@ -7,6 +7,7 @@ import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import { useEstado } from "@/lib/store";
 import { fecha, fechaLarga, num, tasaTexto } from "@/lib/format";
+import { diaDeNegocio } from "@/lib/dia-negocio";
 import { calcularLiquidacion, mesesDelRenglon, nombrePeriodo, plata, renglonDe } from "@/lib/honorarios";
 import { selloDeRegla } from "@/lib/reglas";
 import type { DesgloseLinea, ItemDesglose, LineaLiquidada, ListaDesglose, PasoDesglose } from "@/lib/types";
@@ -75,6 +76,102 @@ function CuentaDelDesglose({ pasos }: { pasos: PasoDesglose[] }) {
         </tbody>
       </table>
     </div>
+  );
+}
+
+/* Lo que se cuenta por cantidad (resells agendados, llamadas): el nombre de cada uno, el día de la llamada, el closer y cuándo
+   se reservó, para compararlo con otra lista (Aldana, 21/12: la liquidación decía 36, Lili contaba 37 y no había cómo ver cuál
+   faltaba). Los cancelados van aparte, con el motivo: suelen ser los que se cuentan de más a mano. */
+function ListaDeAgendas({ lista }: { lista: ListaDesglose }) {
+  const toast = useToast();
+  const [verExcluidos, setVerExcluidos] = useState(false);
+  const excluidos = lista.excluidos ?? [];
+  const conAgendado = lista.items.some((x) => x.agendado) || excluidos.some((x) => x.agendado);
+  const dia = (iso?: string) => (iso ? fecha(iso) : "—");
+  const fila = (x: ItemDesglose, i: number, conMotivo = false) => (
+    <tr key={i}>
+      <td className="liq-lista__num liq-lista__num--chico">{i + 1}</td>
+      <td className="liq-lista__fecha">{dia(x.fecha)}</td>
+      <td className="liq-lista__quien">
+        <span>{x.cliente}</span>
+        {x.nota && <span className="liq-lista__sub">{x.nota}</span>}
+      </td>
+      <td className="liq-lista__txt">{x.closer ?? "—"}</td>
+      {conAgendado && <td className="liq-lista__fecha">{dia(x.agendado)}</td>}
+      {conMotivo && <td className="liq-lista__motivo">{x.motivo}</td>}
+    </tr>
+  );
+  /* Para pegar en una planilla al lado de la de Lili: una línea por llamada, separada por tabulaciones. */
+  async function copiar(filas: ItemDesglose[], que: string, conMotivo = false) {
+    const lineas = [["N°", "Día de la llamada", "Nombre", "Closer", "Agendado el", "Nota", ...(conMotivo ? ["Por qué no cuenta"] : [])].join("\t")];
+    filas.forEach((x, i) => lineas.push([String(i + 1), diaDeNegocio(x.fecha), x.cliente, x.closer ?? "", x.agendado ? diaDeNegocio(x.agendado) : "", x.nota ?? "", ...(conMotivo ? [x.motivo ?? ""] : [])].join("\t")));
+    try { await navigator.clipboard.writeText(lineas.join("\n")); toast(`Copiados ${filas.length} ${que}: pegalos en una planilla.`); }
+    catch { toast("No pude copiar. Probá de nuevo.", "err"); }
+  }
+  const encabezado = (conMotivo = false) => (
+    <thead>
+      <tr>
+        <th scope="col" className="liq-lista__num">#</th>
+        <th scope="col">Llamada</th>
+        <th scope="col">Nombre</th>
+        <th scope="col">Closer</th>
+        {conAgendado && <th scope="col">Agendado el</th>}
+        {conMotivo && <th scope="col">Por qué no cuenta</th>}
+      </tr>
+    </thead>
+  );
+  const v = lista.vienen;
+  return (
+    <section className="stack-2" aria-label={lista.titulo}>
+      <div className="row-wrap" style={{ justifyContent: "space-between" }}>
+        <h4 className="t-label">{lista.titulo} ({lista.total})</h4>
+        {lista.items.length > 0 && (
+          <Button sm variante="ghost" icono={<Copy size={14} />} onClick={() => copiar(lista.items, lista.items.length === 1 ? "nombre" : "nombres")}>Copiar la lista</Button>
+        )}
+      </div>
+      {lista.items.length > 0 ? (
+        <div className="desglose__tabla desglose__tabla--larga">
+          <table className="liq-lista">
+            {encabezado()}
+            <tbody>
+              {lista.items.map((x, i) => fila(x, i))}
+              <tr className="liq-lista__resto liq-lista__total">
+                <td />
+                <td />
+                <td>{v ? `${lista.total} con nombre + ${v.cantidad} que ${v.cantidad === 1 ? "viene" : "vienen"} de ${v.de} = ${lista.total + v.cantidad}` : `Total · ${lista.total}`}</td>
+                <td />
+                {conAgendado && <td />}
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <p className="t-sm t-subtle">Ninguno cuenta este mes.</p>
+      )}
+      {v && (
+        <p className="t-sm t-subtle">
+          Los {v.cantidad} de {v.de} son lo que sobró de su tramo (no llegaron a completar otro): se suman al número, no a esta lista.
+        </p>
+      )}
+      {excluidos.length > 0 && (
+        <div className="stack-2">
+          <div className="row-wrap">
+            <Button sm variante="ghost" onClick={() => setVerExcluidos((x) => !x)}>
+              {verExcluidos ? "Ocultar los que no cuentan" : `Ver ${lista.totalExcluidos === 1 ? "el que no cuenta" : `los ${lista.totalExcluidos ?? excluidos.length} que no cuentan`}, y por qué`}
+            </Button>
+            {verExcluidos && <Button sm variante="ghost" icono={<Copy size={14} />} onClick={() => copiar(excluidos, "que no cuentan", true)}>Copiar los que no cuentan</Button>}
+          </div>
+          {verExcluidos && (
+            <div className="desglose__tabla desglose__tabla--larga">
+              <table className="liq-lista">
+                {encabezado(true)}
+                <tbody>{excluidos.map((x, i) => fila(x, i, true))}</tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -269,7 +366,7 @@ function ContenidoDelDesglose({ d, monto }: { d: DesgloseLinea; monto?: number }
         </div>
       )}
 
-      {d.lista && <ListaDeLoQueEntro lista={d.lista} />}
+      {d.lista && (d.lista.tipo === "agendas" ? <ListaDeAgendas lista={d.lista} /> : <ListaDeLoQueEntro lista={d.lista} />)}
 
       {d.avisos && d.avisos.length > 0 && (
         <section className="stack-2" aria-label="Para tener en cuenta">

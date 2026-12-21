@@ -143,7 +143,8 @@ test("200 escenarios al azar: en todos los renglones la cuenta cierra exactament
         const cierra = d.correccion ? d.correccion.cuentaDaba : l.monto;
         assert.equal(resultadoDelDesglose(d), cierra, donde);
         if (d.correccion) { corregidos++; assert.ok(l.corregido, donde); }
-        if (d.lista) { conLista++; assert.ok(d.lista.items.length <= 10 && d.lista.total >= d.lista.items.length, donde); }
+        /* Cobros y ventas: los 10 más grandes. Lo que se cuenta por cantidad (agendas): todos, con nombre. */
+        if (d.lista) { conLista++; assert.ok(d.lista.tipo === "agendas" ? d.lista.items.length === d.lista.total : d.lista.items.length <= 10 && d.lista.total >= d.lista.items.length, donde); }
         if (d.pasos.some((x) => x.texto.startsWith("Ajuste de centavos"))) conAjuste++;
         if (d.avisos?.includes("El mes dio pérdida: no hay profit para repartir.")) conPerdida++;
         for (const x of d.pasos) assert.ok(Number.isFinite(x.valor), donde);

@@ -322,7 +322,10 @@ test("tramo de llamadas: cuántas hubo, los tramos completos y lo que sobra", ()
   ]);
   assert.equal(pasoDe(l, "Llamadas agendadas").texto, "Llamadas agendadas en el mes con utm_source Resell");
   assert.equal(pasoDe(l, "Tramos completos").nota, "Sobran 2: un tramo incompleto no paga");
-  assert.equal(l.desglose!.lista, undefined);
+  /* Aldana (21/12): un número que se cuenta trae a quiénes contó; la cancelada, aparte con el motivo. */
+  assert.equal(l.desglose!.lista!.tipo, "agendas");
+  assert.equal(l.desglose!.lista!.total, 17);
+  assert.deepEqual(l.desglose!.lista!.excluidos!.map((x) => x.motivo), ["Se canceló"]);
 });
 
 test("tramo con la cantidad cargada a mano: lo dice, y la cuenta sale de ese número", () => {
