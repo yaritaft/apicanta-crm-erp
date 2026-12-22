@@ -181,7 +181,7 @@ function filtros(c: ConceptoPago, e: Catalogos, hermanos?: ConceptoPago[]): stri
     if (nombres.length) out.push(`restando antes la comisión de ${nombres.join(" y ")}`);
   }
   /* El profit es el resultado operativo: lo que se lleva el CEO se resta después. Aldana preguntó si entraba. */
-  if (c.base === "profit") out.push("antes de los honorarios del CEO");
+  if (c.base === "profit") out.push("con los reembolsos a clientes ya descontados", "antes de los honorarios del CEO");
   return out;
 }
 
@@ -830,7 +830,7 @@ function medidoTexto(b: BaseMedicion, valor: number, base: Moneda, unidad?: stri
 /* El profit del mes y las partes con las que se armó (para el desglose). */
 /* `costos`: todo lo que le resta el mes a lo cobrado (devoluciones, procesadores, comisiones, costos directos,
    gastos operativos y los sueldos de esta liquidación): lo cobrado menos el profit. Es la base del profit propio. */
-interface Profit { profit: number; parte: number; partes?: PartesProfit; costos?: number }
+interface Profit { profit: number; parte: number; partes?: PartesProfit; costos?: number; devueltos?: Devolucion[] }
 /* Lo que se resta de un profit propio antes del porcentaje: la comisión de otro, con su nombre. */
 type DescuentoProfit = { nombre: string; monto: number };
 
@@ -847,6 +847,33 @@ const nombresDeLista = (cx: Contexto) => ({
     ? (v.embudoId ? cx.e.embudos.find((x) => x.id === v.embudoId)?.nombre ?? "Estrategia borrada" : "Sin estrategia")
     : undefined,
 });
+
+/** Los reembolsos del mes, uno por uno, para quien cobra del profit. Restan todos (son un costo del mes, también los de ventas que no le
+ *  suman): en ésos se dice por qué la venta no está entre las suyas. */
+function reembolsosParaElDesglose(cx: Contexto, c: ConceptoPago, m: MiembroEquipo, devueltos: Devolucion[] | undefined): ItemDesglose[] {
+  const nombres = nombresDeLista(cx);
+  return (devueltos ?? []).map((d) => {
+    const v = d.ventaId ? cx.ventas.get(d.ventaId) : undefined;
+    const ver = c.profitPropio && v ? veredicto(cx, c, m, v) : undefined;
+    return {
+      fecha: d.fecha, cliente: v?.contactoNombre?.trim() || "Reembolso sin venta", servicio: nombres.servicio(v?.productoId),
+      procesador: nombres.procesador(d.procesadorId), monto: r2(d.monto), nota: ver && !ver.cuenta ? ver.motivo : undefined,
+    };
+  });
+}
+
+/** Quiénes cobran un % del profit ese día: a ellos también les baja la comisión cuando se reembolsa una venta (lo devuelto es un costo del
+ *  mes), aunque no se les revierta con una línea propia como al closer y al director. Lo dice el cuadro donde se carga el reembolso. */
+export function cobranDelProfit(e: Pick<EstadoApp, "honorarios" | "equipo">, dia: string): { miembroId: ID; nombre: string; tasa: number }[] {
+  const d = dia.slice(0, 10);
+  return e.honorarios.flatMap((h) => {
+    const m = e.equipo.find((x) => x.id === h.miembroId);
+    if (!m || (!m.activo && !m.hasta) || (m.hasta && m.hasta.slice(0, 10) < d)) return [];
+    const c = h.conceptos.find((x) => x.tipo === "porcentaje" && x.base === "profit" && (x.tasa ?? 0) > 0
+      && (!x.desde || x.desde.slice(0, 10) <= d) && (!x.hasta || x.hasta.slice(0, 10) >= d));
+    return c ? [{ miembroId: m.id, nombre: m.nombre, tasa: c.tasa! }] : [];
+  }).sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+}
 
 /** El % que le toca este mes a una comisión con escala, con el cierre del que sale; undefined si es un % fijo. Se mira el mes entero
  *  (hasta el corte, si lo hay) aunque la regla haya empezado a mitad de mes: es la misma cuenta que hace Finanzas cobro por cobro. */
@@ -934,6 +961,8 @@ function linea(
       let origen = "";
       /* De dónde salió lo medido, para el desglose. */
       let fuente: Fuente = { tipo: "falta" };
+      /* Lo que se reembolsó en el mes le baja el profit: se nombra a cada uno, no sólo el total. */
+      const devueltos = b === "profit" && entrada?.cantidad === undefined ? reembolsosParaElDesglose(cx, c, m, prof?.devueltos) : [];
       if (entrada?.cantidad !== undefined) {
         valor = entrada.cantidad;
         origen = "cargado a mano";
@@ -955,6 +984,7 @@ function linea(
           ...(x?.cobros ? { lista: listaDeCobros(x.cobros, nombresDeLista(cx), cx.base, x.excluidos) } : {}),
           costos: r2(prof.costos), imputado, costosImputados, descuentos, crudo,
           ...(prof.partes ? { partes: prof.partes } : {}),
+          ...(devueltos.length ? { devueltos } : {}),
           ...(cx.corte ? { corte: `${cx.corte.getFullYear()}-${String(cx.corte.getMonth() + 1).padStart(2, "0")}-${String(cx.corte.getDate()).padStart(2, "0")}` } : {}),
           ...(parcial ? { dias: { dias: vig.dias, diasMes: vig.diasMes } } : {}),
           ...(inicioDeVentas(c) ? { soloVentasDesde: inicioDeVentas(c) } : {}),
@@ -968,7 +998,7 @@ function linea(
           : parte < 1
             ? `el ${pct(parte * 100, 0)} de ${plata(p.profit, cx.base)}: lo demás es de ventas excluidas de marketing`
             : "el resultado operativo del mes";
-        fuente = { tipo: "profit", profit: p.profit, parte, partes: p.partes };
+        fuente = { tipo: "profit", profit: p.profit, parte, partes: p.partes, ...(devueltos.length ? { devueltos } : {}) };
       } else {
         const x = medir(cx, c, m, rm, hermanos);
         if (x) {
@@ -983,6 +1013,7 @@ function linea(
           };
         } else { falta = "Cargá la cantidad"; origen = "falta cargarla"; }
       }
+      if (devueltos.length) origen += `, con ${cant(devueltos.length, "reembolso", "reembolsos")} por ${plata(r2(devueltos.reduce((a, x) => a + x.monto, 0)), cx.base)} ya descontados`;
       if ((parcial || recortada) && b !== "manual" && b !== "profit" && entrada?.cantidad === undefined) {
         origen = `${origen}, del ${rm.desde.getDate()} al ${rm.hasta.getDate()}`;
       }
@@ -1882,6 +1913,7 @@ export function calcularLiquidacion(e: EstadoApp, periodo: string, liq?: Liquida
     profit, parte: parteMarketing(e, rangoMedido),
     /* Lo cobrado menos el profit: todo lo que le resta el mes (devoluciones incluidas). */
     costos: r2(pyl.cobrado - profit),
+    devueltos: devolucionesDelMes(e, rangoMedido),
     partes: {
       cash: r2(pyl.cobrado), ...(pyl.devoluciones > 0 ? { devoluciones: r2(pyl.devoluciones) } : {}),
       procesadores: r2(pyl.feesProcesador), comisiones: r2(pyl.comisionCloser + pyl.comisionDirector),
@@ -2182,6 +2214,12 @@ export function informeParaEnviar(p: PersonaLiquidada, periodo: string, corte?: 
       partes.push("", `${lista.titulo} (${lista.total}${lista.vienen ? ` + ${lista.vienen.cantidad} de ${lista.vienen.de}` : ""}):`);
       lista.items.forEach((c, i) => partes.push(`${i + 1}. ${dia(c.fecha)} · ${c.cliente}${c.closer ? ` · ${c.closer}` : ""}${c.nota ? ` · ${c.nota}` : ""}`));
       if (lista.excluidos?.length) partes.push(`No cuentan: ${lista.excluidos.map((c) => `${c.cliente} (${(c.motivo ?? "").split(":")[0].toLowerCase()})`).join(", ")}`);
+    }
+    const dev = d?.reembolsos;
+    if (dev) {
+      partes.push("", `Reembolsos a clientes, ya descontados adentro de los costos (${dev.items.length}):`);
+      for (const c of dev.items) partes.push(`• ${dia(c.fecha)} · ${c.cliente}${c.servicio ? ` · ${c.servicio}` : ""} · −${plata(c.monto, dev.moneda)}`);
+      partes.push(`Total: −${plata(dev.total, dev.moneda)}${dev.baja !== undefined ? ` (son ${plata(dev.baja, dev.moneda)} menos de comisión)` : ""}`);
     }
     partes.push("", `Lo que se paga por esto: ${plata(l.monto, l.moneda)}`);
     return partes.join("\n");

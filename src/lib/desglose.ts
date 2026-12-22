@@ -313,7 +313,7 @@ export type Fuente =
   | { tipo: "mano" }
   /* Nada que medir y nada cargado: el renglón queda en cero. */
   | { tipo: "falta" }
-  | { tipo: "profit"; profit: number; parte: number; partes?: PartesProfit }
+  | { tipo: "profit"; profit: number; parte: number; partes?: PartesProfit; devueltos?: ItemDesglose[] }
   /* El profit de lo suyo (ConceptoPago.profitPropio): sus ingresos menos la parte de los costos de la empresa. */
   | {
     tipo: "profit-propio";
@@ -331,6 +331,8 @@ export type Fuente =
     soloVentasDesde?: string;
     /* De qué están hechos los costos del mes (para listarlos y decir qué no entra). */
     partes?: PartesProfit;
+    /* Los reembolsos del mes, uno por uno: ya están adentro de los costos. */
+    devueltos?: ItemDesglose[];
     /* Con fecha de corte: el último día que cuenta (aaaa-mm-dd), para que se compare con los totales del mes entero. */
     corte?: string;
   }
@@ -553,6 +555,21 @@ function avisosDeEscala(x: NonNullable<ArgsMedido["escala"]>): string[] {
   return out;
 }
 
+/** Los reembolsos del mes que le bajan la comisión a quien cobra del profit, con lo que le bajan: su % de lo devuelto (en la parte de los
+ *  costos que se le imputa). Con el profit en cero o cargado a mano no le bajan nada: se listan igual, sin ese monto. */
+function reembolsosDelProfit(a: ArgsMedido): DesgloseLinea["reembolsos"] {
+  const f = a.fuente;
+  if ((f.tipo !== "profit" && f.tipo !== "profit-propio") || !f.devueltos?.length) return undefined;
+  const total = r2(f.devueltos.reduce((s, x) => s + x.monto, 0));
+  const imputado = f.tipo === "profit-propio" ? f.imputado : f.parte;
+  const tasa = a.tipo === "porcentaje" && a.valor > 0 && a.tasa ? a.tasa : undefined;
+  return {
+    moneda: a.monedaBase, total, items: [...f.devueltos].sort((x, y) => t(x.fecha) - t(y.fecha)).map(sinVacios),
+    ...(imputado < 1 ? { imputado } : {}),
+    ...(tasa ? { tasa, baja: r2(total * imputado * tasa) } : {}),
+  };
+}
+
 export function desgloseMedido(a: ArgsMedido): DesgloseLinea {
   const B = a.monedaBase;
   const avisos: string[] = [];
@@ -605,8 +622,10 @@ export function desgloseMedido(a: ArgsMedido): DesgloseLinea {
   }
   pasos.push(plataPaso("igual", "Monto del mes", a.monto, a.moneda));
 
+  const reembolsos = reembolsosDelProfit(a);
   return {
     regla: a.regla, moneda: a.moneda, pasos,
+    ...(reembolsos ? { reembolsos } : {}),
     ...((f.tipo === "medido" || f.tipo === "profit-propio") && f.lista ? { lista: f.lista } : {}),
     ...(avisos.length ? { avisos } : {}),
   };

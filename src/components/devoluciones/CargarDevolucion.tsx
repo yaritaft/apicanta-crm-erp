@@ -26,7 +26,8 @@ import {
 import { escribirMonto, leerMonto } from "@/lib/gastos";
 import { diaDeNegocio } from "@/lib/dia-negocio";
 import { cuentaEnLaCajaDeHoy } from "@/lib/caja";
-import { fechaLarga, money } from "@/lib/format";
+import { fechaLarga, money, tasaTexto } from "@/lib/format";
+import { cobranDelProfit } from "@/lib/honorarios";
 import { nombrePeriodo, periodoDeFecha } from "@/lib/periodos";
 import { esCuentaEnPesos } from "@/lib/reporteFinanciera";
 import { movimientoDelReembolso, ventaDelReembolso } from "@/lib/reembolsos";
@@ -201,6 +202,8 @@ function Formulario({ pedido }: { pedido: PedidoDevolucion }) {
   const mesVenta = venta ? nombrePeriodo(periodoDeFecha(venta.fecha)) : "";
   const cuenta = cuentaElegida?.nombre;
   const revierte = efecto && !efecto.sinDescuento ? efecto.partes.filter((p) => p.reversa > 0) : [];
+  /* A quien cobra del profit (tráfico, socio) también le baja la comisión, por los costos del mes. Lo ve quien puede ver lo que cobra cada uno. */
+  const delProfit = useMemo(() => cobranDelProfit(e, diaDeNegocio(fechaIso)), [e, fechaIso]);
   const totalRevierte = revierte.reduce((a, p) => a + p.reversa, 0);
 
   function guardar() {
@@ -366,12 +369,20 @@ function Formulario({ pedido }: { pedido: PedidoDevolucion }) {
     </li>
   ) : null;
 
+  const notaDelProfit = efecto && delProfit.length > 0 ? (
+    <li>
+      {efecto.sinDescuento ? "A quienes cobran del profit sí les baja" : "También les baja a quienes cobran del profit"}:{" "}
+      {delProfit.map((p, i) => <span key={p.miembroId}>{i ? " · " : ""}{p.nombre} <b className="t-num">({tasaTexto(p.tasa)})</b></span>)}.
+      {" "}Los {M(montoNum)} entran solos en los costos de {mes}: no hay que descontárselos a mano.
+    </li>
+  ) : null;
+
   const cajaDeHoy = (
     <div className="devol-efecto" role="note">
       <Info size={16} aria-hidden />
       <div className="stack-2" style={{ minWidth: 0 }}>
         <div className="t-strong">Qué pasa al cargarla</div>
-        <ul className="devol-efecto__lista">{notaDeFinanzasYCaja}{notaDeComision}</ul>
+        <ul className="devol-efecto__lista">{notaDeFinanzasYCaja}{notaDeComision}{notaDelProfit}</ul>
       </div>
     </div>
   );
@@ -569,7 +580,7 @@ function Formulario({ pedido }: { pedido: PedidoDevolucion }) {
               <Opcion tecla="1" nombre="Sí, se le descuenta" sub="Se le revierte exactamente lo que se le comisionó por lo cobrado de esta venta (y al director comercial)." activo={!noDescontar} onClick={() => setNoDescontar(false)} />
               <Opcion tecla="2" nombre="No, el closer cobra igual" sub="Se devuelve por decisión de la empresa (el perfil no encajaba): el closer cobra igual." activo={noDescontar} onClick={() => setNoDescontar(true)} />
             </div>
-            {notaDeComision && <ul className="devol-efecto__lista t-sm">{notaDeComision}</ul>}
+            {notaDeComision && <ul className="devol-efecto__lista t-sm">{notaDeComision}{notaDelProfit}</ul>}
           </div>
           {volverARevisar}
         </>

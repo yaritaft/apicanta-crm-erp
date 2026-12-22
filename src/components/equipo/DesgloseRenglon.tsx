@@ -10,7 +10,7 @@ import { fecha, fechaLarga, num, tasaTexto } from "@/lib/format";
 import { diaDeNegocio } from "@/lib/dia-negocio";
 import { calcularLiquidacion, mesesDelRenglon, nombrePeriodo, plata, renglonDe } from "@/lib/honorarios";
 import { selloDeRegla } from "@/lib/reglas";
-import type { DesgloseLinea, ItemDesglose, LineaLiquidada, ListaDesglose, PasoDesglose } from "@/lib/types";
+import type { DesgloseLinea, ItemDesglose, LineaLiquidada, ListaDesglose, PasoDesglose, ReembolsosDesglose } from "@/lib/types";
 
 /* ==================================================================
    «Ver cómo se calculó»: la ventana con la cuenta de un renglón de la
@@ -331,6 +331,51 @@ function ListaDeLoQueEntro({ lista }: { lista: ListaDesglose }) {
   );
 }
 
+/* Los reembolsos que le bajan la comisión a quien cobra del profit: de quién es cada uno y cuánto le bajan en total (Aldana, 22/12:
+   «¿a Agustín se le descuenta cuando una venta se reembolsa?»). Ya están restados adentro de los costos: acá sólo se nombran. */
+function ReembolsosQueRestan({ r }: { r: ReembolsosDesglose }) {
+  return (
+    <section className="stack-2" aria-label="Los reembolsos que se descuentan">
+      <h4 className="t-label">Reembolsos que se le descuentan ({r.items.length})</h4>
+      <div className="desglose__tabla">
+        <table className="liq-lista">
+          <thead>
+            <tr>
+              <th scope="col">Fecha</th>
+              <th scope="col">Cliente</th>
+              <th scope="col" className="liq-lista__num">Devuelto</th>
+            </tr>
+          </thead>
+          <tbody>
+            {r.items.map((x, i) => (
+              <tr key={i}>
+                <td className="liq-lista__fecha">{fecha(x.fecha)}</td>
+                <td className="liq-lista__quien">
+                  <span>{x.cliente}</span>
+                  {(x.servicio || x.procesador) && <span className="liq-lista__sub">{[x.servicio, x.procesador].filter(Boolean).join(" · ")}</span>}
+                  {x.nota && <span className="liq-lista__cambio">Esta venta no le suma comisión ({x.nota[0].toLowerCase() + x.nota.slice(1)}), pero el reembolso resta igual: es un costo del mes.</span>}
+                </td>
+                <td className="liq-lista__num">−{plata(x.monto, r.moneda)}</td>
+              </tr>
+            ))}
+            <tr className="liq-lista__resto liq-lista__total">
+              <td />
+              <td>Total</td>
+              <td className="liq-lista__num">−{plata(r.total, r.moneda)}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p className="t-sm t-subtle">
+        Ya están restados en la cuenta de arriba, adentro de los costos del mes: no hay que descontarlos otra vez.
+        {r.baja !== undefined && r.tasa !== undefined && (
+          <> Son <b>{plata(r.baja, r.moneda)}</b> menos de comisión ({plata(r.total, r.moneda)}{r.imputado !== undefined ? ` × ${tasaTexto(r.imputado)}` : ""} × {tasaTexto(r.tasa)}), antes de contar que el closer y el director también devuelven la suya.</>
+        )}
+      </p>
+    </section>
+  );
+}
+
 /* La cuenta entera de un renglón: regla, pasos, lo que entró y lo que conviene saber. */
 function ContenidoDelDesglose({ d, monto }: { d: DesgloseLinea; monto?: number }) {
   return (
@@ -354,6 +399,8 @@ function ContenidoDelDesglose({ d, monto }: { d: DesgloseLinea; monto?: number }
         <h4 className="t-label">La cuenta</h4>
         <CuentaDelDesglose pasos={d.pasos} />
       </section>
+
+      {d.reembolsos && <ReembolsosQueRestan r={d.reembolsos} />}
 
       {d.correccion && (
         <div className="liq__notapago" role="note">

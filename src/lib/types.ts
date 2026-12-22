@@ -1980,6 +1980,20 @@ export interface ListaDesglose {
   vienen?: { cantidad: number; de: string };
 }
 
+/* Los reembolsos que le bajan la comisión a quien cobra del profit, uno por uno (Aldana, 22/12: «¿a Agustín se le descuenta cuando una
+   venta se reembolsa?»: sí, pero estaba adentro de los costos del mes, en un solo número y sin decir de quién era). */
+export interface ReembolsosDesglose {
+  moneda: Moneda;
+  /* Por fecha. `nota`: por qué esa venta no le suma en lo cobrado (es de otro servicio, de antes de su regla), aunque el reembolso igual sea un costo. */
+  items: ItemDesglose[];
+  total: number;
+  /* La parte de los costos que se le imputa (0 a 1); sin dato, entera. */
+  imputado?: number;
+  /* Su porcentaje y lo que baja la comisión por estos reembolsos. Sin dato cuando no baja nada (el mes dio pérdida) o cobra por tramos. */
+  tasa?: number;
+  baja?: number;
+}
+
 export interface DesgloseLinea {
   /* La regla, dicha en castellano: "5% del cash collected post pasarelas de las ventas que dirige". */
   regla: string;
@@ -1987,6 +2001,8 @@ export interface DesgloseLinea {
   pasos: PasoDesglose[];
   moneda: Moneda;
   lista?: ListaDesglose;
+  /* Sólo en lo que se cobra del profit, los meses con reembolsos. */
+  reembolsos?: ReembolsosDesglose;
   /* Lo que conviene saber: se cargó a mano, se prorrateó, no hay profit. */
   avisos?: string[];
   /* Si se corrigió a mano: lo que daba la cuenta. El monto del renglón es el corregido. */
