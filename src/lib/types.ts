@@ -1980,7 +1980,7 @@ export interface ListaDesglose {
   vienen?: { cantidad: number; de: string };
 }
 
-/* Los reembolsos que le bajan la comisión a quien cobra del profit, uno por uno (Aldana, 22/12: «¿a Agustín se le descuenta cuando una
+/* Los reembolsos que le bajan la comisión a quien cobra del profit, uno por uno (Aldana, 22/12: «¿a quien cobra del profit se le descuenta cuando una
    venta se reembolsa?»: sí, pero estaba adentro de los costos del mes, en un solo número y sin decir de quién era). */
 export interface ReembolsosDesglose {
   moneda: Moneda;

@@ -332,7 +332,7 @@ function ListaDeLoQueEntro({ lista }: { lista: ListaDesglose }) {
 }
 
 /* Los reembolsos que le bajan la comisión a quien cobra del profit: de quién es cada uno y cuánto le bajan en total (Aldana, 22/12:
-   «¿a Agustín se le descuenta cuando una venta se reembolsa?»). Ya están restados adentro de los costos: acá sólo se nombran. */
+   «¿a quien cobra del profit se le descuenta cuando una venta se reembolsa?»). Ya están restados adentro de los costos: acá sólo se nombran. */
 function ReembolsosQueRestan({ r }: { r: ReembolsosDesglose }) {
   return (
     <section className="stack-2" aria-label="Los reembolsos que se descuentan">

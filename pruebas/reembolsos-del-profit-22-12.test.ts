@@ -4,7 +4,7 @@ import { calcularLiquidacion, cobranDelProfit, describirConcepto, informeParaEnv
 import type { ConceptoPago, Devolucion, EstadoApp } from "@/lib/types";
 import { concepto, esquema, miembro, pago, venta } from "./estado-liquidacion";
 
-/* Aldana (22/12): «¿a Agustín se le descuenta cuando una venta se reembolsa?». Sí: cobra un % del profit y lo devuelto es un costo del mes.
+/* Aldana (22/12): «¿a quien cobra del profit se le descuenta cuando una venta se reembolsa?». Sí: cobra un % del profit y lo devuelto es un costo del mes.
    Pero la app lo decía en un solo número, sin nombres, y el cuadro donde se carga el reembolso sólo nombraba al closer y al director.
    Ahora todo renglón que sale del profit nombra los reembolsos que lo bajan. Los nombres y montos de acá son inventados. */
 
