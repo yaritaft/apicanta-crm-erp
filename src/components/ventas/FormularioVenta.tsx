@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Field, Input, Select, Switch, Textarea } from "@/components/ui/ui";
+import { Chip, Field, Input, Select, Switch, Textarea } from "@/components/ui/ui";
 import { InputMonto } from "@/components/ui/InputMonto";
 import { montoDe } from "@/lib/monto";
 import { ModalForm } from "@/components/ui/Modal";
@@ -12,6 +12,8 @@ import type { Cuota, EstadoVenta, Moneda, Venta } from "@/lib/types";
 import { proyectoDeWebinar, webinarDeProyecto } from "@/lib/angelo";
 import { rearmarPlan } from "@/lib/cambio-de-plan";
 import { vendedores } from "@/lib/vendedores";
+import { programaDeProducto, programasDe } from "@/lib/programas";
+import { extraConMeses, mesesCorto, mesesDelPrograma, mesesGuardados } from "@/lib/meses-de-la-venta";
 
 /* Editar una venta ya cargada (y el alta vieja, en un solo formulario).
    Vive aparte porque lo usan la pantalla de Ventas y la ficha de la
@@ -39,6 +41,8 @@ export interface BorradorVenta {
   setterId: string;
   referidorNombre: string;
   referidorTelefono: string;
+  /* Por cuántos meses (lib/meses-de-la-venta.ts). null: los del programa. */
+  meses?: number | null;
 }
 
 export function desdeVenta(e: ReturnType<typeof useEstado>, v: Venta): BorradorVenta {
@@ -53,6 +57,7 @@ export function desdeVenta(e: ReturnType<typeof useEstado>, v: Venta): BorradorV
     reserva: cuotas.find((c) => c.esReserva)?.monto ?? 0,
     proyecto: v.proyecto ?? "", setterId: v.setterId ?? "",
     referidorNombre: v.referidorNombre ?? "", referidorTelefono: v.referidorTelefono ?? "",
+    meses: mesesGuardados(v.extra),
   };
 }
 
@@ -64,6 +69,8 @@ export function FormularioVenta({ borrador, onCerrar, onGuardado }: {
   const [f, setF] = useState(borrador);
   const mon = e.ajustes.monedaBase;
 
+  const programaDelServicio = programaDeProducto(programasDe(e.ajustes), f.productoId);
+  const mesesDelServicio = mesesDelPrograma(programaDelServicio);
   const closerElegido = e.equipo.find((x) => x.id === f.closerId);
   const sinComision = Boolean(closerElegido?.sinComision);
   const resto = f.precioAcordado - f.reserva;
@@ -107,7 +114,10 @@ export function FormularioVenta({ borrador, onCerrar, onGuardado }: {
       /* Editar no pisa cuándo se creó ni lo que guarda `extra` (qué cuotas
          canceló la baja, de dónde vino). */
       const { creadoEn: _creado, extra: _extra, ...cambios } = datos;
-      acciones.actualizar<Venta>("ventas", f.id, cambios, f.contactoNombre);
+      /* Los meses sí viven en `extra`: se cambian sólo ellos y lo demás queda como estaba. La base pasa los meses nuevos a la ficha. */
+      const extra = extraConMeses(antes?.extra, f.meses ?? null, mesesDelServicio);
+      const cambianMeses = mesesGuardados(extra) !== mesesGuardados(antes?.extra);
+      acciones.actualizar<Venta>("ventas", f.id, cambianMeses ? { ...cambios, extra } : cambios, f.contactoNombre);
       if (plan) acciones.rearmarPlanDeVenta(f.id, { precio: f.precioAcordado, productoId: f.productoId || undefined, cantidad: cuantas, primera });
       /* Se corrigió el nombre del cliente, no se cambió de persona: queda
          corregido en todos lados (su ficha, el CRM, la Agenda, su servicio). */
@@ -115,7 +125,7 @@ export function FormularioVenta({ borrador, onCerrar, onGuardado }: {
         acciones.corregirPersona(f.contactoId, { nombre: datos.contactoNombre });
       }
     } else {
-      acciones.crear<Venta>("ventas", { ...datos, id: ventaId }, f.contactoNombre);
+      acciones.crear<Venta>("ventas", { ...datos, extra: extraConMeses({}, f.meses ?? null, mesesDelServicio), id: ventaId }, f.contactoNombre);
       /* Plan de cuotas: la reserva es la cuota 0 */
       if (f.reserva > 0) {
         acciones.crear<Cuota>("cuotas", {
@@ -161,13 +171,25 @@ export function FormularioVenta({ borrador, onCerrar, onGuardado }: {
           <Select value={f.productoId}
             onChange={(ev) => {
               const p = e.productos.find((x) => x.id === ev.target.value);
-              setF({ ...f, productoId: ev.target.value, precioAcordado: p?.precioLista ?? f.precioAcordado });
+              setF({ ...f, productoId: ev.target.value, precioAcordado: p?.precioLista ?? f.precioAcordado, ...(ev.target.value !== f.productoId ? { meses: null } : {}) });
             }}
             opciones={e.productos.filter((p) => p.activo).sort((a, b) => a.orden - b.orden).map((p) => ({ valor: p.id, texto: p.nombre }))} />
         </Field>
         <Field label="Valor total de la venta" ayuda="Lo que realmente acordó el vendedor.">
           <InputMonto value={f.precioAcordado} onChange={(ev) => setF({ ...f, precioAcordado: montoDe(ev.target.value) })} />
         </Field>
+        {mesesDelServicio !== null && (
+          <Field label="¿Por cuántos meses?" span2
+            ayuda={`${programaDelServicio!.nombre} dura ${mesesCorto(mesesDelServicio)}. Cambialo sólo si se vendió otro plazo: así queda en la ficha y en el contrato.`}>
+            <div className="row-wrap" data-elegir-meses>
+              {[...new Set([1, 2, 3, 6, 12, mesesDelServicio])].sort((x, y) => x - y).map((n) => (
+                <Chip key={n} activo={(f.meses ?? mesesDelServicio) === n} onClick={() => setF({ ...f, meses: n === mesesDelServicio ? null : n })}>
+                  {mesesCorto(n)}{n === mesesDelServicio ? " · el del programa" : ""}
+                </Chip>
+              ))}
+            </div>
+          </Field>
+        )}
 
         {plan && antes && (
           <div className="span-2 plan-rearmado" role="group" aria-label="El plan de lo que falta cobrar">

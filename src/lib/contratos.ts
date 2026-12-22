@@ -53,6 +53,9 @@ export interface DatosContrato {
   /* La fecha de nacimiento (aaaa-mm-dd), opcional (Juan Cruz, 24/10): no va al documento; pasa sola a la ficha del alumno
      (supabase/contrato-completa-ficha.sql) y de ahí sale su edad. */
   nacimiento?: string;
+  /* Los meses de servicio de ESTA venta (Liliana, 22/12: Rafael Landa pagó US$ 500 por más mentoría y el contrato decía «3 meses» fijo).
+     Salen de la venta (lib/meses-de-la-venta.ts) y los pone el servidor; van en [Venta.Meses] como «3 (tres) meses». */
+  meses?: number;
 }
 
 export interface Contrato {
@@ -190,7 +193,19 @@ export function datosLimpios(d: Partial<DatosContrato> | undefined): DatosContra
     ...(d?.reserva === true ? { reserva: true } : {}),
     ...(esPerfil(d?.perfil) ? { perfil: d.perfil } : {}),
     ...(nacimientoValido(t(d?.nacimiento)) ? { nacimiento: t(d?.nacimiento) } : {}),
+    ...(mesesValidos(d?.meses) ? { meses: d!.meses } : {}),
   };
+}
+
+/** Meses de servicio creíbles: enteros de 1 a 36 (los mismos que acepta la ficha). */
+export const mesesValidos = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n >= 1 && n <= 36;
+
+const MESES_EN_LETRAS = ["", "un", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve", "diez", "once", "doce"];
+/** Lo que va en [Venta.Meses], como lo escribe el contrato: «3 (tres) meses», «1 (un) mes», «18 meses». */
+export function textoMeses(n: number | null | undefined): string {
+  if (!mesesValidos(n)) return "";
+  const letras = MESES_EN_LETRAS[n];
+  return `${n}${letras ? ` (${letras})` : ""} ${n === 1 ? "mes" : "meses"}`;
 }
 
 /** Una fecha de nacimiento creíble: un día real, no en el futuro y de alguien de 10 a 99 años. */
@@ -238,12 +253,14 @@ export function modalidadDeReserva(monto: number, moneda = "USD"): string {
 /* Lo que va en [Venta.Sesiones]. Las sesiones valen sólo los primeros 3 meses del programa y después se pierden
    (Lili, 21/10, como decía el contrato viejo); va en el texto de cada opción y no fijo en la plantilla, porque
    quedaría raro cuando no hay sesiones (Manu). Y «No incluye» cuando no se dieron (Yari). */
-export function textoSesiones(n: number | null | undefined): string {
+export function textoSesiones(n: number | null | undefined, meses?: number | null): string {
   if (n === null || n === undefined) return "";
   if (n <= 0) return "No incluye sesiones 1 a 1 con el mentor";
+  /* Una venta más corta que 3 meses (una extensión de 1 mes) no puede prometer sesiones «en los primeros 3 meses». */
+  const plazo = mesesValidos(meses) && meses < 3 ? (meses === 1 ? "el mes del programa" : `los ${meses} meses del programa`) : "los primeros 3 meses del programa";
   return n === 1
-    ? "1 sesión 1 a 1 con el mentor, válida durante los primeros 3 meses del programa"
-    : `${n} sesiones 1 a 1 con el mentor, válidas durante los primeros 3 meses del programa`;
+    ? `1 sesión 1 a 1 con el mentor, válida durante ${plazo}`
+    : `${n} sesiones 1 a 1 con el mentor, válidas durante ${plazo}`;
 }
 
 export function textoBonos(bonos: string[] | undefined): string {
@@ -270,7 +287,8 @@ export function variablesDelContrato(d: Partial<DatosContrato>, programa: string
     ["Contrato.Fecha", fechaContrato(d.fecha)],
     ["Contrato.Inicio", fechaContrato(d.inicio || d.fecha)],
     ["Venta.Modalidad", d.modalidad ?? ""],
-    ["Venta.Sesiones", textoSesiones(d.sesiones)],
+    ["Venta.Sesiones", textoSesiones(d.sesiones, d.meses)],
+    ["Venta.Meses", textoMeses(d.meses)],
     ["Venta.Bonos", textoBonos(d.bonos)],
     /* Si la plantilla la tiene, el perfil queda en el documento y vuelve al leer uno mandado a mano (SERVICIO, 23/10). */
     ["Cliente.Perfil", d.perfil ?? ""],
@@ -658,6 +676,7 @@ export function datosDelDocumento(detalle: unknown): {
   poner("modalidad", v("Venta.Modalidad"));
   if (valores.has("Venta.Sesiones")) poner("sesiones", sesionesDeTexto(v("Venta.Sesiones")));
   if (valores.has("Venta.Bonos")) datos.bonos = bonosDeTexto(v("Venta.Bonos"));
+  { const m = /^\s*(\d+)/.exec(v("Venta.Meses")); if (m && mesesValidos(Number(m[1]))) datos.meses = Number(m[1]); }
   /* El perfil decide qué roadmap le llega en el mail de bienvenida: sólo si la plantilla tiene [Cliente.Perfil]. */
   poner("perfil", perfilDeTexto(v("Cliente.Perfil")));
   return { destinatario: { nombre, email, telefono }, datos };

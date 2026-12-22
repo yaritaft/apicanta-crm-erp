@@ -1,15 +1,16 @@
 import { NextResponse } from "next/server";
 import { nubeServidor } from "@/lib/servidor";
 import { baseDelPedido, correoDelPedido, esDuenoDelPedido, exigirArea } from "@/lib/permisos-servidor";
-import { datosLimpios, problemaDeDatos, soloDuenos, type DatosContrato, type ModoContrato } from "@/lib/contratos";
+import { datosLimpios, problemaDeDatos, soloDuenos, variablesQueFaltan, type DatosContrato, type ModoContrato } from "@/lib/contratos";
 import {
   anular, contratoPorId, corregir, crearContrato, darAccesosAhora, dejarSinEfecto, estadoDelMailDeBienvenida, mailEnviadoDeBienvenida, mandarBorrador, mandarRoadmap, nuevoEnlace, ponerPerfil, programasGuardados, reenviar, reenviarBienvenida, sincronizar,
   type MailDeBienvenida, type ResultadoBienvenida, type ResultadoRoadmap,
 } from "@/lib/contratos-servidor";
-import { cambiaLaPlantilla, programaPorId, type Programa } from "@/lib/programas";
+import { cambiaLaPlantilla, plantillaDelContrato, programaPorId, type Programa } from "@/lib/programas";
 import { frenoDelContrato } from "@/lib/contrato-de-la-venta";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { ErrorPandadoc } from "@/lib/pandadoc-servidor";
+import { detallePlantilla, ErrorPandadoc } from "@/lib/pandadoc-servidor";
+import { frenoPorMeses, mesesDelPrograma, mesesGuardados } from "@/lib/meses-de-la-venta";
 
 /* ==================================================================
    POST { accion, … }: lo que se le hace a un contrato de PandaDoc.
@@ -64,6 +65,30 @@ async function frenoDeLaVenta(db: SupabaseClient, ventaId: string, p: { programa
   }
 }
 
+/** Los meses que lleva el contrato y si puede salir con ellos. Con venta, los de la venta; sin venta, los que se pidieron o los del programa.
+    El de la reserva no lleva duración. Si no son los del programa, la plantilla tiene que tener [Venta.Meses] (si no, diría otra duración). */
+async function mesesDelPedido(
+  db: SupabaseClient, ventaId: string | null, programa: Programa, datos: DatosContrato, modo: ModoContrato,
+): Promise<{ meses: number | null; error?: string }> {
+  if (datos.reserva) return { meses: null };
+  const delPrograma = mesesDelPrograma(programa);
+  if (delPrograma === null) return { meses: null };
+  let meses = datos.meses ?? delPrograma;
+  if (ventaId) {
+    const v = await db.from("ventas").select("extra").eq("id", ventaId).maybeSingle();
+    if (v.error) return { meses: null, error: "No pudimos leer la venta para ver por cuántos meses es. Probá de nuevo en un momento." };
+    const venta = (v.data ?? {}) as { extra?: Record<string, unknown> | null };
+    meses = mesesGuardados(venta.extra) ?? delPrograma;
+  }
+  if (meses === delPrograma) return { meses };
+  const plantilla = plantillaDelContrato(programa, false, datos.sesiones);
+  const tieneVariable = await detallePlantilla(modo, plantilla.id)
+    .then((d) => { const falta = variablesQueFaltan(d, ["Venta.Meses"]); return Array.isArray((d as { tokens?: unknown }).tokens) || Array.isArray((d as { fields?: unknown }).fields) ? falta.length === 0 : null; })
+    .catch(() => null);
+  const error = frenoPorMeses({ meses, delPrograma, programa: programa.nombre, plantilla: plantilla.nombre || programa.nombre, tieneVariable });
+  return error ? { meses, error } : { meses };
+}
+
 export async function POST(peticion: Request) {
   const noPuede = await exigirArea(peticion, ["ventas", "alumnos"], 2, { cerrado: true });
   if (noPuede) return noPuede;
@@ -98,6 +123,10 @@ export async function POST(peticion: Request) {
       if (problema) return mal(problema);
       const freno = ventaId ? await frenoDeLaVenta(db, ventaId, { programas, programa, reserva: Boolean(datos.reserva) }) : null;
       if (freno) return mal(freno, 409);
+      /* Los meses del contrato son los de la venta (lib/meses-de-la-venta.ts), no los que mande la pantalla. */
+      const meses = await mesesDelPedido(db, ventaId, programa, datos, modo);
+      if (meses.error) return mal(meses.error, 409);
+      if (meses.meses !== null) datos.meses = meses.meses; else delete datos.meses;
 
       const contrato = await crearContrato(db, {
         ventaId, sesionId, leadId, alumnoId, programa, datos, modo, quien, mandar: b.mandar !== false, config,
@@ -132,8 +161,9 @@ export async function POST(peticion: Request) {
       await dejarSinEfecto(db, c, motivo.slice(0, 200), quien);
     } else if (accion === "corregir") {
       /* Corregir no cambia la plantilla: si era el de la reserva, sigue siéndolo (lo dice el contrato, no la pantalla). */
-      const { reserva: _r, ...limpios } = datosLimpios(b.datos as Partial<DatosContrato>);
-      const datos: DatosContrato = { ...limpios, ...(c.datos.reserva ? { reserva: true } : {}) };
+      /* Tampoco cambia los meses: son los de la venta con que salió. */
+      const { reserva: _r, meses: _m, ...limpios } = datosLimpios(b.datos as Partial<DatosContrato>);
+      const datos: DatosContrato = { ...limpios, ...(c.datos.reserva ? { reserva: true } : {}), ...(c.datos.meses ? { meses: c.datos.meses } : {}) };
       const problema = problemaDeDatos(datos, c.modo, undefined, programaPorId(programas, c.programa) ?? { id: c.programa });
       if (problema) return mal(problema);
       if (cambiaLaPlantilla(programaPorId(programas, c.programa), datos.reserva, c.datos.sesiones, datos.sesiones)) {

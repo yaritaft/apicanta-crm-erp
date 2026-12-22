@@ -46,6 +46,8 @@ import { AvisoVentaIdentica } from "./AvisoVentaIdentica";
 import { precioDeLista, reservaSuelta, reservasSueltasDe, reservasSueltasPorContacto, type ReservaSuelta } from "@/lib/reservas";
 import { personaDeVenta } from "@/lib/alumnos";
 import { AvisoReservaSuelta } from "./AvisoReservaSuelta";
+import { AvisoUpgradeYaTiene } from "./AvisoUpgradeYaTiene";
+import { extraConMeses, mesesCorto, mesesDelPrograma, mesesGuardados } from "@/lib/meses-de-la-venta";
 
 /* ==================================================================
    Asistente de venta.
@@ -154,6 +156,8 @@ interface Borrador {
   esReferido: boolean;
   /* El contrato: qué se decidió, de qué programa y con qué datos (se arman al llegar al paso). */
   contrato: { decision: DecisionContrato; programaId: string; datos: DatosContrato | null; prueba: boolean };
+  /* Por cuántos meses es el servicio (Liliana, 22/12: lib/meses-de-la-venta.ts). null: los del programa (Hackear AI 3, Biz 6, Principals 12). */
+  meses: number | null;
 }
 
 const redondear = (n: number) => Math.round(n * 100) / 100;
@@ -463,7 +467,8 @@ export function AsistenteVenta({ onCerrar, onListo, desdeMovimiento, cliente, cl
       fecha: b.fecha,
       notas: b.notas,
       creadoEn: new Date().toISOString(),
-      extra: {},
+      /* Los meses, sólo si no son los del programa (lib/meses-de-la-venta.ts): de ahí salen la ficha y el contrato. */
+      extra: extraConMeses({}, b.meses, mesesDelPrograma(programaDeProducto(programasDe(e.ajustes), b.productoId))),
       proyecto,
       /* Si el closer no los eligió, los que dice el link (setter_{nombre},
          el referidor en utm_content). */
@@ -664,6 +669,7 @@ function inicial(e: EstadoApp, mov?: Movimiento, cliente?: { contactoId: string;
     contactoPais: "",
     contactoTelefono: mov?.clienteTelefono ?? "",
     productoId: "",
+    meses: null,
     precioAcordado: mov?.monto ?? 0,
     precioTocado: Boolean(mov),
     closerId: "",
@@ -727,6 +733,7 @@ function inicialParaCompletar(e: EstadoApp, venta: Venta): Borrador {
     contactoId: venta.contactoId, contactoNombre: persona.nombre || venta.contactoNombre,
     contactoEmail: persona.email, contactoTelefono: persona.telefono, contactoPais: persona.pais,
     productoId: venta.productoId ?? "",
+    meses: mesesGuardados(venta.extra),
     /* El precio de lista del servicio, si es más que la reserva; si no, lo pone quien carga. */
     precioAcordado: lista > sumar(fijas) ? lista : 0, precioTocado: false,
     closerId: venta.closerId ?? "", directorId: venta.directorId ?? "", embudoId: venta.embudoId ?? "", webinarId: venta.webinarId ?? "",
@@ -1084,10 +1091,16 @@ function PasoProducto({ b, set, e, M, completando }: {
             onClick={() => set({
               productoId: p.id,
               precioAcordado: b.precioTocado ? b.precioAcordado : p.precioLista,
+              /* Otro servicio, otros meses: vuelven a ser los de su programa. */
+              ...(p.id !== b.productoId ? { meses: null } : {}),
             })}
           />
         ))}
       </div>
+      {!completando && <AvisoUpgradeYaTiene contactoId={b.contactoId} productoId={b.productoId} nombre={b.contactoNombre} e={e} onCambiar={(productoId) => {
+        const p = e.productos.find((x) => x.id === productoId);
+        set({ productoId, meses: null, precioAcordado: b.precioTocado || !p ? b.precioAcordado : p.precioLista });
+      }} />}
     </>
   );
 }
@@ -1168,7 +1181,32 @@ function PasoPrecio({ b, set, e, M, pagado = 0 }: {
             : `${M(dif)} por encima del precio de lista.`}
         </p>
       )}
+      <ElegirMeses b={b} set={set} e={e} />
     </>
+  );
+}
+
+/* ---------- Por cuántos meses (Liliana, 22/12) ----------
+   Rafael Landa pagó US$ 500 por más mentoría y la venta no tenía dónde decir por cuánto tiempo: la ficha le puso los 3 meses del programa y el
+   contrato iba a salir diciendo «3 (tres) meses». Sólo en los programas que se venden por meses (no en los Downsell). */
+function ElegirMeses({ b, set, e }: { b: Borrador; set: (c: Partial<Borrador>) => void; e: EstadoApp }) {
+  const programa = programaDeProducto(programasDe(e.ajustes), b.productoId);
+  const delPrograma = mesesDelPrograma(programa);
+  if (delPrograma === null) return null;
+  const elegidos = b.meses ?? delPrograma;
+  const opciones = [...new Set([1, 2, 3, 6, 12, delPrograma])].sort((x, y) => x - y);
+  return (
+    <div data-elegir-meses style={{ marginTop: "var(--space-4)" }}>
+      <Field label="¿Por cuántos meses?" ayuda={`${programa!.nombre} dura ${mesesCorto(delPrograma)}. Cambialo sólo si vendiste otro plazo: así queda en la ficha y en el contrato.`}>
+        <div className="row-wrap">
+          {opciones.map((n) => (
+            <Chip key={n} activo={elegidos === n} onClick={() => set({ meses: n === delPrograma ? null : n })}>
+              {mesesCorto(n)}{n === delPrograma ? " · el del programa" : ""}
+            </Chip>
+          ))}
+        </div>
+      </Field>
+    </div>
   );
 }
 
@@ -1756,6 +1794,8 @@ function PasoResumen({ b, set, e, M, sinComision, totalCobrado, setterMarcado, a
   aviso?: React.ReactNode;
 }) {
   const producto = e.productos.find((p) => p.id === b.productoId);
+  const mesesDelServicio = mesesDelPrograma(programaDeProducto(programasDe(e.ajustes), b.productoId));
+  const mesesResumen = mesesDelServicio === null ? null : (b.meses ?? mesesDelServicio);
   const closer = e.equipo.find((x) => x.id === b.closerId);
   const director = e.equipo.find((x) => x.id === b.directorId);
   /* El origen, como va a quedar: el de la UTM de quien compró (el estándar
@@ -1790,6 +1830,7 @@ function PasoResumen({ b, set, e, M, sinComision, totalCobrado, setterMarcado, a
           <><dt>Contacto</dt><dd>{[b.contactoEmail, b.contactoTelefono].filter(Boolean).join(" · ")}</dd></>
         )}
         <dt>Servicio adquirido</dt><dd>{producto?.nombre ?? "—"}</dd>
+        {mesesResumen !== null && <><dt>Meses</dt><dd data-meses-resumen>{mesesCorto(mesesResumen)}{b.meses === null ? <span className="t-subtle"> · los del programa</span> : null}</dd></>}
         <dt>Valor total</dt><dd className="t-num">{M(b.precioAcordado, 2)}</dd>
         <dt>Vendedor</dt><dd>{closer?.nombre ?? "—"}{sinComision && <span className="t-subtle"> · no comisiona nadie</span>}</dd>
         {!sinComision && <><dt>Director</dt><dd>{director?.nombre ?? "—"}</dd></>}

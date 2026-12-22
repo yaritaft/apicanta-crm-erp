@@ -11,6 +11,8 @@ import { fechaLarga, money } from "@/lib/format";
 import type { Cuota, EstadoApp, EstadoVenta, Pago, Venta } from "@/lib/types";
 import { candadoDeCobro } from "@/lib/candado-cobro";
 import { planDePago, tipoDePago } from "@/lib/angelo";
+import { mesesCorto, mesesDeLaVenta } from "@/lib/meses-de-la-venta";
+import { programasDe } from "@/lib/programas";
 import { CabezaPlegable } from "./Plegable";
 import { ChequeoDeCobro } from "@/components/cobros/ControlCobro";
 import { MonedaLocalDeCobro } from "@/components/cobros/MonedaLocalDeCobro";
@@ -69,6 +71,8 @@ export function TarjetaVenta({ e, venta, resaltada, abierta, onAlternar, onPagar
   const M = (n: number, d = 0) => money(n, venta.moneda, d);
   const saldo = saldoVenta(e, venta.id);
   const producto = e.productos.find((x) => x.id === venta.productoId)?.nombre ?? "Venta";
+  /* Por cuántos meses es (lib/meses-de-la-venta.ts): lo que va a la ficha y al contrato. */
+  const meses = mesesDeLaVenta(venta, programasDe(e.ajustes));
   const closer = e.equipo.find((x) => x.id === venta.closerId)?.nombre;
   const embudo = e.embudos.find((x) => x.id === venta.embudoId)?.nombre;
   const webinar = e.webinars.find((x) => x.id === venta.webinarId)?.titulo;
@@ -103,6 +107,7 @@ export function TarjetaVenta({ e, venta, resaltada, abierta, onAlternar, onPagar
           <span className="row-wrap" style={{ gap: 8 }}>
             <span className="t-strong" style={{ fontSize: 16 }}>{producto}</span>
             <Badge variante={ESTADO[venta.estado].variante}>{ESTADO[venta.estado].texto}</Badge>
+            {meses !== null && <span data-meses-venta><Badge variante="info">{mesesCorto(meses)}</Badge></span>}
             {suelta && <Badge variante="accent">Reserva</Badge>}
             {baja && <Badge variante="warning">Pasó a Downsell</Badge>}
             {venta.excluidoMarketing && <Badge variante="warning">Excluida de marketing</Badge>}
