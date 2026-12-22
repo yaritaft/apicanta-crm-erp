@@ -7,7 +7,8 @@ import { programasGuardados } from "./contratos-servidor";
 import { diaDeNegocio } from "./dia-negocio";
 import { programaDeProducto, programaPorId, type PlataformaDeAcceso, type Programa } from "./programas";
 import { configSeguimiento, hoyDelNegocio } from "./seguimiento";
-import type { Cuota, Pago, Producto, SeguimientoAlumno, Venta } from "./types";
+import type { Cuota, Devolucion, Pago, Producto, SeguimientoAlumno, Venta } from "./types";
+import { conLoQueVuelve } from "./vuelve-a-pagar";
 import {
   CLAVE_DE_BAJA, MOTIVO_DE_BAJA, downsellsPosibles, marcaDeBaja, notasDeNoSeCobra, planDeBaja, problemaDeBaja,
   type AccesoDeBaja, type MarcaDeBaja, type OpcionDeDownsell, type PlanDeBaja,
@@ -77,7 +78,10 @@ async function leer(db: SupabaseClient, alumnoId: string): Promise<Datos> {
   const v0 = alumno.ventaId ? ((await db.from("ventas").select("*").eq("id", alumno.ventaId).maybeSingle()).data as Venta | null) : null;
   const venta = v0 ? { ...v0, precioAcordado: Number(v0.precioAcordado) || 0, extra: v0.extra ?? {} } : null;
   const cuotas = venta ? (((await db.from("cuotas").select("*").eq("ventaId", venta.id)).data ?? []) as Cuota[]).map((c) => ({ ...c, monto: Number(c.monto) || 0 })) : [];
-  const pagos = cuotas.length ? (((await db.from("pagos").select('"cuotaId", monto').in("cuotaId", cuotas.map((c) => c.id))).data ?? []) as Pick<Pago, "cuotaId" | "monto">[]).map((p) => ({ ...p, monto: Number(p.monto) || 0 })) : [];
+  const cobros = cuotas.length ? (((await db.from("pagos").select('"cuotaId", monto').in("cuotaId", cuotas.map((c) => c.id))).data ?? []) as Pick<Pago, "cuotaId" | "monto">[]).map((p) => ({ ...p, monto: Number(p.monto) || 0 })) : [];
+  /* Lo devuelto para volver a pagar se vuelve a deber (lib/vuelve-a-pagar.ts): cuenta lo mismo que la ficha. */
+  const devs = venta ? ((await db.from("devoluciones").select("id, monto, estado, extra").eq("ventaId", venta.id)).data ?? []) as Devolucion[] : [];
+  const pagos = conLoQueVuelve(cobros, devs.map((x) => ({ ...x, monto: Number(x.monto) || 0 })));
   const productos = ((await db.from("productos").select("*")).data ?? []) as Producto[];
   const { programas } = await programasGuardados(db);
   const aj = await db.from("ajustes").select("seguimiento").eq("id", 1).maybeSingle();

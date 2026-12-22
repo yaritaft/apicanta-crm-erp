@@ -1,5 +1,6 @@
 import type { Cuota, EstadoApp, ID, Venta } from "./types";
 import { closerDeCuota } from "./finanzas";
+import { cubiertoPorCuota } from "./vuelve-a-pagar";
 
 /* ==================================================================
    Las cuotas que le quedan por cobrar a un closer, y las que heredó.
@@ -19,10 +20,9 @@ export interface CuotaPendiente {
 }
 
 /** Las cuotas por cobrar cuyos cobros van a comisionar para este closer (o las de todos, sin closer: el panel del director, Santiago 20/11). */
-export function cuotasPorCobrarDe(e: Pick<EstadoApp, "cuotas" | "ventas" | "pagos">, closerId: ID | null): CuotaPendiente[] {
+export function cuotasPorCobrarDe(e: Pick<EstadoApp, "cuotas" | "ventas" | "pagos"> & Partial<Pick<EstadoApp, "devoluciones">>, closerId: ID | null): CuotaPendiente[] {
   const ventas = new Map(e.ventas.map((v) => [v.id, v] as const));
-  const pagado = new Map<ID, number>();
-  for (const p of e.pagos) pagado.set(p.cuotaId, (pagado.get(p.cuotaId) ?? 0) + p.monto);
+  const pagado = cubiertoPorCuota(e.pagos, e.devoluciones);
   const out: CuotaPendiente[] = [];
   for (const c of e.cuotas) {
     const v = ventas.get(c.ventaId);

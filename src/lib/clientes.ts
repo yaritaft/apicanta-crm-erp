@@ -1,6 +1,7 @@
 import type { EstadoApp, ID, Venta } from "./types";
 import { closerDeCuota, cuotasVencidas } from "./finanzas";
 import { cuotaPasa, type FiltroPersonas, type LineaFiltrable } from "./buscar-cliente";
+import { cubiertoPorCuota } from "./vuelve-a-pagar";
 
 /* ==================================================================
    Clientes: la gente que compró.
@@ -64,8 +65,7 @@ export function clientes(e: EstadoApp): Cliente[] {
   const contactoPorId = new Map(e.contactos.map((c) => [c.id, c] as const));
   const cuotasDe = new Map<ID, typeof e.cuotas>();
   for (const c of e.cuotas) cuotasDe.set(c.ventaId, [...(cuotasDe.get(c.ventaId) ?? []), c]);
-  const pagadoDe = new Map<ID, number>();
-  for (const p of e.pagos) pagadoDe.set(p.cuotaId, (pagadoDe.get(p.cuotaId) ?? 0) + p.monto);
+  const pagadoDe = cubiertoPorCuota(e.pagos, e.devoluciones);
   const atraso = new Map<ID, number>();
   const atrasoDeCuota = new Map<ID, number>();
   for (const v of cuotasVencidas(e)) {

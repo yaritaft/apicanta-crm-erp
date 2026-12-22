@@ -63,6 +63,7 @@ import { planParaCompletar, problemaDeCompletar, FOLLOW_UP_AL_COMPLETAR, reserva
 import { estadoPorFollowUp } from "./situacion-alumno";
 import { CLAVE_CUOTAS_DE_LA_BAJA, CLAVE_ESTADO_ANTES_DE_LA_BAJA, esVentaDeBaja } from "./contratos-de-baja";
 import { anotarRechazo, motivoDeLaBase, olvidarRechazo } from "./rechazos";
+import { conLoQueVuelve, cubiertoDeCuota, estadoSegunLoCubierto, MARCA_VUELVE_A_PAGAR, puedeDeshacerVolverAPagar, puedeVolverAPagar, vuelveAPagarDe, cubiertoPorCuota } from "./vuelve-a-pagar";
 import { EscriturasRecientes, FichasConocidas, TABLAS_POR_CAMPO } from "./escrituras-recientes";
 import {
   cambiosDeChequeo, conChequeo, conComprobanteNuevo, puedeCambiarComprobante, puedeUsarCasillero,
@@ -422,6 +423,16 @@ export function alElegirDevolucion(f: (a: AvisoDevolucion) => void): () => void 
 
 let resincronizar: number | undefined;
 /** De quién es un reembolso que informó una pasarela: la venta, el nombre que mandó la pasarela o «una persona sin identificar». */
+/* Si la devolución estaba marcada «vuelve a pagar» (lib/vuelve-a-pagar.ts), cómo queda su cuota cuando la devolución cambia o se borra:
+   lo que la cubre cambia con ella. Nada si no estaba marcada o la cuota no cambia de estado. */
+function cuotaTrasDevoluciones(e: EstadoApp, antes: Devolucion, devoluciones: Devolucion[]): Cuota | undefined {
+  const marca = vuelveAPagarDe(antes);
+  const cuota = marca ? e.cuotas.find((c) => c.id === marca.cuotaId) : undefined;
+  if (!cuota) return undefined;
+  const estado = estadoSegunLoCubierto(cuota, cubiertoDeCuota(cuota.id, e.pagos, devoluciones));
+  return estado !== cuota.estado ? { ...cuota, estado } : undefined;
+}
+
 function nombreDeReembolso(e: Pick<EstadoApp, "ventas" | "movimientos">, d: Pick<Devolucion, "ventaId" | "proveedor" | "extra">): string {
   return quienDelReembolso(e, d).nombre || "una persona sin identificar";
 }
@@ -1413,8 +1424,7 @@ function pedirSalidaPorBaja(ventaId: ID, ruta = "/api/contratos/baja") {
 
 /** Las cuotas que cancelaría dar de baja la venta: pendientes y sin nada pagado. */
 export function cuotasQueCancelaLaBaja(e: EstadoApp, ventaId: ID): Cuota[] {
-  const pagado = new Map<ID, number>();
-  for (const p of e.pagos) pagado.set(p.cuotaId, (pagado.get(p.cuotaId) ?? 0) + p.monto);
+  const pagado = cubiertoPorCuota(e.pagos, e.devoluciones);
   return e.cuotas.filter((c) => c.ventaId === ventaId && c.estado === "pendiente" && (pagado.get(c.id) ?? 0) < 0.01);
 }
 
@@ -1952,7 +1962,7 @@ export const acciones = {
     const c = e.cuotas.find((x) => x.id === id);
     if (!c || c.estado !== "pendiente" || !motivo.trim()) return null;
     const venta = e.ventas.find((v) => v.id === c.ventaId);
-    const cobrado = e.pagos.filter((p) => p.cuotaId === id).reduce((t, p) => t + p.monto, 0);
+    const cobrado = cubiertoDeCuota(id, e.pagos, e.devoluciones);
     const nombre = c.esReserva ? "la reserva" : `la cuota ${c.numero}`;
     const quitar = "quitar" in cambio;
     const montoNuevo = quitar ? 0 : Math.round(cambio.monto * 100) / 100;
@@ -1985,7 +1995,7 @@ export const acciones = {
     const e = snapshot();
     const venta = e.ventas.find((v) => v.id === ventaId);
     if (!venta || !(a.precio >= 0)) return null;
-    const plan = rearmarPlan(e.cuotas, e.pagos, { ventaId, precio: a.precio, cantidad: a.cantidad, primera: a.primera, nuevoId: () => nuevoId("cuo"), motivo: a.motivo });
+    const plan = rearmarPlan(e.cuotas, conLoQueVuelve(e.pagos, e.devoluciones), { ventaId, precio: a.precio, cantidad: a.cantidad, primera: a.primera, nuevoId: () => nuevoId("cuo"), motivo: a.motivo });
     const quitar = new Set(plan.quitadas.map((c) => c.id));
     const saldadas = new Map(plan.saldadas.map((c) => [c.id, c] as const));
     const cuotas = [...plan.nuevas, ...e.cuotas.filter((c) => !quitar.has(c.id)).map((c) => saldadas.get(c.id) ?? c)];
@@ -3461,7 +3471,7 @@ export const acciones = {
 
     /* Cuota saldada por los cobros que vinieron con el alta */
     const cuotas = datos.cuotas.map((c) => {
-      const cubierto = nuevosPagos.filter((p) => p.cuotaId === c.id).reduce((a, p) => a + p.monto, 0);
+      const cubierto = cubiertoDeCuota(c.id, nuevosPagos, e.devoluciones);
       return cubierto >= c.monto - 0.01 ? { ...c, estado: "pagada" as const } : c;
     });
 
@@ -3736,7 +3746,7 @@ export const acciones = {
     }
 
     const pagos = [...nuevosPagos, ...e.pagos];
-    const cubierto = r2(pagos.filter((p) => p.cuotaId === cuota.id).reduce((a, p) => a + p.monto, 0));
+    const cubierto = cubiertoDeCuota(cuota.id, pagos, e.devoluciones);
     const saldo = r2(cuota.monto - cubierto);
 
     const cambiadas = new Map<ID, Cuota>();
@@ -3941,7 +3951,7 @@ export const acciones = {
     }
 
     const pagos = e.pagos.map((p) => (p.id === id ? nuevo : p));
-    const cubierto = r2(pagos.filter((p) => p.cuotaId === cuota.id).reduce((a, p) => a + p.monto, 0));
+    const cubierto = cubiertoDeCuota(cuota.id, pagos, e.devoluciones);
     const estadoCuota = cubierto >= cuota.monto - 0.01 ? "pagada" : cuota.estado === "pagada" ? "pendiente" : cuota.estado;
     const cuotaNueva: Cuota | undefined = estadoCuota !== cuota.estado ? { ...cuota, estado: estadoCuota } : undefined;
 
@@ -3986,7 +3996,7 @@ export const acciones = {
     const r2 = (n: number) => Math.round(n * 100) / 100;
 
     const pagos = e.pagos.filter((p) => p.id !== id);
-    const cubierto = r2(pagos.filter((p) => p.cuotaId === cuota.id).reduce((a, p) => a + p.monto, 0));
+    const cubierto = cubiertoDeCuota(cuota.id, pagos, e.devoluciones);
     const cuotaNueva: Cuota | undefined = cuota.estado === "pagada" && cubierto < cuota.monto - 0.01 ? { ...cuota, estado: "pendiente" } : undefined;
     const movimientosTocados = movimientosDeCobros(e, pagos, [viejo.movimientoId], venta.id);
     const nombreCuota = cuota.esReserva ? "la reserva" : `la cuota ${cuota.numero}`;
@@ -4189,8 +4199,11 @@ export const acciones = {
       e, "transaccion", venta?.id ?? id, venta?.contactoNombre ?? "Devolución", "actualizo",
       `Se corrigió la devolución de ${Math.round(nueva.monto).toLocaleString("es-AR")} ${nueva.moneda}${venta ? ` de la venta de ${venta.contactoNombre}` : ""}.`,
     );
-    guardar({ ...e, devoluciones: (e.devoluciones ?? []).map((x) => (x.id === id ? nueva : x)), actividad: lista });
+    const devoluciones = (e.devoluciones ?? []).map((x) => (x.id === id ? nueva : x));
+    const cuotaNueva = cuotaTrasDevoluciones(e, antes, devoluciones);
+    guardar({ ...e, devoluciones, actividad: lista, ...(cuotaNueva ? { cuotas: e.cuotas.map((c) => (c.id === cuotaNueva.id ? cuotaNueva : c)) } : {}) });
     empujar({ tipo: "upsert", tabla: "devoluciones", filas: [nueva] });
+    if (cuotaNueva) empujar({ tipo: "update", tabla: "cuotas", ids: [cuotaNueva.id], cambios: { estado: cuotaNueva.estado } });
     const vaciado = Object.keys(antes).filter((k) => (antes as unknown as Record<string, unknown>)[k] !== undefined && (nueva as unknown as Record<string, unknown>)[k] === undefined);
     if (vaciado.length) empujarUpdate("devoluciones", [id], Object.fromEntries(vaciado.map((k) => [k, null])));
     empujar({ tipo: "upsert", tabla: "actividad", filas: [nuevo] });
@@ -4214,8 +4227,11 @@ export const acciones = {
       e, "transaccion", id, quien, "actualizo",
       `Se marcó como «no es una devolución» el reembolso de ${Math.round(antes.monto).toLocaleString("es-AR")} ${antes.moneda} de ${quien}. Motivo: ${porQue}`,
     );
-    guardar({ ...e, devoluciones: (e.devoluciones ?? []).map((x) => (x.id === id ? nueva : x)), actividad: lista });
+    const devoluciones = (e.devoluciones ?? []).map((x) => (x.id === id ? nueva : x));
+    const cuotaNueva = cuotaTrasDevoluciones(e, antes, devoluciones);
+    guardar({ ...e, devoluciones, actividad: lista, ...(cuotaNueva ? { cuotas: e.cuotas.map((c) => (c.id === cuotaNueva.id ? cuotaNueva : c)) } : {}) });
     empujar({ tipo: "upsert", tabla: "devoluciones", filas: [nueva] });
+    if (cuotaNueva) empujar({ tipo: "update", tabla: "cuotas", ids: [cuotaNueva.id], cambios: { estado: cuotaNueva.estado } });
     empujar({ tipo: "upsert", tabla: "actividad", filas: [nuevo] });
     return true;
   },
@@ -4289,6 +4305,79 @@ export const acciones = {
     return true;
   },
 
+  /* «Vuelve a pagar» (lib/vuelve-a-pagar.ts): la devolución se hizo para que el cliente pague lo mismo de otra forma (otra tarjeta, otro
+     medio). La cuota vuelve a deberse y el pago nuevo se ata a ella como cualquier cobro. La devolución sigue restando en la caja y en la
+     comisión: lo único que cambia es lo que cubre la cuota. */
+  volverAPagar(devolucionId: ID, cuotaId?: ID): boolean {
+    const e = snapshot();
+    const d = (e.devoluciones ?? []).find((x) => x.id === devolucionId);
+    if (!d) return false;
+    if (acceso && !puedeCargarDevolucion(acceso)) {
+      negada("devoluciones", "Tu tipo de cuenta no decide sobre las devoluciones: lo hacen Finanzas o el director comercial.");
+      return false;
+    }
+    const puede = puedeVolverAPagar(e, d);
+    if (!puede.ok) return false;
+    const elegida = puede.cuotas.find((x) => x.cuota.id === (cuotaId ?? puede.cuotas[0].cuota.id));
+    if (!elegida) return false;
+    const cuota = elegida.cuota;
+    const venta = e.ventas.find((v) => v.id === d.ventaId);
+    const por = nombreDeQuien(e, quienSoy(e));
+    const nueva: Devolucion = { ...d, extra: { ...(d.extra ?? {}), [MARCA_VUELVE_A_PAGAR]: { cuotaId: cuota.id, en: ahora(), por } } };
+    const devoluciones = (e.devoluciones ?? []).map((x) => (x.id === d.id ? nueva : x));
+    const estado = estadoSegunLoCubierto(cuota, cubiertoDeCuota(cuota.id, e.pagos, devoluciones));
+    const cuotaNueva: Cuota | undefined = estado !== cuota.estado ? { ...cuota, estado } : undefined;
+    const nombreCuota = cuota.esReserva ? "la reserva" : `la cuota ${cuota.numero}`;
+    const quien = venta?.contactoNombre ?? "el cliente";
+    const { lista, nuevo } = registrar(
+      e, "transaccion", venta?.id ?? d.id, quien, "actualizo",
+      `La devolución de ${Math.round(d.monto).toLocaleString("es-AR")} ${d.moneda} de ${quien} fue para volver a pagar: ${nombreCuota} se vuelve a deber y el pago nuevo se ata ahí.`,
+    );
+    guardar({
+      ...e, devoluciones, actividad: lista,
+      ...(cuotaNueva ? { cuotas: e.cuotas.map((c) => (c.id === cuota.id ? cuotaNueva : c)) } : {}),
+    });
+    empujar({ tipo: "upsert", tabla: "devoluciones", filas: [nueva] });
+    if (cuotaNueva) empujar({ tipo: "update", tabla: "cuotas", ids: [cuota.id], cambios: { estado: cuotaNueva.estado } });
+    empujar({ tipo: "upsert", tabla: "actividad", filas: [nuevo] });
+    return true;
+  },
+
+  /* Deshacer «vuelve a pagar»: la cuota vuelve a quedar cobrada. No se puede si el pago nuevo ya entró (quedaría cobrada dos veces). */
+  deshacerVolverAPagar(devolucionId: ID): boolean {
+    const e = snapshot();
+    const d = (e.devoluciones ?? []).find((x) => x.id === devolucionId);
+    if (!d || !vuelveAPagarDe(d)) return false;
+    if (acceso && !puedeCargarDevolucion(acceso)) {
+      negada("devoluciones", "Tu tipo de cuenta no decide sobre las devoluciones: lo hacen Finanzas o el director comercial.");
+      return false;
+    }
+    const puede = puedeDeshacerVolverAPagar(e, d);
+    if (!puede.ok) return false;
+    const cuota = puede.cuota;
+    const { [MARCA_VUELVE_A_PAGAR]: _marca, ...extra } = (d.extra ?? {}) as Record<string, unknown>;
+    void _marca;
+    const nueva: Devolucion = { ...d, extra };
+    const devoluciones = (e.devoluciones ?? []).map((x) => (x.id === d.id ? nueva : x));
+    const estado = estadoSegunLoCubierto(cuota, cubiertoDeCuota(cuota.id, e.pagos, devoluciones));
+    const cuotaNueva: Cuota | undefined = estado !== cuota.estado ? { ...cuota, estado } : undefined;
+    const venta = e.ventas.find((v) => v.id === d.ventaId);
+    const quien = venta?.contactoNombre ?? "el cliente";
+    const { lista, nuevo } = registrar(
+      e, "transaccion", venta?.id ?? d.id, quien, "actualizo",
+      `Se deshizo «vuelve a pagar» en la devolución de ${Math.round(d.monto).toLocaleString("es-AR")} ${d.moneda} de ${quien}: ${cuota.esReserva ? "la reserva" : `la cuota ${cuota.numero}`} vuelve a quedar cobrada.`,
+    );
+    guardar({
+      ...e, devoluciones, actividad: lista,
+      ...(cuotaNueva ? { cuotas: e.cuotas.map((c) => (c.id === cuota.id ? cuotaNueva : c)) } : {}),
+    });
+    empujar({ tipo: "upsert", tabla: "devoluciones", filas: [nueva] });
+    /* Sin la marca: el extra viaja entero (upsert), así la base deja de tenerla. */
+    if (cuotaNueva) empujar({ tipo: "update", tabla: "cuotas", ids: [cuota.id], cambios: { estado: cuotaNueva.estado } });
+    empujar({ tipo: "upsert", tabla: "actividad", filas: [nuevo] });
+    return true;
+  },
+
   borrarDevolucion(id: ID): boolean {
     const e = snapshot();
     const antes = (e.devoluciones ?? []).find((x) => x.id === id);
@@ -4302,8 +4391,11 @@ export const acciones = {
       e, "transaccion", venta?.id ?? id, venta?.contactoNombre ?? "Devolución", "elimino",
       `Se borró la devolución de ${Math.round(antes.monto).toLocaleString("es-AR")} ${antes.moneda}${venta ? ` de la venta de ${venta.contactoNombre}` : ""}: vuelve a contar lo cobrado y lo comisionado.`,
     );
-    guardar({ ...e, devoluciones: (e.devoluciones ?? []).filter((x) => x.id !== id), actividad: lista });
+    const devoluciones = (e.devoluciones ?? []).filter((x) => x.id !== id);
+    const cuotaNueva = cuotaTrasDevoluciones(e, antes, devoluciones);
+    guardar({ ...e, devoluciones, actividad: lista, ...(cuotaNueva ? { cuotas: e.cuotas.map((c) => (c.id === cuotaNueva.id ? cuotaNueva : c)) } : {}) });
     empujar({ tipo: "delete", tabla: "devoluciones", ids: [id] });
+    if (cuotaNueva) empujar({ tipo: "update", tabla: "cuotas", ids: [cuotaNueva.id], cambios: { estado: cuotaNueva.estado } });
     empujar({ tipo: "upsert", tabla: "actividad", filas: [nuevo] });
     return true;
   },
@@ -4671,7 +4763,7 @@ export const acciones = {
     const cuotasCambiadas: Cuota[] = [];
     const cuotas = e.cuotas.map((c) => {
       if (!tocadas.has(c.id) || c.estado !== "pendiente") return c;
-      const cubierto = pagos.filter((p) => p.cuotaId === c.id).reduce((a, p) => a + p.monto, 0);
+      const cubierto = cubiertoDeCuota(c.id, pagos, e.devoluciones);
       if (cubierto < c.monto - 0.01) return c;
       const actualizada: Cuota = { ...c, estado: "pagada" };
       cuotasCambiadas.push(actualizada);
@@ -4847,7 +4939,7 @@ export const acciones = {
     const cuotasCambiadas: Cuota[] = [];
     const cuotas = e.cuotas.map((c) => {
       if (!tocadas.has(c.id) || c.estado !== "pagada") return c;
-      const cubierto = pagos.filter((p) => p.cuotaId === c.id).reduce((a, p) => a + p.monto, 0);
+      const cubierto = cubiertoDeCuota(c.id, pagos, e.devoluciones);
       if (cubierto >= c.monto - 0.01) return c;
       const actualizada: Cuota = { ...c, estado: "pendiente" };
       cuotasCambiadas.push(actualizada);

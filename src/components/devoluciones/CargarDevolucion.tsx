@@ -33,6 +33,7 @@ import { esCuentaEnPesos } from "@/lib/reporteFinanciera";
 import { movimientoDelReembolso, ventaDelReembolso } from "@/lib/reembolsos";
 import { nombrePasarela } from "@/lib/pasarelas";
 import type { Comprobante, Devolucion, Venta } from "@/lib/types";
+import { puedeVolverAPagar } from "@/lib/vuelve-a-pagar";
 
 /* ==================================================================
    Cargar una devolución (reunión del 02/10: «que den los números»).
@@ -144,6 +145,13 @@ function Formulario({ pedido }: { pedido: PedidoDevolucion }) {
   /* «¿Le quitamos los accesos?»: no va solo (a veces se reembolsa sólo para cambiar el medio de pago). */
   const [quitarAccesos, setQuitarAccesos] = useState(false);
   const [marcarLlamada, setMarcarLlamada] = useState(!previa);
+  /* «Va a volver a pagar» (lib/vuelve-a-pagar.ts): pidió la devolución para pagar lo mismo de otra forma. La cuota vuelve a deberse y el
+     pago nuevo se ata ahí; no se da de baja ni se le sacan los accesos, y la llamada no pasa a «Devolución». */
+  const [vuelveAPagar, setVuelveAPagarElegido] = useState(false);
+  const setVuelveAPagar = (v: boolean) => {
+    setVuelveAPagarElegido(v);
+    if (v) { setBajaElegida(false); setQuitarAccesos(false); setMarcarLlamada(false); }
+  };
   const [motivo, setMotivo] = useState(base?.motivo ?? "");
   const [notas, setNotas] = useState(base?.notas ?? "");
   /* Los pesos que escribió quien carga; null = todavía no los tocó (se calculan solos). Los que ya tenía la
@@ -163,7 +171,7 @@ function Formulario({ pedido }: { pedido: PedidoDevolucion }) {
   const esTotal = Boolean(devolvible) && montoNum > 0 && Math.abs(montoNum - (devolvible?.queda ?? 0)) < 0.01;
   /* Devolver todo lo cobrado de una venta activa es darla de baja. Si ya se había devuelto algo antes, también cuenta que esta lo complete. */
   const devuelveTodo = esTotal && Boolean(devolvible) && Math.abs((devolvible?.cobrado ?? 0) - (devolvible?.devuelto ?? 0) - montoNum) < 0.01;
-  const darDeBaja = bajaElegida ?? (devuelveTodo && !previa);
+  const darDeBaja = !vuelveAPagar && (bajaElegida ?? (devuelveTodo && !previa));
   const setDarDeBaja = (v: boolean) => setBajaElegida(v);
   const bajaSaca = puedeBaja && darDeBaja && venta?.estado === "activa" && !otraVigente;
 
@@ -198,6 +206,17 @@ function Formulario({ pedido }: { pedido: PedidoDevolucion }) {
     return reversasDeComision({ ...e, devoluciones: [...otras, hipotetica] }).find((r) => r.devolucion.id === "__nueva__") ?? null;
   }, [e, venta, montoNum, fechaIso, medio, noDescontar, previa?.id, propuesta?.id]);
   const enCaja = useMemo(() => cuentaEnLaCajaDeHoy(e, fechaIso), [e, fechaIso]);
+  /* Qué cuota se volvería a deber si va a volver a pagar: la del cobro que informó la pasarela o la última cobrada. */
+  const cuotaQueVuelve = useMemo(() => {
+    if (previa || !venta || venta.estado !== "activa" || !(montoNum > 0)) return undefined;
+    const hipotetica: Devolucion = {
+      id: "__nueva__", ventaId: venta.id, monto: montoNum, moneda: venta.moneda, fecha: fechaIso,
+      noDescontarAlCloser: noDescontar, estado: "confirmada", creadoEn: fechaIso, proveedor: propuesta?.proveedor, extra: { ...(propuesta?.extra ?? {}) },
+    };
+    const p = puedeVolverAPagar(e, hipotetica);
+    return p.ok ? p.cuotas[0].cuota : undefined;
+  }, [e, venta, montoNum, fechaIso, noDescontar, previa, propuesta]);
+  const nombreQueVuelve = cuotaQueVuelve ? (cuotaQueVuelve.esReserva ? "la reserva" : `la cuota ${cuotaQueVuelve.numero}`) : "";
   const mes = nombrePeriodo(periodoDeFecha(fechaIso) || periodoDeFecha(new Date().toISOString()));
   const mesVenta = venta ? nombrePeriodo(periodoDeFecha(venta.fecha)) : "";
   const cuenta = cuentaElegida?.nombre;
@@ -223,7 +242,8 @@ function Formulario({ pedido }: { pedido: PedidoDevolucion }) {
         ...(propuesta ? { confirmaId: propuesta.id, referencia: propuesta.referencia, proveedor: propuesta.proveedor } : {}),
       });
       if (!id) return;
-      toast(`Devolución cargada: resta ${M(montoNum)} de ${mes}${noDescontar ? "; el closer cobra igual" : ""}.`);
+      const reabierta = vuelveAPagar && cuotaQueVuelve && acciones.volverAPagar(id, cuotaQueVuelve.id);
+      toast(`Devolución cargada: resta ${M(montoNum)} de ${mes}${noDescontar ? "; el closer cobra igual" : ""}${reabierta ? `. ${nombreQueVuelve[0].toUpperCase()}${nombreQueVuelve.slice(1)} vuelve a estar por cobrar: el pago nuevo se ata ahí` : ""}.`);
       /* Los accesos se sacan aparte: si fallan, la devolución ya quedó cargada y se avisa qué hacer. */
       if (quitarAccesos && alumno && conAccesos && !bajaSaca) {
         void quitarTodosLosAccesos(alumno.id)
@@ -389,6 +409,7 @@ function Formulario({ pedido }: { pedido: PedidoDevolucion }) {
 
   const opcionesPosteriores: string[] = [];
   if (!previa) {
+    if (vuelveAPagar && cuotaQueVuelve) opcionesPosteriores.push(`dejar ${nombreQueVuelve} por cobrar de nuevo, para atar ahí el pago nuevo`);
     if (marcarLlamada) opcionesPosteriores.push("dejar la llamada en «Devolución» en el CRM");
     if (quitarAccesos && alumno && conAccesos && !bajaSaca) opcionesPosteriores.push("quitarle los accesos");
     if (darDeBaja && puedeBaja && venta?.estado === "activa") {
@@ -590,6 +611,18 @@ function Formulario({ pedido }: { pedido: PedidoDevolucion }) {
         <>
           <Pregunta texto="¿Qué más hacemos con esta persona?" sub="Es opcional: se hace al cargar la devolución." />
           <div className="devol-opciones">
+            {cuotaQueVuelve && (
+              <div className="devol-opcion" data-opcion="vuelve-a-pagar">
+                <div>
+                  <div className="t-strong">Va a volver a pagar lo mismo</div>
+                  <div className="t-sm t-subtle">
+                    Pidió la devolución para pagar de otra forma (otra tarjeta, otro medio). {nombreQueVuelve[0].toUpperCase()}{nombreQueVuelve.slice(1)} vuelve
+                    a quedar por cobrar y el pago nuevo se ata ahí. No se da de baja ni se le sacan los accesos.
+                  </div>
+                </div>
+                <Switch checked={vuelveAPagar} onChange={setVuelveAPagar} etiqueta="Va a volver a pagar" />
+              </div>
+            )}
             <div className="devol-opcion">
               <div>
                 <div className="t-strong">Dejar la llamada en «Devolución» en el CRM</div>
@@ -597,7 +630,7 @@ function Formulario({ pedido }: { pedido: PedidoDevolucion }) {
               </div>
               <Switch checked={marcarLlamada} onChange={setMarcarLlamada} etiqueta="Dejar la llamada en Devolución" />
             </div>
-            {alumno && accesosPrendidos && conAccesos && !bajaSaca && (
+            {alumno && accesosPrendidos && conAccesos && !bajaSaca && !vuelveAPagar && (
               <div className="devol-opcion">
                 <div>
                   <div className="t-strong">¿Le quitamos los accesos?</div>
@@ -609,7 +642,7 @@ function Formulario({ pedido }: { pedido: PedidoDevolucion }) {
                 <Switch checked={quitarAccesos} onChange={setQuitarAccesos} etiqueta="Quitarle los accesos" />
               </div>
             )}
-            {puedeBaja && venta?.estado === "activa" && (
+            {puedeBaja && venta?.estado === "activa" && !vuelveAPagar && (
               <div className="devol-opcion">
                 <div>
                   <div className="t-strong">Dar de baja la venta {esTotal ? "" : "(es una devolución parcial)"}</div>

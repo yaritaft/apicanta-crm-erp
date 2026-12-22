@@ -2,6 +2,7 @@ import type { Cuota, EstadoApp, ID, Movimiento, Pago, Venta } from "./types";
 import { nombrePasarela } from "./pasarelas";
 import { claveEmail } from "./contactos";
 import { feeConBrutoEnOtraMoneda, feeDesconocido } from "./completar-cobros";
+import { devueltoParaVolverAPagar } from "./vuelve-a-pagar";
 
 /* ==================================================================
    Conciliación.
@@ -82,7 +83,8 @@ export function quienPagoVsCliente(
 
 interface Indice {
   pagos: EstadoApp["pagos"]; cuotas: EstadoApp["cuotas"]; ventas: EstadoApp["ventas"];
-  leads: EstadoApp["leads"]; productos: EstadoApp["productos"];
+  leads: EstadoApp["leads"]; productos: EstadoApp["productos"]; devoluciones: EstadoApp["devoluciones"];
+  /* Lo que cubre cada cuota: sus cobros menos lo devuelto para volver a pagarlo (lib/vuelve-a-pagar.ts). */
   pagadoCuota: Map<ID, number>;
   imputadoMov: Map<ID, number>;
   cuota: Map<ID, Cuota>;
@@ -99,7 +101,7 @@ let IX: Indice | null = null;
 
 function indice(e: EstadoApp): Indice {
   if (IX && IX.pagos === e.pagos && IX.cuotas === e.cuotas && IX.ventas === e.ventas
-    && IX.leads === e.leads && IX.productos === e.productos) return IX;
+    && IX.leads === e.leads && IX.productos === e.productos && IX.devoluciones === e.devoluciones) return IX;
   const cuota = new Map(e.cuotas.map((c) => [c.id, c] as const));
   const pagadoCuota = new Map<ID, number>();
   const imputadoMov = new Map<ID, number>();
@@ -115,8 +117,11 @@ function indice(e: EstadoApp): Indice {
       if (xs) xs.push(p); else sueltosPorCuenta.set(p.procesadorId, [p]);
     }
   }
+  for (const [cuotaId, devuelto] of devueltoParaVolverAPagar(e.devoluciones)) {
+    pagadoCuota.set(cuotaId, Math.round(((pagadoCuota.get(cuotaId) ?? 0) - devuelto) * 100) / 100);
+  }
   IX = {
-    pagos: e.pagos, cuotas: e.cuotas, ventas: e.ventas, leads: e.leads, productos: e.productos,
+    pagos: e.pagos, cuotas: e.cuotas, ventas: e.ventas, leads: e.leads, productos: e.productos, devoluciones: e.devoluciones,
     pagadoCuota, imputadoMov, cuota, medios, sueltosPorCuenta,
     venta: new Map(e.ventas.map((v) => [v.id, v] as const)),
     lead: new Map(e.leads.map((l) => [l.id, l] as const)),

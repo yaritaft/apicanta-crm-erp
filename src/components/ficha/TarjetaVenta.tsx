@@ -86,7 +86,7 @@ export function TarjetaVenta({ e, venta, resaltada, abierta, onAlternar, onPagar
   /* Los cobros de una cuenta que retiene (Hotmart) que todavía no se acreditaron: no cuentan como plata hasta ese día. */
   const retencion = retenciones(e.procesadores);
   const filas = saldo.cuotas.map((c) => {
-    const { pagos, pagado, resta, estado } = cobroDeCuota(c, e.pagos);
+    const { pagos, pagado, resta, estado } = cobroDeCuota(c, e.pagos, Date.now(), e.devoluciones);
     return { c, pagos, pagado, resta, vencida: estado === "vencida" };
   });
 

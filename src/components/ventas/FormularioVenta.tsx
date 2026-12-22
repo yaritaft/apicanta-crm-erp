@@ -7,6 +7,7 @@ import { montoDe } from "@/lib/monto";
 import { ModalForm } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import { acciones, nuevoId, useEstado } from "@/lib/store";
+import { conLoQueVuelve } from "@/lib/vuelve-a-pagar";
 import { fechaLarga, isoDia, money } from "@/lib/format";
 import type { Cuota, EstadoVenta, Moneda, Venta } from "@/lib/types";
 import { proyectoDeWebinar, webinarDeProyecto } from "@/lib/angelo";
@@ -84,7 +85,7 @@ export function FormularioVenta({ borrador, onCerrar, onGuardado }: {
   const [primera, setPrimera] = useState(() => (pendientes[0]?.vence ? isoDia(pendientes[0].vence) : isoDia(new Date().toISOString())));
   const cambiaPrecio = Boolean(antes && Math.abs(f.precioAcordado - antes.precioAcordado) > 0.009);
   const plan = antes && cambiaPrecio
-    ? rearmarPlan(e.cuotas, e.pagos, { ventaId: antes.id, precio: f.precioAcordado, cantidad: cuantas, primera, nuevoId: () => "vista" })
+    ? rearmarPlan(e.cuotas, conLoQueVuelve(e.pagos, e.devoluciones), { ventaId: antes.id, precio: f.precioAcordado, cantidad: cuantas, primera, nuevoId: () => "vista" })
     : null;
 
   function guardar() {

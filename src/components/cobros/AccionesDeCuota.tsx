@@ -7,6 +7,7 @@ import { InputMonto } from "@/components/ui/InputMonto";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import { acciones, useEstado } from "@/lib/store";
+import { cubiertoDeCuota } from "@/lib/vuelve-a-pagar";
 import { fechaLarga, money } from "@/lib/format";
 import { montoDe } from "@/lib/monto";
 import { esIncobrable, motivoIncobrable } from "@/lib/cuota-incobrable";
@@ -31,7 +32,7 @@ export function AccionesDeCuota({ cuota }: { cuota: Cuota }) {
   const [abierto, setAbierto] = useState<"fecha" | "incobrable" | "monto" | "quitar" | "saldar" | null>(null);
   const toast = useToast();
   const e = useEstado();
-  const cobrado = e.pagos.filter((p) => p.cuotaId === cuota.id).reduce((t, p) => t + p.monto, 0);
+  const cobrado = cubiertoDeCuota(cuota.id, e.pagos, e.devoluciones);
 
   if (esIncobrable(cuota)) {
     /* La dejó así el pase a Downsell (la venta vale lo que pagó): volver a cobrarla dejaría la venta pidiendo una cuota que ya no vale. */

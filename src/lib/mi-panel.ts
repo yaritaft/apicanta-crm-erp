@@ -18,6 +18,7 @@ import { medioDeMovimiento } from "./conciliacion";
 import { filasResells, resellAbierto, type FilaResell } from "./clientes-cs";
 import { esDelMentor, esSesionUnoAUno } from "./bonos";
 import { AVISAR_DESDE, faltaMonedaLocal } from "./moneda-local";
+import { cubiertoPorCuota } from "./vuelve-a-pagar";
 
 /* ==================================================================
    «Mi panel» (reunión del 15/10, armado sobre el Mi Panel de Blue OS): lo
@@ -174,10 +175,9 @@ export const rangoDelPanel = (desde: string, hasta: string, etiqueta: string): R
 
 /** La mesa de cobro de un closer (o de todo el equipo, sin closer): se lee siempre contra HOY (no sigue el rango), porque «lo que
  *  vence este mes» y «lo vencido de antes» son del día en que se mira. */
-export function mesaDe(e: Pick<EstadoApp, "cuotas" | "ventas" | "pagos">, closerId: string | null, hoy: string): MesaDeCobro {
+export function mesaDe(e: Pick<EstadoApp, "cuotas" | "ventas" | "pagos"> & Partial<Pick<EstadoApp, "devoluciones">>, closerId: string | null, hoy: string): MesaDeCobro {
   const ventas = new Map(e.ventas.map((v) => [v.id, v] as const));
-  const pagado = new Map<string, number>();
-  for (const p of e.pagos) pagado.set(p.cuotaId, (pagado.get(p.cuotaId) ?? 0) + p.monto);
+  const pagado = cubiertoPorCuota(e.pagos, e.devoluciones);
   const mes = hoy.slice(0, 7);
   const hace90 = diaDeNegocio(new Date(Date.parse(`${hoy}T12:00:00Z`) - 90 * DIA).toISOString());
   const m: MesaDeCobro = { mesPendiente: 0, mesProyectado: 0, mesCobrado: 0, mesPct: null, atrasado: 0, enRiesgo: 0, futuro: 0, sinFecha: 0, incobrable: 0 };

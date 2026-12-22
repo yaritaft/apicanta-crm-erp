@@ -31,6 +31,8 @@ import { useAbrirFicha } from "@/components/ficha/abrir";
 import { ComoFuncionaConciliacion } from "@/components/finanzas/ComoFuncionaConciliacion";
 import { importarCSV, PASARELAS, nombrePasarela } from "@/lib/pasarelas";
 import { ReembolsosPasarelas } from "@/components/devoluciones/ReembolsosPasarelas";
+import { DialogoVolverAPagar } from "@/components/devoluciones/VolverAPagar";
+import { pagoDeNuevoDe } from "@/lib/vuelve-a-pagar";
 import { MotivoDeDescarte } from "@/components/finanzas/MotivoDeDescarte";
 import { PedirVentaACloser } from "@/components/finanzas/PedirVentaACloser";
 import { esperaDe, haceCuanto, nivelDePedido, pedidosPorCloser, tienePedidoAbierto } from "@/lib/pedidos-de-venta";
@@ -446,6 +448,10 @@ function FilaMovimiento({ mov, M, abierto, onAbrir, onNuevaVenta }: {
     [e, mov],
   );
   const yaCargados = useMemo(() => pagosYaCargados(e, mov), [e, mov]);
+  /* El pago de nuevo de algo que se devolvió para volver a pagarlo (lib/vuelve-a-pagar.ts): la venta figura saldada y el cobro no tenía
+     dónde ir hasta que la cuota se vuelve a deber. */
+  const deNuevo = useMemo(() => (mov.estado === "pendiente" ? pagoDeNuevoDe(e, mov) : undefined), [e, mov]);
+  const [reabrir, setReabrir] = useState(false);
   const automatica = yaCargados.length === 0 && esAutomatica(sugerencias);
 
   const manuales = useMemo(() => {
@@ -609,6 +615,21 @@ function FilaMovimiento({ mov, M, abierto, onAbrir, onNuevaVenta }: {
                   <strong>La cuenta lo vio como plata que pasó entre cuentas tuyas:</strong> {rutaDe(e, pase)}{pase.contraparte ? ` (el banco dice «${pase.contraparte}»)` : ""}.
                   {" "}Si es así, tocá «Es un movimiento entre cuentas» y sale de esta bandeja; si es un cliente pagando, atalo a su cuota.
                 </p>
+              )}
+              {deNuevo && (
+                <div className="aviso-cuotas" role="status" data-aviso="pago-de-nuevo">
+                  <span className="t-strong">Parece el pago de nuevo de lo que se le devolvió a {deNuevo.contacto}</span>
+                  <span className="t-sm t-muted">
+                    El {fechaLarga(deNuevo.devolucion.fecha)} se le devolvieron {M(deNuevo.devolucion.monto, 2)} y la venta quedó figurando como cobrada,
+                    por eso este cobro no tiene cuota. Si pidió la devolución para pagar de otra forma, {deNuevo.cuota.esReserva ? "la reserva" : `la cuota ${deNuevo.cuota.numero}`} se
+                    vuelve a deber y este cobro se ata ahí.
+                  </span>
+                  <Button sm variante="primary" style={{ alignSelf: "flex-start" }} onClick={() => setReabrir(true)}>Es eso: reabrir la cuota y atarlo</Button>
+                  {reabrir && (
+                    <DialogoVolverAPagar e={e} devolucion={deNuevo.devolucion} abierto onCerrar={() => setReabrir(false)}
+                      alHacerlo={(cuotaId) => conciliar(cuotaId, Math.min(resto, deNuevo.devolucion.monto))} />
+                  )}
+                </div>
               )}
               <div className="t-label">A qué cuota corresponde</div>
               {sugerencias.length === 0 && (

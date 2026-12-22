@@ -5,6 +5,7 @@ import {
 } from "./contratos-de-baja";
 import { avisar, salidaPorBaja, type ResultadoBaja } from "./contratos-de-baja-servidor";
 import type { Devolucion, EstadoApp } from "./types";
+import { vuelveAPagarDe, cubiertoPorCuota } from "./vuelve-a-pagar";
 
 /* ==================================================================
    Devolver todo = dar de baja (Liliana, 15/12: un alumno que entró, firmó, recibió sus accesos y a las horas pidió el reembolso).
@@ -42,10 +43,11 @@ export function bajaQueCorresponde(
   if (venta.estado !== "activa") return null;
   /* Ya se dio de baja sola alguna vez y alguien la reactivó: es una decisión de una persona, no se pisa. */
   if (venta.extra?.[CLAVE_BAJA_POR_DEVOLUCION]) return null;
+  /* Se devolvió para que vuelva a pagar de otra forma (lib/vuelve-a-pagar.ts): no se va, se le vuelve a cobrar. */
+  if (e.devoluciones.some((x) => x.ventaId === venta.id && (x.estado ?? "confirmada") === "confirmada" && vuelveAPagarDe(x))) return null;
   const d = devolvibleDeVenta(e, venta.id, hastaIso);
   if (!(d.cobrado > 0) || !(d.devuelto > 0) || d.queda > 0.009) return null;
-  const pagado = new Map<string, number>();
-  for (const p of e.pagos) pagado.set(p.cuotaId, (pagado.get(p.cuotaId) ?? 0) + p.monto);
+  const pagado = cubiertoPorCuota(e.pagos, e.devoluciones);
   return {
     devolucionIds: e.devoluciones.filter((x) => x.ventaId === venta.id && (x.estado ?? "confirmada") === "confirmada").map((x) => x.id),
     cuotasACancelar: e.cuotas.filter((c) => c.ventaId === venta.id && c.estado === "pendiente" && (pagado.get(c.id) ?? 0) < 0.01).map((c) => c.id),
@@ -120,7 +122,7 @@ export async function pasarDevolucionesTotales(
       const cuotaIds = ((cuotas.data ?? []) as { id: string }[]).map((c) => c.id);
       const pagos = cuotaIds.length ? await db.from("pagos").select("cuotaId, monto, fecha").in("cuotaId", cuotaIds) : { data: [], error: null };
       if (pagos.error) throw new Error(`pagos: ${pagos.error.message}`);
-      const devs = await db.from("devoluciones").select("id, ventaId, monto, fecha, estado, creadoEn").eq("ventaId", id);
+      const devs = await db.from("devoluciones").select("id, ventaId, monto, fecha, estado, creadoEn, extra").eq("ventaId", id);
       if (devs.error) throw new Error(`devoluciones: ${devs.error.message}`);
       const plan = bajaQueCorresponde(venta, {
         pagos: (pagos.data ?? []) as never, cuotas: (cuotas.data ?? []) as never, devoluciones: (devs.data ?? []) as never,

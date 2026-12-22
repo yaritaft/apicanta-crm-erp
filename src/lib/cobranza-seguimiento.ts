@@ -1,6 +1,7 @@
 import type { Cuota, EstadoApp, EstadoSeguimientoCobro, ID, SeguimientoCobro, Venta } from "./types";
 import { cuotasVencidas, type CuotaVencida } from "./finanzas";
 import { diaDeNegocio } from "./dia-negocio";
+import { devueltoParaVolverAPagar } from "./vuelve-a-pagar";
 
 /* ==================================================================
    El seguimiento de las cuotas vencidas (Aldana, 28/10): «necesito que los
@@ -82,6 +83,8 @@ export function cuotasQuePagaronVencidas(e: EstadoApp, closerId: ID | null, ahor
     pagado.set(p.cuotaId, (pagado.get(p.cuotaId) ?? 0) + p.monto);
     if (!ultimo.has(p.cuotaId) || p.fecha > ultimo.get(p.cuotaId)!) ultimo.set(p.cuotaId, p.fecha);
   }
+  /* Lo devuelto para volver a pagar se vuelve a deber (lib/vuelve-a-pagar.ts). */
+  for (const [cuotaId, devuelto] of devueltoParaVolverAPagar(e.devoluciones)) pagado.set(cuotaId, (pagado.get(cuotaId) ?? 0) - devuelto);
   const out: FilaQuePago[] = [];
   for (const c of e.cuotas) {
     const cobradoEn = ultimo.get(c.id);

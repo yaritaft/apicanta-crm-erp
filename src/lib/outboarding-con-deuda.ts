@@ -1,5 +1,6 @@
 import type { Alumno, Cuota, EstadoApp, ID, Pago, SeguimientoAlumno, Venta } from "./types";
 import { esOutboarding } from "./outboarding";
+import { cubiertoPorCuota } from "./vuelve-a-pagar";
 
 /* ==================================================================
    Alumnos que se fueron debiendo (Aldana, 15/12: «cuando se haga
@@ -35,6 +36,7 @@ type Datos = Pick<EstadoApp, "ventas" | "cuotas"> & {
   alumnos: readonly Pick<Alumno, "id" | "nombre" | "ventaId" | "leadId">[];
   seguimientos?: readonly Pick<SeguimientoAlumno, "alumnoId" | "followUp">[];
   pagos: readonly Pick<Pago, "cuotaId" | "monto">[];
+  devoluciones?: EstadoApp["devoluciones"];
 };
 
 const red = (n: number) => Math.round(n * 100) / 100;
@@ -42,8 +44,7 @@ const red = (n: number) => Math.round(n * 100) / 100;
 /** Los alumnos en Outboarding que todavía deben cuotas, del que más debe al que menos. */
 export function alumnosConDeudaEnOutboarding(e: Datos): AlumnoConDeuda[] {
   const followUp = new Map((e.seguimientos ?? []).map((s) => [s.alumnoId, s.followUp] as const));
-  const pagado = new Map<ID, number>();
-  for (const p of e.pagos) pagado.set(p.cuotaId, (pagado.get(p.cuotaId) ?? 0) + p.monto);
+  const pagado = cubiertoPorCuota(e.pagos, e.devoluciones);
   const cuotasDe = new Map<ID, Cuota[]>();
   for (const c of e.cuotas) if (c.estado === "pendiente") cuotasDe.set(c.ventaId, [...(cuotasDe.get(c.ventaId) ?? []), c]);
 

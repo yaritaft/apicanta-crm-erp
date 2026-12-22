@@ -261,10 +261,10 @@ export function Shell({ children }: { children: React.ReactNode }) {
     [acceso, gastos, bajasSoftware],
   );
   /* Los alumnos que pasaron a Outboarding debiendo, hasta que sus cuotas se den por incobrables (lib/outboarding-con-deuda.ts). */
-  const { alumnos, seguimientos, ventas: ventasOb, cuotas: cuotasOb, pagos: pagosOb } = estado;
+  const { alumnos, seguimientos, ventas: ventasOb, cuotas: cuotasOb, pagos: pagosOb, devoluciones: devolucionesOb } = estado;
   const seFueronDebiendo = useMemo(
-    () => (nivelDeRuta(acceso, "/finanzas") > 0 ? alumnosConDeudaEnOutboarding({ alumnos, seguimientos, ventas: ventasOb, cuotas: cuotasOb, pagos: pagosOb }).length : 0),
-    [acceso, alumnos, seguimientos, ventasOb, cuotasOb, pagosOb],
+    () => (nivelDeRuta(acceso, "/finanzas") > 0 ? alumnosConDeudaEnOutboarding({ alumnos, seguimientos, ventas: ventasOb, cuotas: cuotasOb, pagos: pagosOb, devoluciones: devolucionesOb }).length : 0),
+    [acceso, alumnos, seguimientos, ventasOb, cuotasOb, pagosOb, devolucionesOb],
   );
   const avisosFinanzas = [
     atrasados > 0 ? `${atrasados === 1 ? "Un cliente atrasado" : `${atrasados} clientes atrasados`} hace 7 días o más` : "",

@@ -14,6 +14,7 @@ import { rangoDePeriodo } from "./periodos";
 export { cobraDirector, cobraEnFecha, closerDeCuota, tasaDeComision, tasaDeSetterEnVenta };
 export { devolucionesDelMes, totalDevuelto };
 import { descuentaPorCierre, ventasSinCierre } from "./cierre-del-dia";
+import { devueltoParaVolverAPagar, cubiertoPorCuota } from "./vuelve-a-pagar";
 
 /* ==================================================================
    El P&L de Yari, calculado igual que en su planilla.
@@ -532,8 +533,7 @@ export function cuotasVencidas(e: EstadoApp, ahora: number = Date.now()): CuotaV
   const out: CuotaVencida[] = [];
   /* Con índices: el menú lateral la calcula a cada cambio para la alarma. */
   const ventaDe = new Map(e.ventas.map((v) => [v.id, v] as const));
-  const pagadoDe = new Map<string, number>();
-  for (const p of e.pagos) pagadoDe.set(p.cuotaId, (pagadoDe.get(p.cuotaId) ?? 0) + p.monto);
+  const pagadoDe = cubiertoPorCuota(e.pagos, e.devoluciones);
 
   for (const c of e.cuotas) {
     if (c.estado !== "pendiente" || !c.vence) continue;
@@ -607,8 +607,7 @@ export function tasaDeMora(e: EstadoApp): number {
  *  y para el desglose del Panel. */
 export function cuotasPorCobrar(e: EstadoApp) {
   const activas = ventasActivas(e);
-  const pagadoDe = new Map<string, number>();
-  for (const p of e.pagos) pagadoDe.set(p.cuotaId, (pagadoDe.get(p.cuotaId) ?? 0) + p.monto);
+  const pagadoDe = cubiertoPorCuota(e.pagos, e.devoluciones);
   return e.cuotas
     .filter((c) => c.estado === "pendiente" && activas.has(c.ventaId))
     .map((c) => {
@@ -627,7 +626,10 @@ export function porCobrarTotal(e: EstadoApp): number {
 export function saldoVenta(e: EstadoApp, ventaId: string) {
   const cuotas = e.cuotas.filter((c) => c.ventaId === ventaId);
   const ids = cuotas.map((c) => c.id);
-  const cobrado = e.pagos.filter((p) => ids.includes(p.cuotaId)).reduce((a, p) => a + p.monto, 0);
+  /* Lo que cubre las cuotas: lo devuelto para volver a pagarlo se vuelve a deber (lib/vuelve-a-pagar.ts). */
+  const devuelto = devueltoParaVolverAPagar(e.devoluciones);
+  const cobrado = e.pagos.filter((p) => ids.includes(p.cuotaId)).reduce((a, p) => a + p.monto, 0)
+    - ids.reduce((a, id) => a + (devuelto.get(id) ?? 0), 0);
   const total = cuotas.reduce((a, c) => a + (c.estado === "cancelada" ? 0 : c.monto), 0);
   return { total, cobrado, saldo: total - cobrado, cuotas: cuotas.sort((a, b) => a.numero - b.numero) };
 }

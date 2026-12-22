@@ -17,6 +17,7 @@ import { mesesCerrados } from "./mes-cerrado";
 import { situacionDe, TEXTO_SITUACION, type Situacion } from "./traspasos";
 import { closerDeCuota } from "./comision";
 import { closersDeRechazos, subDelRechazo } from "./rechazos-de-cobro";
+import { cubiertoPorCuota } from "./vuelve-a-pagar";
 
 /* ==================================================================
    El cierre del mes (de la «Bandeja» de la Mesa de Finanzas de Blue OS): el
@@ -277,8 +278,7 @@ export function pasosDelTramo(e: EstadoApp, tramo: Tramo, { ahora = Date.now(), 
     const v = ventas.get(c.ventaId);
     return v && v.estado !== "cancelada" && dentro(c.vence);
   });
-  const pagadoPor = new Map<string, number>();
-  for (const p of e.pagos) pagadoPor.set(p.cuotaId, (pagadoPor.get(p.cuotaId) ?? 0) + p.monto);
+  const pagadoPor = cubiertoPorCuota(e.pagos, e.devoluciones);
   const resuelta = (c: (typeof cuotasDelMes)[number]) => esIncobrable(c) || c.monto - (pagadoPor.get(c.id) ?? 0) <= 0.01;
   const sinResolver = cuotasDelMes.filter((c) => !resuelta(c) && (terminado || diaDeNegocio(c.vence!) < diaDeNegocio(new Date(ahora).toISOString())));
   paso({

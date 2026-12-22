@@ -9,6 +9,7 @@ import {
   problemaDePasarelas, problemaDePrueba, type CobroBorrador,
 } from "@/components/cobros/EditorCobros";
 import { acciones, nuevoId, useEstado } from "@/lib/store";
+import { cubiertoDeCuota } from "@/lib/vuelve-a-pagar";
 import { useAcceso } from "@/lib/acceso";
 import { puedeEditar } from "@/lib/permisos";
 import { nube } from "@/lib/supabase";
@@ -94,7 +95,7 @@ export function RegistrarPago({ cuota, onCerrar, onGuardado, embebido = false, p
   const mon = e.ajustes.monedaBase;
   const M = (n: number) => money(n, mon, 2);
   const venta = e.ventas.find((v) => v.id === cuota.ventaId);
-  const pagado = e.pagos.filter((p) => p.cuotaId === cuota.id && p.id !== editando?.id).reduce((a, p) => a + p.monto, 0);
+  const pagado = cubiertoDeCuota(cuota.id, e.pagos.filter((p) => p.id !== editando?.id), e.devoluciones);
   const resta = r2(cuota.monto - pagado);
   const contacto = venta?.contactoId
     ? e.contactos.find((c) => c.id === venta.contactoId) ?? e.leads.find((l) => l.id === venta.contactoId)

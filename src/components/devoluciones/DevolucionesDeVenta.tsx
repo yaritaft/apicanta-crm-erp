@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Paperclip, Pencil, Plus, Trash2, Undo2 } from "lucide-react";
+import { Paperclip, Pencil, Plus, RotateCcw, Trash2, Undo2 } from "lucide-react";
 import { Badge, Button, IconButton } from "@/components/ui/ui";
 import { Confirmar } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
@@ -12,7 +12,9 @@ import { abrirDevolucion } from "@/lib/devolucion-ui";
 import { devolvibleDeVenta } from "@/lib/devoluciones";
 import { fechaLarga, money } from "@/lib/format";
 import { puedeCargarDevolucion } from "@/lib/permisos";
+import { puedeDeshacerVolverAPagar, puedeVolverAPagar, vuelveAPagarDe } from "@/lib/vuelve-a-pagar";
 import type { Devolucion, EstadoApp, Venta } from "@/lib/types";
+import { DialogoVolverAPagar } from "./VolverAPagar";
 
 /* ==================================================================
    Las devoluciones de una venta, en su ficha: lo devuelto, por dónde y
@@ -25,6 +27,13 @@ export function DevolucionesDeVenta({ e, venta }: { e: EstadoApp; venta: Venta }
   const toast = useToast();
   const puede = puedeCargarDevolucion(acceso);
   const [borrar, setBorrar] = useState<Devolucion | null>(null);
+  /* «Vuelve a pagar» (lib/vuelve-a-pagar.ts): la devolución se hizo para pagar lo mismo de otra forma. */
+  const [vuelve, setVuelve] = useState<Devolucion | null>(null);
+  const [deshacer, setDeshacer] = useState<Devolucion | null>(null);
+  const nombreCuota = (id: string) => {
+    const c = e.cuotas.find((x) => x.id === id);
+    return !c ? "la cuota" : c.esReserva ? "la reserva" : `la cuota ${c.numero}`;
+  };
   const M = (n: number) => money(n, venta.moneda, 2);
 
   const lista = (e.devoluciones ?? [])
@@ -52,6 +61,18 @@ export function DevolucionesDeVenta({ e, venta }: { e: EstadoApp; venta: Venta }
           {d.estado === "propuesta" && <Badge variante="warning">La informó {d.proveedor ?? "la pasarela"}: falta confirmarla</Badge>}
           {d.estado === "confirmada" && d.referencia && <Badge variante="neutral">Atada a {d.proveedor ?? "la pasarela"}</Badge>}
           {d.noDescontarAlCloser && <Badge variante="neutral">Sin descontar al closer</Badge>}
+          {(() => {
+            const marca = vuelveAPagarDe(d);
+            if (!marca) return null;
+            /* Ya entró el pago nuevo: la cuota volvió a quedar cubierta. */
+            const cuota = e.cuotas.find((c) => c.id === marca.cuotaId);
+            const pago = Boolean(cuota && cuota.estado === "pagada");
+            return (
+              <span data-vuelve-a-pagar={pago ? "pago" : "falta"}>
+                <Badge variante={pago ? "success" : "info"}><RotateCcw size={12} />{pago ? `Volvió a pagar · ${nombreCuota(marca.cuotaId)}` : `Vuelve a pagar · ${nombreCuota(marca.cuotaId)} por cobrar de nuevo`}</Badge>
+              </span>
+            );
+          })()}
           {d.comprobante && (
             <button type="button" className="link t-sm" onClick={() => {
               verComprobante(d.comprobante!).catch((err) => toast(err instanceof Error ? err.message : "No se pudo abrir.", "err"));
@@ -66,6 +87,20 @@ export function DevolucionesDeVenta({ e, venta }: { e: EstadoApp; venta: Venta }
           </span>
           {puede && (
             <>
+              {d.estado === "confirmada" && !vuelveAPagarDe(d) && puedeVolverAPagar(e, d).ok && (
+                <Button sm variante="ghost" icono={<RotateCcw size={14} />} onClick={() => setVuelve(d)}
+                  title="Pidió la devolución para pagar lo mismo de otra forma: la cuota vuelve a quedar por cobrar">
+                  Vuelve a pagar
+                </Button>
+              )}
+              {vuelveAPagarDe(d) && (() => {
+                const p = puedeDeshacerVolverAPagar(e, d);
+                return (
+                  <Button sm variante="ghost" disabled={!p.ok} onClick={() => setDeshacer(d)} title={p.ok ? "La cuota vuelve a quedar cobrada" : p.texto}>
+                    Deshacer
+                  </Button>
+                );
+              })()}
               {d.estado === "propuesta" ? (
                 <Button sm variante="secondary" onClick={() => abrirDevolucion({ propuestaId: d.id, ventaId: venta.id })}>Confirmar</Button>
               ) : (
@@ -76,6 +111,14 @@ export function DevolucionesDeVenta({ e, venta }: { e: EstadoApp; venta: Venta }
           )}
         </div>
       ))}
+      {vuelve && <DialogoVolverAPagar e={e} devolucion={vuelve} abierto onCerrar={() => setVuelve(null)} />}
+      <Confirmar
+        abierto={Boolean(deshacer)} onCerrar={() => setDeshacer(null)}
+        titulo="¿Deshacer «vuelve a pagar»?"
+        texto={deshacer ? `${nombreCuota(vuelveAPagarDe(deshacer)?.cuotaId ?? "").replace(/^la/, "La")} vuelve a quedar cobrada y la devolución queda como una devolución común.` : ""}
+        confirmarTexto="Deshacer" variante="primary"
+        onConfirmar={() => { if (deshacer && acciones.deshacerVolverAPagar(deshacer.id)) toast("Listo: la cuota vuelve a quedar cobrada."); setDeshacer(null); }}
+      />
       <Confirmar
         abierto={Boolean(borrar)} onCerrar={() => setBorrar(null)}
         titulo="¿Borrar la devolución?"

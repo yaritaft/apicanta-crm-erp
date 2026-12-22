@@ -1,6 +1,7 @@
 import type { Cuota, EstadoApp, ID, Venta } from "./types";
 import { normalizar } from "./conciliacion";
 import { closerDeCuota } from "./finanzas";
+import { cubiertoPorCuota } from "./vuelve-a-pagar";
 
 /* ==================================================================
    Buscar a quien compró o a quien paga una cuota.
@@ -64,6 +65,7 @@ export function pasaFiltro(p: ConLineas, f?: FiltroPersonas): boolean {
 interface Indice {
   leads: EstadoApp["leads"]; ventas: EstadoApp["ventas"]; cuotas: EstadoApp["cuotas"];
   pagos: EstadoApp["pagos"]; productos: EstadoApp["productos"]; equipo: EstadoApp["equipo"];
+  devoluciones: EstadoApp["devoluciones"];
   personas: PersonaBuscada[];
   porId: Map<ID, PersonaBuscada>;
   texto: Map<ID, string>;
@@ -76,9 +78,8 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
 
 function indice(e: EstadoApp): Indice {
   if (IX && IX.leads === e.leads && IX.ventas === e.ventas && IX.cuotas === e.cuotas
-    && IX.pagos === e.pagos && IX.productos === e.productos && IX.equipo === e.equipo) return IX;
-  const pagado = new Map<ID, number>();
-  for (const p of e.pagos) pagado.set(p.cuotaId, (pagado.get(p.cuotaId) ?? 0) + p.monto);
+    && IX.pagos === e.pagos && IX.productos === e.productos && IX.equipo === e.equipo && IX.devoluciones === e.devoluciones) return IX;
+  const pagado = cubiertoPorCuota(e.pagos, e.devoluciones);
   const producto = new Map(e.productos.map((p) => [p.id, p.nombre] as const));
   const equipo = new Map(e.equipo.map((m) => [m.id, m.nombre] as const));
   const ventasDe = new Map<ID, Venta[]>();
@@ -109,7 +110,7 @@ function indice(e: EstadoApp): Indice {
     return { id: l.id, nombre: l.nombre, email: l.email || undefined, telefono: l.telefono || undefined, compras: ventas.length, cuotas };
   });
   IX = {
-    leads: e.leads, ventas: e.ventas, cuotas: e.cuotas, pagos: e.pagos, productos: e.productos, equipo: e.equipo,
+    leads: e.leads, ventas: e.ventas, cuotas: e.cuotas, pagos: e.pagos, productos: e.productos, equipo: e.equipo, devoluciones: e.devoluciones,
     personas,
     porId: new Map(personas.map((p) => [p.id, p] as const)),
     texto: new Map(personas.map((p) => [p.id, normalizar(`${p.nombre} ${p.email ?? ""}`)] as const)),

@@ -33,7 +33,7 @@ const TEXTO: Record<CobroDeCuota["estado"], string> = {
 /** Las cuotas que vencieron sin pagarse: el número rojo de la solapa. */
 export function cuotasVencidas(e: EstadoApp, venta: Venta | undefined): number {
   if (!venta || venta.estado !== "activa") return 0;
-  return e.cuotas.filter((c) => c.ventaId === venta.id && cobroDeCuota(c, e.pagos).estado === "vencida").length;
+  return e.cuotas.filter((c) => c.ventaId === venta.id && cobroDeCuota(c, e.pagos, Date.now(), e.devoluciones).estado === "vencida").length;
 }
 
 /** ¿Se le ofrece «Pasar a Downsell»? Venta activa de un programa completo que todavía no pagó entero (lib/baja-a-downsell.ts decide el resto). */
@@ -52,7 +52,7 @@ export function PagosServicio({ e, venta, alumno, puedeEditar = false }: { e: Es
   const fecha = (d: string) => fechaLarga(`${d.slice(0, 10)}T15:00:00.000Z`);
   const M = (n: number, d = 0) => money(n, venta.moneda, d);
   const saldo = saldoVenta(e, venta.id);
-  const filas = saldo.cuotas.map((c) => ({ c, ...cobroDeCuota(c, e.pagos) }));
+  const filas = saldo.cuotas.map((c) => ({ c, ...cobroDeCuota(c, e.pagos, Date.now(), e.devoluciones) }));
   const vencidas = venta.estado === "activa" ? filas.filter((f) => f.estado === "vencida") : [];
   const pagada = saldo.total > 0 && saldo.saldo <= 0.01;
   const resumen = venta.estado !== "activa" ? <span className="hs-chip">{venta.estado === "reembolsada" ? "Reembolsada" : "Cancelada"}</span>
