@@ -1813,6 +1813,10 @@ export interface ConceptoPago {
      que vale; y menos la comisión de quienes diga `descuentaComisionDe`.
      Apagado por defecto: el profit de siempre. */
   profitPropio?: boolean;
+  /* profitPropio: el reembolso de una venta que no le suma (un resell, otra estrategia) no le resta. De ese cobro sólo le cuenta lo que se
+     quedó el procesador, que ya está en los costos: igual que en las suyas, donde lo cobrado y lo devuelto se compensan (Aldana, 22/12:
+     «lo que se le tendría que descontar es el % de costo de procesamiento que la plataforma nos cobra igual»). Sin esto, restan todos. */
+  reembolsosSoloDeLoSuyo?: boolean;
   /* Sólo cuentan las ventas cerradas desde la fecha de inicio (`desde`): las
      cuotas que se cobran después de ventas anteriores no: quien empezó en agosto
      no cuenta lo que entra en septiembre de ventas de antes de agosto.
@@ -1987,6 +1991,8 @@ export interface ReembolsosDesglose {
   /* Por fecha. `nota`: por qué esa venta no le suma en lo cobrado (es de otro servicio, de antes de su regla), aunque el reembolso igual sea un costo. */
   items: ItemDesglose[];
   total: number;
+  /* Los que no le restan (ConceptoPago.reembolsosSoloDeLoSuyo): se nombran igual, con el motivo en `nota`, y no están en `total`. */
+  noRestan?: ItemDesglose[];
   /* La parte de los costos que se le imputa (0 a 1); sin dato, entera. */
   imputado?: number;
   /* Su porcentaje y lo que baja la comisión por estos reembolsos. Sin dato cuando no baja nada (el mes dio pérdida) o cobra por tramos. */

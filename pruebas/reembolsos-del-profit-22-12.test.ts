@@ -95,3 +95,59 @@ test("al cargar un reembolso se sabe a quiénes les baja por el profit: los que 
   assert.deepEqual(cobranDelProfit(e, "2026-12-18").map((x) => x.miembroId), ["trafico"], "quien ya no está no aparece");
   assert.deepEqual(cobranDelProfit({ ...e, honorarios: [] }, "2026-12-18"), [], "quien no ve lo que cobra cada uno no ve nada de esto");
 });
+
+/* La respuesta de Aldana (22/12): de una venta que no le suma, lo que se descuenta es «el % de costo de procesamiento que la plataforma nos
+   cobra igual», no lo devuelto. En las suyas ya daba eso: lo cobrado y lo devuelto se compensan. */
+const SOLO_SUYOS: Partial<ConceptoPago> = { reembolsosSoloDeLoSuyo: true };
+const conFee = (e: EstadoApp, fee: number): EstadoApp => ({ ...e, pagos: e.pagos.map((p) => (p.id === "p_v3" ? { ...p, feeMonto: fee } : p)) });
+
+test("con «sólo los de sus ventas», el reembolso de una venta que no le suma no le resta, pero lo del procesador sí", () => {
+  const sin = calc(diciembre([], SOLO_SUYOS)).linea, ajeno = calc(diciembre([DOS[0]], SOLO_SUYOS)).linea;
+  assert.equal(ajeno.monto, sin.monto, "devolver el resell no le cambia nada");
+  const conProcesador = calc(conFee(diciembre([DOS[0]], SOLO_SUYOS), 40)).linea;
+  assert.equal(Math.round((sin.monto - conProcesador.monto) * 100) / 100, 2, "sólo el 5% de los 40 que se quedó la plataforma");
+  const r = ajeno.desglose!.reembolsos!;
+  assert.deepEqual([r.items.length, r.total, r.baja], [0, 0, undefined]);
+  assert.deepEqual(r.noRestan!.map((x) => [x.cliente, x.monto]), [["Cliente Tres", 1_000]], "se nombra igual, para que nadie lo busque");
+  assert.doesNotMatch(ajeno.detalle, /reembolso/);
+});
+
+test("los de sus ventas siguen restando, y la cuenta de los costos cierra con lo que se muestra", () => {
+  const { persona, linea } = calc(diciembre(DOS, SOLO_SUYOS));
+  assert.equal(linea.monto, 500, "600 menos el 5% de los 2.000 de su venta");
+  const r = linea.desglose!.reembolsos!;
+  assert.deepEqual([r.items.map((x) => x.cliente), r.total, r.baja], [["Cliente Dos"], 2_000, 100]);
+  const costos = linea.desglose!.pasos.find((p) => /Costos del mes/.test(p.texto))!;
+  assert.equal(costos.valor, 2_000);
+  assert.equal(costos.partes!.filter((p) => p.grupo).reduce((a, p) => a + p.valor, 0), 2_000);
+  assert.match(costos.nota!, /sin US\$ 1\.000 de reembolsos de ventas que no le suman/);
+  const txt = informeParaEnviar(persona, PER);
+  assert.match(txt, /ya descontados adentro de los costos \(1\)/);
+  assert.match(txt, /Reembolsos que no te restan, porque son de ventas que no te suman: Cliente Tres \(US\$ 1\.000\)/);
+  assert.match(linea.desglose!.regla, /con los reembolsos de sus ventas ya descontados/);
+});
+
+test("un reembolso sin venta atada resta igual, y a los demás que cobran del profit no les cambia", () => {
+  const sinVenta = [dev("d5", undefined, 100, f(19))];
+  assert.equal(calc(diciembre(sinVenta, SOLO_SUYOS)).linea.desglose!.reembolsos!.total, 100);
+  assert.equal(calc(diciembre(DOS, SOLO_SUYOS), "socio", "c_s").linea.desglose!.reembolsos!.total, 3_000);
+});
+
+test("el cuadro donde se carga la devolución dice a quién no le resta", () => {
+  const e = diciembre([], SOLO_SUYOS);
+  const de = (id: string) => cobranDelProfit(e, "2026-12-18", e.ventas.find((v) => v.id === id)).map((x) => [x.miembroId, Boolean(x.noLeResta)]);
+  assert.deepEqual(de("v3"), [["socio", false], ["trafico", true]]);
+  assert.deepEqual(de("v2"), [["socio", false], ["trafico", false]]);
+});
+
+test("cambiar la regla desde diciembre no mueve noviembre", () => {
+  const nov = [dev("d6", "v3", 1_000, f(20, 11))];
+  const arma = (partida: boolean) => {
+    const e = diciembre(nov); e.pagos = e.pagos.map((p) => ({ ...p, fecha: f(3, 11) })); e.ventas = e.ventas.map((v) => ({ ...v, fecha: f(2, 11) }));
+    const c = e.honorarios[0].conceptos[0];
+    if (partida) e.honorarios[0].conceptos = [{ ...c, hasta: "2026-11-30" }, { ...c, id: "c_t2", desde: "2026-12-01", versionDe: c.id, ...SOLO_SUYOS }];
+    return renglonDe(calcularLiquidacion(e, "2026-11", liquidacionVacia("2026-11", f(30, 11))), "trafico", "c_t")!.linea;
+  };
+  assert.equal(arma(true).monto, arma(false).monto);
+  assert.equal(arma(true).desglose!.reembolsos!.total, 1_000);
+});

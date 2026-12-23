@@ -286,6 +286,8 @@ export interface PartesProfit {
   cash: number;
   /* Lo que se devolvió a clientes en el mes: resta del cash collected. */
   devoluciones?: number;
+  /* Lo devuelto de ventas que no le suman, cuando su regla dice que no le resta: ya está afuera de `devoluciones`. */
+  devolucionesAjenas?: number;
   procesadores: number;
   /* Las comisiones de closers y del director: Finanzas las calcula de las ventas. */
   comisiones: number;
@@ -333,6 +335,8 @@ export type Fuente =
     partes?: PartesProfit;
     /* Los reembolsos del mes, uno por uno: ya están adentro de los costos. */
     devueltos?: ItemDesglose[];
+    /* Los de ventas que no le suman, si su regla dice que no le restan: ya están afuera de los costos. */
+    noRestan?: ItemDesglose[];
     /* Con fecha de corte: el último día que cuenta (aaaa-mm-dd), para que se compare con los totales del mes entero. */
     corte?: string;
   }
@@ -452,7 +456,7 @@ function partesDeLosCostos(p: PartesProfit, B: Moneda): NonNullable<PasoDesglose
       ...(p.equipoCargado ? { nota: `Incluye ${M(p.equipoCargado, B)} de pagos al equipo cargados a mano (editores, filmmaker, otros): la liquidación no los cuenta` } : {}),
     },
     { texto: "Lo que la app calcula sola (no está cargado como gasto)", valor: r2(dev + p.procesadores + p.comisiones + p.sueldos), grupo: true },
-    ...(dev > 0 ? [{ texto: "Devoluciones a clientes", valor: dev }] : []),
+    ...(dev > 0 ? [{ texto: "Devoluciones a clientes", valor: dev, ...(p.devolucionesAjenas ? { nota: `Sin ${M(p.devolucionesAjenas, B)} de ventas que no le suman: no le restan` } : {}) }] : []),
     { texto: "Lo que se quedan los procesadores de pago", valor: p.procesadores, nota: "Se calcula de cada cobro" },
     separadas
       ? { texto: "Comisiones de closers, setters y director", valor: comisiones, nota: "Las de los closers salen de las ventas; las del director y el setter, de esta liquidación; menos los descuentos a mano a un closer" }
@@ -475,9 +479,10 @@ function pasosDeProfitPropio(f: Extract<Fuente, { tipo: "profit-propio" }>, valo
   const parte = pct(f.imputado * 100, Number.isInteger(r2(f.imputado * 100)) ? 0 : 2);
   pasos.push(plataPaso("base", "Cobrado de las ventas que le tocan", f.ingresos, B, cobros(f.cuantos)));
   const hasta = f.corte ? ` hasta el ${f.corte.slice(8, 10)}/${f.corte.slice(5, 7)}` : "";
+  const ajenas = r2((f.noRestan ?? []).reduce((s, x) => s + x.monto, 0));
   pasos.push(paso("menos", "Costos del mes que se le imputan", f.costosImputados, "plata", {
     moneda: B,
-    nota: f.imputado < 1 ? `${M(f.costos, B)} de costos del mes${hasta} × ${parte}` : `Todos los costos del mes${hasta}: ${M(f.costos, B)}`,
+    nota: `${f.imputado < 1 ? `${M(f.costos, B)} de costos del mes${hasta} × ${parte}` : `Todos los costos del mes${hasta}: ${M(f.costos, B)}`}${ajenas > 0 ? `, sin ${M(ajenas, B)} de reembolsos de ventas que no le suman` : ""}`,
     ...(f.partes ? { partes: partesDeLosCostos(f.partes, B) } : {}),
   }));
   for (const d of f.descuentos) pasos.push(plataPaso("menos", `Comisión de ${d.nombre}`, d.monto, B, "Se descuenta antes de sacar el porcentaje"));
@@ -559,12 +564,15 @@ function avisosDeEscala(x: NonNullable<ArgsMedido["escala"]>): string[] {
  *  costos que se le imputa). Con el profit en cero o cargado a mano no le bajan nada: se listan igual, sin ese monto. */
 function reembolsosDelProfit(a: ArgsMedido): DesgloseLinea["reembolsos"] {
   const f = a.fuente;
-  if ((f.tipo !== "profit" && f.tipo !== "profit-propio") || !f.devueltos?.length) return undefined;
-  const total = r2(f.devueltos.reduce((s, x) => s + x.monto, 0));
+  if (f.tipo !== "profit" && f.tipo !== "profit-propio") return undefined;
+  const enOrden = (xs: ItemDesglose[] = []) => [...xs].sort((x, y) => t(x.fecha) - t(y.fecha)).map(sinVacios);
+  const items = enOrden(f.devueltos), noRestan = enOrden(f.tipo === "profit-propio" ? f.noRestan : []);
+  if (!items.length && !noRestan.length) return undefined;
+  const total = r2(items.reduce((s, x) => s + x.monto, 0));
   const imputado = f.tipo === "profit-propio" ? f.imputado : f.parte;
-  const tasa = a.tipo === "porcentaje" && a.valor > 0 && a.tasa ? a.tasa : undefined;
+  const tasa = a.tipo === "porcentaje" && a.valor > 0 && a.tasa && total > 0 ? a.tasa : undefined;
   return {
-    moneda: a.monedaBase, total, items: [...f.devueltos].sort((x, y) => t(x.fecha) - t(y.fecha)).map(sinVacios),
+    moneda: a.monedaBase, total, items, ...(noRestan.length ? { noRestan } : {}),
     ...(imputado < 1 ? { imputado } : {}),
     ...(tasa ? { tasa, baja: r2(total * imputado * tasa) } : {}),
   };

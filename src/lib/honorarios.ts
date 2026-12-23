@@ -181,7 +181,10 @@ function filtros(c: ConceptoPago, e: Catalogos, hermanos?: ConceptoPago[]): stri
     if (nombres.length) out.push(`restando antes la comisión de ${nombres.join(" y ")}`);
   }
   /* El profit es el resultado operativo: lo que se lleva el CEO se resta después. Aldana preguntó si entraba. */
-  if (c.base === "profit") out.push("con los reembolsos a clientes ya descontados", "antes de los honorarios del CEO");
+  if (c.base === "profit") {
+    out.push(c.profitPropio && c.reembolsosSoloDeLoSuyo ? "con los reembolsos de sus ventas ya descontados (los de ventas que no le suman no le restan)" : "con los reembolsos a clientes ya descontados",
+      "antes de los honorarios del CEO");
+  }
   return out;
 }
 
@@ -634,7 +637,7 @@ const esTotal = (c: ConceptoPago) =>
 interface Veredicto { cuenta: boolean; motivo?: string }
 const ddmm = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 
-function veredicto(cx: Contexto, c: ConceptoPago, m: MiembroEquipo, v: Venta | undefined, p?: Pago, hermanos?: ConceptoPago[]): Veredicto {
+function veredicto(cx: Pick<Contexto, "e" | "equipo" | "closerDeCuota">, c: ConceptoPago, m: MiembroEquipo, v: Venta | undefined, p?: Pago, hermanos?: ConceptoPago[]): Veredicto {
   if (esTotal(c)) return { cuenta: true };
   if (!v) return { cuenta: false };
   const alcance = c.alcance ?? "todas";
@@ -848,8 +851,8 @@ const nombresDeLista = (cx: Contexto) => ({
     : undefined,
 });
 
-/** Los reembolsos del mes, uno por uno, para quien cobra del profit. Restan todos (son un costo del mes, también los de ventas que no le
- *  suman): en ésos se dice por qué la venta no está entre las suyas. */
+/** Los reembolsos del mes, uno por uno, para quien cobra del profit. Restan todos (son un costo del mes), salvo que su regla diga que sólo le
+ *  restan los de sus ventas (`noLeResta`). En los de ventas que no le suman se dice por qué no están entre las suyas. */
 function reembolsosParaElDesglose(cx: Contexto, c: ConceptoPago, m: MiembroEquipo, devueltos: Devolucion[] | undefined): ItemDesglose[] {
   const nombres = nombresDeLista(cx);
   return (devueltos ?? []).map((d) => {
@@ -862,16 +865,25 @@ function reembolsosParaElDesglose(cx: Contexto, c: ConceptoPago, m: MiembroEquip
   });
 }
 
+/** Si el reembolso de esta venta no le resta: su regla dice que sólo le restan los de sus ventas, y ésta no le suma. Sin venta no se sabe
+ *  de quién es, así que resta como cualquier costo. */
+const noLeResta = (cx: Parameters<typeof veredicto>[0], c: ConceptoPago, m: MiembroEquipo, v: Venta | undefined): boolean =>
+  Boolean(c.profitPropio && c.reembolsosSoloDeLoSuyo && v && !veredicto(cx, c, m, v).cuenta);
+
 /** Quiénes cobran un % del profit ese día: a ellos también les baja la comisión cuando se reembolsa una venta (lo devuelto es un costo del
- *  mes), aunque no se les revierta con una línea propia como al closer y al director. Lo dice el cuadro donde se carga el reembolso. */
-export function cobranDelProfit(e: Pick<EstadoApp, "honorarios" | "equipo">, dia: string): { miembroId: ID; nombre: string; tasa: number }[] {
+ *  mes), aunque no se les revierta con una línea propia como al closer y al director. Lo dice el cuadro donde se carga el reembolso. Con la
+ *  venta, `noLeResta` marca a quienes no les baja porque esa venta no les suma. */
+export function cobranDelProfit(
+  e: Pick<EstadoApp, "honorarios" | "equipo" | "productos" | "embudos">, dia: string, venta?: Venta,
+): { miembroId: ID; nombre: string; tasa: number; noLeResta?: boolean }[] {
   const d = dia.slice(0, 10);
+  const cx = { e: e as EstadoApp, equipo: new Map(e.equipo.map((m) => [m.id, m] as const)), closerDeCuota: new Map<ID, ID | undefined>() };
   return e.honorarios.flatMap((h) => {
     const m = e.equipo.find((x) => x.id === h.miembroId);
     if (!m || (!m.activo && !m.hasta) || (m.hasta && m.hasta.slice(0, 10) < d)) return [];
     const c = h.conceptos.find((x) => x.tipo === "porcentaje" && x.base === "profit" && (x.tasa ?? 0) > 0
       && (!x.desde || x.desde.slice(0, 10) <= d) && (!x.hasta || x.hasta.slice(0, 10) >= d));
-    return c ? [{ miembroId: m.id, nombre: m.nombre, tasa: c.tasa! }] : [];
+    return c ? [{ miembroId: m.id, nombre: m.nombre, tasa: c.tasa!, ...(noLeResta(cx, c, m, venta) ? { noLeResta: true } : {}) }] : [];
   }).sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
 }
 
@@ -962,7 +974,10 @@ function linea(
       /* De dónde salió lo medido, para el desglose. */
       let fuente: Fuente = { tipo: "falta" };
       /* Lo que se reembolsó en el mes le baja el profit: se nombra a cada uno, no sólo el total. */
-      const devueltos = b === "profit" && entrada?.cantidad === undefined ? reembolsosParaElDesglose(cx, c, m, prof?.devueltos) : [];
+      const delMes = b === "profit" && entrada?.cantidad === undefined ? prof?.devueltos ?? [] : [];
+      const ajeno = (d: Devolucion) => noLeResta(cx, c, m, d.ventaId ? cx.ventas.get(d.ventaId) : undefined);
+      const devueltos = reembolsosParaElDesglose(cx, c, m, delMes.filter((d) => !ajeno(d)));
+      const noRestan = reembolsosParaElDesglose(cx, c, m, delMes.filter(ajeno));
       if (entrada?.cantidad !== undefined) {
         valor = entrada.cantidad;
         origen = "cargado a mano";
@@ -975,16 +990,24 @@ function linea(
         const ingresos = r2(x?.bruto ?? 0);
         /* A cuatro decimales (66,67%): la parte que se ve es la parte con la que se hace la cuenta. */
         const imputado = Math.round((vig.dias / vig.diasMes) * 1e4) / 1e4;
-        const costosImputados = r2(prof.costos * imputado);
+        /* Lo devuelto de ventas que no le suman sale de sus costos (si su regla lo dice); lo que se quedó el procesador, no. */
+        const devueltoAjeno = r2(noRestan.reduce((a, x) => a + x.monto, 0));
+        const costos = r2(prof.costos - devueltoAjeno);
+        const costosImputados = r2(costos * imputado);
         const crudo = r2(ingresos - costosImputados - descuentos.reduce((a, d) => a + d.monto, 0));
         valor = Math.max(crudo, 0);
         origen = crudo < -0.004 ? "lo de sus ventas no cubre los costos que se le imputan" : "lo de sus ventas menos la parte de los costos del mes";
         fuente = {
           tipo: "profit-propio", ingresos, cuantos: x?.n ?? 0,
           ...(x?.cobros ? { lista: listaDeCobros(x.cobros, nombresDeLista(cx), cx.base, x.excluidos) } : {}),
-          costos: r2(prof.costos), imputado, costosImputados, descuentos, crudo,
-          ...(prof.partes ? { partes: prof.partes } : {}),
+          costos, imputado, costosImputados, descuentos, crudo,
+          ...(prof.partes ? {
+            partes: devueltoAjeno > 0
+              ? { ...prof.partes, devoluciones: r2((prof.partes.devoluciones ?? 0) - devueltoAjeno), devolucionesAjenas: devueltoAjeno }
+              : prof.partes,
+          } : {}),
           ...(devueltos.length ? { devueltos } : {}),
+          ...(noRestan.length ? { noRestan } : {}),
           ...(cx.corte ? { corte: `${cx.corte.getFullYear()}-${String(cx.corte.getMonth() + 1).padStart(2, "0")}-${String(cx.corte.getDate()).padStart(2, "0")}` } : {}),
           ...(parcial ? { dias: { dias: vig.dias, diasMes: vig.diasMes } } : {}),
           ...(inicioDeVentas(c) ? { soloVentasDesde: inicioDeVentas(c) } : {}),
@@ -2216,10 +2239,13 @@ export function informeParaEnviar(p: PersonaLiquidada, periodo: string, corte?: 
       if (lista.excluidos?.length) partes.push(`No cuentan: ${lista.excluidos.map((c) => `${c.cliente} (${(c.motivo ?? "").split(":")[0].toLowerCase()})`).join(", ")}`);
     }
     const dev = d?.reembolsos;
-    if (dev) {
+    if (dev?.items.length) {
       partes.push("", `Reembolsos a clientes, ya descontados adentro de los costos (${dev.items.length}):`);
       for (const c of dev.items) partes.push(`• ${dia(c.fecha)} · ${c.cliente}${c.servicio ? ` · ${c.servicio}` : ""} · −${plata(c.monto, dev.moneda)}`);
       partes.push(`Total: −${plata(dev.total, dev.moneda)}${dev.baja !== undefined ? ` (son ${plata(dev.baja, dev.moneda)} menos de comisión)` : ""}`);
+    }
+    if (dev?.noRestan?.length) {
+      partes.push("", `Reembolsos que no te restan, porque son de ventas que no te suman: ${dev.noRestan.map((c) => `${c.cliente} (${plata(c.monto, dev.moneda)})`).join(", ")}`);
     }
     partes.push("", `Lo que se paga por esto: ${plata(l.monto, l.moneda)}`);
     return partes.join("\n");

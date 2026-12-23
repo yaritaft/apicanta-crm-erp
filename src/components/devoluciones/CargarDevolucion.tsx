@@ -222,7 +222,8 @@ function Formulario({ pedido }: { pedido: PedidoDevolucion }) {
   const cuenta = cuentaElegida?.nombre;
   const revierte = efecto && !efecto.sinDescuento ? efecto.partes.filter((p) => p.reversa > 0) : [];
   /* A quien cobra del profit (tráfico, socio) también le baja la comisión, por los costos del mes. Lo ve quien puede ver lo que cobra cada uno. */
-  const delProfit = useMemo(() => cobranDelProfit(e, diaDeNegocio(fechaIso)), [e, fechaIso]);
+  const delProfit = useMemo(() => cobranDelProfit(e, diaDeNegocio(fechaIso), venta), [e, fechaIso, venta]);
+  const lesBaja = delProfit.filter((p) => !p.noLeResta), noLesBaja = delProfit.filter((p) => p.noLeResta);
   const totalRevierte = revierte.reduce((a, p) => a + p.reversa, 0);
 
   function guardar() {
@@ -391,9 +392,10 @@ function Formulario({ pedido }: { pedido: PedidoDevolucion }) {
 
   const notaDelProfit = efecto && delProfit.length > 0 ? (
     <li>
-      {efecto.sinDescuento ? "A quienes cobran del profit sí les baja" : "También les baja a quienes cobran del profit"}:{" "}
-      {delProfit.map((p, i) => <span key={p.miembroId}>{i ? " · " : ""}{p.nombre} <b className="t-num">({tasaTexto(p.tasa)})</b></span>)}.
-      {" "}Los {M(montoNum)} entran solos en los costos de {mes}: no hay que descontárselos a mano.
+      {lesBaja.length > 0 && <>{efecto.sinDescuento ? "A quienes cobran del profit sí les baja" : "También les baja a quienes cobran del profit"}:{" "}
+      {lesBaja.map((p, i) => <span key={p.miembroId}>{i ? " · " : ""}{p.nombre} <b className="t-num">({tasaTexto(p.tasa)})</b></span>)}.
+      {" "}Los {M(montoNum)} entran solos en los costos de {mes}: no hay que descontárselos a mano.</>}
+      {noLesBaja.length > 0 && <>{lesBaja.length > 0 ? " " : ""}A {noLesBaja.map((p) => p.nombre).join(" y a ")} no le resta: esta venta no le suma comisión.</>}
     </li>
   ) : null;
 

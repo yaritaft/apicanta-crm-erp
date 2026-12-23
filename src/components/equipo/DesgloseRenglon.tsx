@@ -336,7 +336,7 @@ function ListaDeLoQueEntro({ lista }: { lista: ListaDesglose }) {
 function ReembolsosQueRestan({ r }: { r: ReembolsosDesglose }) {
   return (
     <section className="stack-2" aria-label="Los reembolsos que se descuentan">
-      <h4 className="t-label">Reembolsos que se le descuentan ({r.items.length})</h4>
+      <h4 className="t-label">{r.items.length > 0 ? `Reembolsos que se le descuentan (${r.items.length})` : "Reembolsos del mes"}</h4>
       <div className="desglose__tabla">
         <table className="liq-lista">
           <thead>
@@ -358,20 +358,36 @@ function ReembolsosQueRestan({ r }: { r: ReembolsosDesglose }) {
                 <td className="liq-lista__num">−{plata(x.monto, r.moneda)}</td>
               </tr>
             ))}
-            <tr className="liq-lista__resto liq-lista__total">
-              <td />
-              <td>Total</td>
-              <td className="liq-lista__num">−{plata(r.total, r.moneda)}</td>
-            </tr>
+            {r.items.length > 0 && (
+              <tr className="liq-lista__resto liq-lista__total">
+                <td />
+                <td>Total</td>
+                <td className="liq-lista__num">−{plata(r.total, r.moneda)}</td>
+              </tr>
+            )}
+            {r.noRestan?.map((x, i) => (
+              <tr key={`no-${i}`}>
+                <td className="liq-lista__fecha">{fecha(x.fecha)}</td>
+                <td className="liq-lista__quien">
+                  <span>{x.cliente}</span>
+                  {(x.servicio || x.procesador) && <span className="liq-lista__sub">{[x.servicio, x.procesador].filter(Boolean).join(" · ")}</span>}
+                  <span className="liq-lista__cambio">
+                    Se devolvieron {plata(x.monto, r.moneda)}, pero esta venta no le suma comisión{x.nota ? ` (${x.nota[0].toLowerCase() + x.nota.slice(1)})` : ""}: tampoco
+                    le resta. Sólo le cuenta lo que se quedó {x.procesador ?? "el procesador"}, que está en los costos.
+                  </span>
+                </td>
+                <td className="liq-lista__num">No resta</td>
+              </tr>
+            ))}
           </tbody>
         </table>
       </div>
-      <p className="t-sm t-subtle">
+      {r.items.length > 0 && <p className="t-sm t-subtle">
         Ya están restados en la cuenta de arriba, adentro de los costos del mes: no hay que descontarlos otra vez.
         {r.baja !== undefined && r.tasa !== undefined && (
           <> Son <b>{plata(r.baja, r.moneda)}</b> menos de comisión ({plata(r.total, r.moneda)}{r.imputado !== undefined ? ` × ${tasaTexto(r.imputado)}` : ""} × {tasaTexto(r.tasa)}), antes de contar que el closer y el director también devuelven la suya.</>
         )}
-      </p>
+      </p>}
     </section>
   );
 }

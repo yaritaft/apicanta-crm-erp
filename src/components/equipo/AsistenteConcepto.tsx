@@ -73,6 +73,8 @@ interface Borrador {
   sinExcluidasMarketing: boolean;
   /* Profit propio (ConceptoPago.profitPropio), la regla de cuotas y de quién se descuenta la comisión. */
   profitPropio: boolean;
+  /* ConceptoPago.reembolsosSoloDeLoSuyo: los reembolsos de ventas que no le suman no le restan. */
+  reembolsosSoloDeLoSuyo: boolean;
   soloVentasDesdeInicio: boolean;
   /* ConceptoPago.procesadoresDeTodas: en el cash post pasarelas, restar los procesadores de todas las ventas del mes. */
   procesadoresDeTodas: boolean;
@@ -122,7 +124,7 @@ function inicial(m: MiembroEquipo, c: ConceptoPago | null | undefined, base: Mon
       tipo: null, nombre: "", nombreTocado: false, monto: "", moneda: base, tasa: "",
       base: reparte ? "profit" : "cash-neto", cada: "", acumulaDesde: "", alcance: alcanceDeRol(m), productoIds: [], sinEmbudoIds: [], siempreEmbudoIds: [],
       sinVentasSinComision: false, sinExcluidasMarketing: m.rol === "growth",
-      profitPropio: false, soloVentasDesdeInicio: false, procesadoresDeTodas: false, descuentaComisionDe: [],
+      profitPropio: false, reembolsosSoloDeLoSuyo: false, soloVentasDesdeInicio: false, procesadoresDeTodas: false, descuentaComisionDe: [],
       utmSource: "", unidad: "", condicion: "", desde: "", hasta: "", notas: "",
       conEscala: false, escalones: escalonesEscritos(),
     };
@@ -134,7 +136,7 @@ function inicial(m: MiembroEquipo, c: ConceptoPago | null | undefined, base: Mon
     base: c.base, cada: c.cada !== undefined ? escribirMonto(c.cada) : "", acumulaDesde: c.acumulaDesde ?? "",
     alcance: c.alcance ?? "todas", productoIds: c.productoIds ?? [], sinEmbudoIds: c.sinEmbudoIds ?? [], siempreEmbudoIds: c.siempreEmbudoIds ?? [],
     sinVentasSinComision: Boolean(c.sinVentasSinComision), sinExcluidasMarketing: Boolean(c.sinExcluidasMarketing),
-    profitPropio: Boolean(c.profitPropio), soloVentasDesdeInicio: Boolean(c.soloVentasDesdeInicio),
+    profitPropio: Boolean(c.profitPropio), reembolsosSoloDeLoSuyo: Boolean(c.reembolsosSoloDeLoSuyo), soloVentasDesdeInicio: Boolean(c.soloVentasDesdeInicio),
     procesadoresDeTodas: Boolean(c.procesadoresDeTodas),
     descuentaComisionDe: c.descuentaComisionDe ?? [],
     utmSource: c.utmSource ?? "", unidad: c.unidad ?? "", condicion: c.condicion ?? "",
@@ -193,6 +195,7 @@ function armar(b: Borrador, id: string, base: Moneda): ConceptoPago {
     /* El profit de lo suyo: sus servicios, y la comisión de otros que se resta antes del porcentaje. */
     if (b.base === "profit" && b.profitPropio) {
       c.profitPropio = true;
+      if (b.reembolsosSoloDeLoSuyo) c.reembolsosSoloDeLoSuyo = true;
       if (b.productoIds.length) c.productoIds = b.productoIds;
       if (b.descuentaComisionDe.length) c.descuentaComisionDe = b.descuentaComisionDe;
     }
@@ -520,6 +523,10 @@ function PasoDeQue({ b, set, e, miembro }: { b: Borrador; set: Poner; e: EstadoA
                 <span className="t-sm">Sólo las ventas cerradas desde la fecha de inicio (las cuotas de ventas anteriores no cuentan)</span>
               </label>
               {b.soloVentasDesdeInicio && <span className="t-sm t-subtle">La fecha de inicio se pone en «Desde», en el resumen.</span>}
+              <label className="row" style={{ gap: 10 }}>
+                <Switch checked={b.reembolsosSoloDeLoSuyo} onChange={(v) => set({ reembolsosSoloDeLoSuyo: v })} etiqueta="Que sólo le resten los reembolsos de sus ventas" />
+                <span className="t-sm">Que sólo le resten los reembolsos de sus ventas (de los demás, sólo lo que se quedó el procesador)</span>
+              </label>
               {conProfit.length > 0 && (
                 <div className="stack-2">
                   <span className="t-label">Restar antes la comisión de (opcional)</span>
@@ -845,6 +852,7 @@ function deQueTexto(b: Borrador, e: EstadoApp): string {
       const prods = b.productoIds.map((id) => e.productos.find((p) => p.id === id)?.nombre).filter(Boolean);
       if (prods.length) partes.push(`sólo ${prods.join(", ")}`);
       if (b.soloVentasDesdeInicio) partes.push("ventas desde el inicio");
+      if (b.reembolsosSoloDeLoSuyo) partes.push("sólo le restan los reembolsos de sus ventas");
       const sinEstr = b.sinEmbudoIds.map((id) => e.embudos.find((x) => x.id === id)?.nombre).filter(Boolean);
       if (sinEstr.length) partes.push(`sin ${sinEstr.join(" ni ")}`);
       const otros = b.descuentaComisionDe.map((id) => e.equipo.find((m) => m.id === id)?.nombre).filter(Boolean);
