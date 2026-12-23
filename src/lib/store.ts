@@ -12,7 +12,7 @@ import type { CampoOpcionesCrm, ChatLectura, ConfigSeguimiento, FotoPerfil, Grup
 import { lecturaAlLeer, recibidosAlLlegar } from "./chat-equipo";
 import { configSeguimiento, conDiasDeContacto, listaConOpcionNueva, seguimientoVacio } from "./seguimiento";
 import { hayQueAnotar, pasoDeCambio } from "./historial-seguimiento";
-import { listasCs, resellNormal, retiroDelTestimonioAgendado, seguimientoCompleto, siguienteNumero, testimonioNormal } from "./clientes-cs";
+import { LISTAS_POR_DEFECTO, listasCs, resellNormal, retiroDelTestimonioAgendado, seguimientoCompleto, siguienteNumero, testimonioNormal } from "./clientes-cs";
 import { revisionCvNormal } from "./revision-cv";
 import type { BajaSoftware, ListasCs, PagadoPorFuera } from "./types";
 import { cierrePorFuera, tienePagadoPorFuera } from "./pagado-por-fuera";
@@ -644,6 +644,20 @@ function empujarEnLotes(tabla: string, filas: unknown[], tamano = 500) {
 
 /* La fila de ajustes es unica y lleva id fijo. */
 const filaAjustes = (a: Ajustes) => ({ ...a, id: 1 });
+/* A la base va sólo lo que se cambió. Mandar la fila entera desde una pestaña abierta hace rato (hasta por cambiar el tema)
+   volvía atrás lo que otro acababa de guardar en Ajustes: la opción del Follow Up que agregó Lili, un programa, una regla. */
+const cambiosDeAjustes = (cambios: Partial<Ajustes>) => ({ ...cambios, id: 1 });
+
+/* Por qué no entró una lista de Servicio, dicho como es. «Probá de nuevo» con algo que no se iba a poder nunca escondió dos días
+   que la función de la base estaba mal (Liliana, 23/12): si es un error nuestro, se dice, con el código para encontrarlo. */
+function porQueNoSeGuardoLaLista(error: { code?: string; message?: string }): string {
+  console.error("[store] listas de Servicio:", error.code, error.message);
+  if (error.code === "42501") return "No tenés permiso para cambiar las listas de Servicio.";
+  /* Sin código de la base: no se llegó a ella (internet, tiempo agotado). */
+  if (!error.code) return "No se guardó: parece que se cortó la conexión. Probá de nuevo.";
+  if (error.code === "22023") return `No se guardó: ${error.message ?? "la opción no se puede agregar"}`;
+  return `No se guardó por un error de la app, no es algo que hayas hecho mal. Avisale a Juan con este código: ${error.code}.`;
+}
 
 /* Nuestros objetos no siempre traen todas las claves: una etapa puede no
    tener esGanada, un lead puede no tener campania. Sacamos los undefined y
@@ -2075,7 +2089,7 @@ export const acciones = {
     const ajustes = { ...e.ajustes, crm };
     const { lista, nuevo } = registrar(e, "config", "crm", "CRM", "actualizo", detalle);
     guardar({ ...e, ajustes, sesiones, actividad: lista });
-    empujar({ tipo: "upsert", tabla: "ajustes", filas: [filaAjustes(ajustes)] });
+    empujar({ tipo: "upsert", tabla: "ajustes", filas: [cambiosDeAjustes({ crm })] });
     const grupos = new Map<string, { cambios: Record<string, unknown>; ids: ID[] }>();
     for (const s of tocadas) {
       const cambios: Record<string, unknown> = {};
@@ -2994,7 +3008,7 @@ export const acciones = {
     if (nube) {
       const r = await nube.rpc("guardar_listas_de_servicio", { p_listas: nueva.listas ?? {} });
       if (r.error) {
-        return { ok: false, error: /permiso/i.test(r.error.message) ? "No tenés permiso para cambiar las listas de Servicio." : "No se pudieron guardar las listas. Probá de nuevo." };
+        return { ok: false, error: porQueNoSeGuardoLaLista(r.error) };
       }
     }
     const e2 = snapshot();
@@ -3005,14 +3019,29 @@ export const acciones = {
   },
 
   /* Una opción nueva en una lista de Servicio, desde el desplegable donde se elige (Liliana, 21/12). Devuelve el valor a elegir:
-     el nuevo o, si ya estaba escrito de otra forma, el que había. */
+     el nuevo o, si ya estaba escrito de otra forma, el que había. La suma la base sobre lo que tiene en ese momento
+     (supabase/opcion-de-servicio.sql): mandar las listas enteras desde acá borraba lo que otro acababa de agregar. */
   async agregarOpcionDeServicio(clave: keyof ListasCs, texto: string): Promise<{ ok: true; valor: string; nueva: boolean } | { ok: false; error: string }> {
     const listas = listasCs(snapshot().ajustes.seguimiento);
     const r = listaConOpcionNueva(listas[clave], texto);
     if (r.tipo === "no") return { ok: false, error: r.motivo };
     if (r.tipo === "ya-esta") return { ok: true, valor: r.valor, nueva: false };
-    const g = await acciones.guardarListasServicio({ ...listas, [clave]: r.lista });
-    return g.ok ? { ok: true, valor: r.valor, nueva: true } : g;
+    let { valor, lista } = r;
+    let nueva = true;
+    if (nube) {
+      const g = await nube.rpc("agregar_opcion_de_servicio", { p_lista: clave, p_opcion: r.valor, p_base: LISTAS_POR_DEFECTO[clave] });
+      if (g.error) return { ok: false, error: porQueNoSeGuardoLaLista(g.error) };
+      ({ valor, lista, nueva } = g.data as { valor: string; lista: string[]; nueva: boolean });
+    }
+    /* Lo que contestó la base, sobre lo que haya ahora en memoria: sólo cambia esa lista. */
+    const e = snapshot();
+    const cfg = configSeguimiento(e.ajustes.seguimiento);
+    const ajustes = { ...e.ajustes, seguimiento: configSeguimiento({ ...cfg, listas: { ...cfg.listas, [clave]: lista } as ListasCs }) };
+    if (!nueva) { guardar({ ...e, ajustes }); return { ok: true, valor, nueva }; }
+    const { lista: actividad, nuevo } = registrar(e, "config", "seguimiento", "Seguimiento de alumnos", "actualizo", `Se agregó la opción «${valor}» en las listas de Servicio.`);
+    guardar({ ...e, ajustes, actividad });
+    empujar({ tipo: "upsert", tabla: "actividad", filas: [nuevo] });
+    return { ok: true, valor, nueva };
   },
 
   configurarSeguimiento(cfg: ConfigSeguimiento): void {
@@ -3020,7 +3049,7 @@ export const acciones = {
     const ajustes = { ...e.ajustes, seguimiento: configSeguimiento(cfg) };
     const { lista, nuevo } = registrar(e, "config", "seguimiento", "Seguimiento de alumnos", "actualizo", "Se cambió la configuración del seguimiento de alumnos.");
     guardar({ ...e, ajustes, actividad: lista });
-    empujar({ tipo: "upsert", tabla: "ajustes", filas: [filaAjustes(ajustes)] });
+    empujar({ tipo: "upsert", tabla: "ajustes", filas: [cambiosDeAjustes({ seguimiento: ajustes.seguimiento })] });
     empujar({ tipo: "upsert", tabla: "actividad", filas: [nuevo] });
   },
 
@@ -4492,7 +4521,7 @@ export const acciones = {
     if (r.productos.length) empujar({ tipo: "upsert", tabla: "productos", filas: r.productos });
     if (r.procesadores.length) empujar({ tipo: "upsert", tabla: "procesadores", filas: r.procesadores });
     if (r.embudos.length) empujar({ tipo: "upsert", tabla: "embudos", filas: r.embudos });
-    if (r.proyectos.length) empujar({ tipo: "upsert", tabla: "ajustes", filas: [filaAjustes(ajustes)] });
+    if (r.proyectos.length) empujar({ tipo: "upsert", tabla: "ajustes", filas: [cambiosDeAjustes({ proyectos: ajustes.proyectos ?? [] })] });
     empujarEnLotes("contactos", r.contactos);
     empujarEnLotes("leads", r.leads);
     empujarEnLotes("ventas", r.ventas);
@@ -5236,7 +5265,7 @@ export const acciones = {
     const ajustes = { ...e.ajustes, ...cambios };
     const { lista, nuevo } = registrar(e, "config", "ajustes", "Ajustes", "actualizo", detalle);
     guardar({ ...e, ajustes, actividad: lista });
-    empujar({ tipo: "upsert", tabla: "ajustes", filas: [filaAjustes(ajustes)] });
+    empujar({ tipo: "upsert", tabla: "ajustes", filas: [cambiosDeAjustes(cambios)] });
     empujar({ tipo: "upsert", tabla: "actividad", filas: [nuevo] });
   },
 
@@ -5268,7 +5297,7 @@ export const acciones = {
     const e = snapshot();
     const ajustes = { ...e.ajustes, ...cambios };
     guardar({ ...e, ajustes });
-    empujar({ tipo: "upsert", tabla: "ajustes", filas: [filaAjustes(ajustes)] });
+    empujar({ tipo: "upsert", tabla: "ajustes", filas: [cambiosDeAjustes(cambios)] });
   },
 
   importarLeads(filas: Omit<Lead, "id">[]): number {

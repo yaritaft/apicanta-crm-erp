@@ -62,6 +62,13 @@ viejo, por ejemplo para investigar un incidente).
 
 Códigos de salida: `0` bien · `1` hay que frenar · `2` no se pudo verificar (sin red, sin sesión de Vercel, etc.).
 
+## Funciones de la base que llama la app
+
+Que una función ande en la consola de SQL no prueba que ande desde la app: Supabase carga `safeupdate` sólo en las conexiones de
+la app y ahí rechaza todo `update` o `delete` sin `where` (código 21000), también adentro de una función. Así se publicó
+`guardar_listas_de_servicio()` sin funcionarle a nadie (21 al 23/12). `pruebas/sql-update-con-where.test.ts` lo frena; si la
+función cambia datos, además hay que llamarla una vez por la API antes de darla por hecha.
+
 ## Cómo leer el informe
 
 | Mensaje | Qué significa |

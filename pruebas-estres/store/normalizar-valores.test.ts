@@ -95,14 +95,14 @@ test("las filas al azar (montos, fechas y textos raros) llegan iguales: lo escri
   }
 });
 
-test("la fila de ajustes lleva id 1 y todos los campos del estado", async () => {
+test("de Ajustes viaja sólo lo que se cambió, con id 1: una pestaña vieja no pisa lo que guardó otro (Liliana, 23/12)", async () => {
   const S = await nuevo();
   base.log = [];
   await yEsperar(S, () => S.acciones.ajustes({ negocio: "Ñandú S.A." }));
   const p = base.peticiones("upsert", "ajustes")[0];
   const fila = p.filas![0];
   assert.equal(fila.id, 1);
-  const ajustes = estadoDe(S).ajustes;
-  for (const k of Object.keys(ajustes)) assert.deepEqual(fila[k], ajustes[k], `ajustes.${k}`);
+  assert.deepEqual(fila, { id: 1, negocio: "Ñandú S.A." });
+  assert.equal(estadoDe(S).ajustes.negocio, "Ñandú S.A.");
   assert.equal(base.tabla("ajustes").size, 1, "una sola fila de ajustes");
 });

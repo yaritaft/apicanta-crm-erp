@@ -167,7 +167,7 @@ begin
   if p_listas is null or jsonb_typeof(p_listas) <> 'object' then
     raise exception 'Las listas tienen que venir como un objeto.' using errcode = '22023';
   end if;
-  update public.ajustes set seguimiento = jsonb_set(coalesce(seguimiento, '{}'::jsonb), '{listas}', p_listas, true);
+  update public.ajustes set seguimiento = jsonb_set(coalesce(seguimiento, '{}'::jsonb), '{listas}', p_listas, true) where id = 1;
 end $$;
 
 revoke all on function public.guardar_listas_de_servicio(jsonb) from public, anon;
