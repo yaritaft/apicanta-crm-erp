@@ -73,13 +73,16 @@ export const horaAR = (ms: number) => new Date(ms - AR).toISOString().slice(11, 
 /** El instante de ese día a esa hora de Argentina. */
 export const instanteAR = (dia: string, hora: number, minuto = 0) => Date.parse(`${dia}T00:00:00.000Z`) + AR + hora * HORA + minuto * 60_000;
 export const sumarDias = (dia: string, n: number) => new Date(Date.parse(`${dia}T12:00:00.000Z`) + n * DIA).toISOString().slice(0, 10);
-const esDomingo = (dia: string) => new Date(`${dia}T12:00:00.000Z`).getUTCDay() === 0;
+/* Los días en que no se le escribe a nadie: los domingos y las fiestas (Nochebuena, Navidad, fin de año y Año Nuevo). */
+const FIESTAS = new Set(["12-24", "12-25", "12-31", "01-01"]);
+export const noSeEscribe = (dia: string) => new Date(`${dia}T12:00:00.000Z`).getUTCDay() === 0 || FIESTAS.has(dia.slice(5));
+export const diaParaEscribir = (dia: string) => { let d = dia; while (noSeEscribe(d)) d = sumarDias(d, 1); return d; };
 const DIA_ISO = /^\d{4}-\d{2}-\d{2}/;
 
 /**
  * Las fechas de los pasos de una situación.
  * - El del mismo día va dos horas después de terminar la llamada; si a esa hora ya es tarde, a la mañana siguiente.
- * - Los demás, a la mañana y a la tarde alternados, para no escribir siempre a la misma hora. Nunca un domingo.
+ * - Los demás, a la mañana y a la tarde alternados, para no escribir siempre a la misma hora. Nunca un domingo ni una fiesta.
  * - Un plan armado tarde arranca hoy: no nace con pasos vencidos.
  * - Con una fecha pactada, los pasos atados a ella se acomodan; siempre quedan en orden y en días distintos.
  */
@@ -90,7 +93,7 @@ export function fechasDePasos(c: Criterio, situacion: string, s: Pick<LlamadaFu,
   const tarde = instanteAR(diaAR(primero), c.horaHasta) - 30 * 60_000;
   const temprano = instanteAR(diaAR(primero), c.horaDesde);
   let arranque = primero > tarde ? instanteAR(sumarDias(diaAR(primero), 1), c.horaDesde, 30) : Math.max(primero, temprano + 30 * 60_000);
-  if (esDomingo(diaAR(arranque))) arranque = instanteAR(sumarDias(diaAR(arranque), 1), c.horaDesde, 30);
+  if (noSeEscribe(diaAR(arranque))) arranque = instanteAR(diaParaEscribir(diaAR(arranque)), c.horaDesde, 30);
   const base = diaAR(arranque);
   const pactada = DIA_ISO.test(s.cierreEstimado ?? "") ? s.cierreEstimado!.slice(0, 10) : null;
   const sirve = pactada && pactada > base ? pactada : null;
@@ -100,7 +103,7 @@ export function fechasDePasos(c: Criterio, situacion: string, s: Pick<LlamadaFu,
     let dia = sirve && p.pactada !== undefined ? sumarDias(sirve, p.pactada) : sumarDias(base, p.dia);
     if (dia < base) dia = base;
     if (anterior && dia <= anterior) dia = sumarDias(anterior, 1);
-    if (esDomingo(dia)) dia = sumarDias(dia, 1);
+    dia = diaParaEscribir(dia);
     const enHora = i % 2 ? instanteAR(dia, Math.min(18, c.horaHasta - 1)) : instanteAR(dia, Math.max(10, c.horaDesde), 30);
     fechas.push(new Date(dia === base && !anterior ? redondear(arranque) : enHora).toISOString());
     anterior = dia;
@@ -192,8 +195,8 @@ export function correrSiguientes(ts: readonly Toque[], hecho: Pick<Toque, "id" |
   let ultimo = diaAR(ahora);
   return pendientes(ts).filter((t) => t.id !== hecho.id).map((t) => {
     let ms = Date.parse(t.venceEn) + atraso * DIA;
-    /* Ni un domingo ni el mismo día que el anterior (al saltear un domingo se juntaba con el del lunes). */
-    while (esDomingo(diaAR(ms)) || diaAR(ms) <= ultimo) ms += DIA;
+    /* Ni un domingo o una fiesta ni el mismo día que el anterior (al saltear un domingo se juntaba con el del lunes). */
+    while (noSeEscribe(diaAR(ms)) || diaAR(ms) <= ultimo) ms += DIA;
     ultimo = diaAR(ms);
     return { id: t.id, venceEn: new Date(ms).toISOString() };
   });

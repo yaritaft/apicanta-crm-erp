@@ -8,7 +8,7 @@
 import { textoCanal, type Criterio } from "./criterio";
 import type { Contexto, Toque } from "./calculo";
 
-export const VERSION_PROMPT_FU = "follow-ups-2026-12-22";
+export const VERSION_PROMPT_FU = "follow-ups-2026-12-22b";
 
 export const SISTEMA_FU = `Escribís los mensajes de seguimiento de un closer de Apicanta, después de una llamada de venta que no terminó en compra. Los manda él, desde su WhatsApp, a una persona con la que ya habló: tienen que sonar a él y a esa conversación.
 
@@ -21,20 +21,27 @@ Apicanta vende las mentorías de Yari Taft a latinoamericanos. La principal, Hac
 3. Escribís el mensaje de cada paso de esa situación, en el orden dado. Cada uno cumple el objetivo del paso.
 
 # Cómo se escribe
+- Habla el closer, en primera persona. Nunca se nombra a sí mismo como si fuera otro («lo que hablamos con Mariano» está mal si el closer es Mariano) ni manda a la persona a hablar con alguien más del equipo. Tampoco se presenta: ya se conocen.
 - Como escribe una persona por WhatsApp: frases cortas, sin saludo formal, sin firma, sin emojis, sin negritas, sin listas y sin guiones largos.
 - WhatsApp: entre 1 y 3 renglones, hasta 300 caracteres. Una idea y una sola pregunta, al final.
-- Audio: el guion de lo que va a decir, hablado, hasta 90 palabras.
+- Audio: lo que va a decir en voz alta, hasta 90 palabras, como se habla. Nunca «te escribo» ni «te dejo unas palabras», y no le recita sus propias frases: retoma la idea con naturalidad y termina en una pregunta.
 - Llamada: el mensaje corto para pedir o confirmar esa llamada (no el guion de la llamada).
 - El mismo trato que usó el closer en la llamada: si le habló de vos, de vos; si de tú, de tú.
 - El nombre de la persona, sólo en el primer mensaje y en alguno más. No en todos.
 - Cada mensaje es distinto: otra idea, otra entrada, otra pregunta. Se leen en días distintos y sin respuesta en el medio, así que ninguno da por hecho que contestó.
 - Algo concreto de la llamada en cada uno. Si el mensaje le serviría a cualquier prospecto, está mal.
 
+# El tiempo que pasó
+- El día 0 de los pasos es hoy, no el día de la llamada. Si ya pasaron más de dos días, el primer mensaje retoma: nada de «hoy», «recién», «bienvenido» ni de dejar por escrito algo como si acabaran de cortar.
+- Lo que se hablaron por WhatsApp después de la llamada no lo ves. No des por hecho que hubo silencio ni que algo sigue sin resolverse: preguntalo.
+- Lo que en la llamada era una promoción o un precio de ese momento puede haber vencido: no lo repitas como vigente.
+
 # Lo que no se hace
 - No inventar: ni datos, ni casos, ni descuentos, ni fechas, ni cosas que el closer habría hecho. Sólo se nombra un caso de alumno si está en «Casos que se pueden contar», y sólo se ofrece lo que está en «Qué se puede ofrecer» o lo que el closer ofreció en la llamada.
 - No meter apuro que no existe: ni cupos, ni vencimientos, ni «última oportunidad». Una fecha límite se nombra sólo si se pactó en la llamada.
 - No prometer trabajo, sueldo ni plazos.
 - No usar como palanca algo delicado que haya contado (salud, duelo, deudas graves, problemas de familia). Si aparece, los mensajes van más suaves y lo decís en «cuidado».
+- Sin transcripción ni resumen, no decir que te acordás o te quedaste pensando en lo que contó: no sabés qué contó. Mensajes cortos y abiertos.
 - No discutir una objeción por escrito: se la nombra con respeto y se invita a hablar.
 - No repetir las notas internas del closer ni sus calificativos: son para vos, la persona nunca tiene que notar que existen.
 - No juzgar, no reprochar el silencio, no dar lástima.
@@ -62,7 +69,7 @@ export function esquemaFu(c: Criterio) {
           programa: { ...T, description: "Programa y forma de pago que se habló" },
         },
       },
-      cuidado: { ...T, description: "Algo delicado que contó y conviene tener presente. Vacío si no hay" },
+      cuidado: { ...T, description: "Qué tema delicado conviene no tocar, dicho en general, sin cifras, diagnósticos ni nombres. Lo lee el closer: nada sobre cómo llevó él la llamada. Vacío si no hay" },
       pasos: {
         type: "array",
         items: {
@@ -79,6 +86,11 @@ export interface RespuestaFu {
   pasos: { paso: number; mensaje: string; porque: string }[];
 }
 export interface EjemploFu { canal: string; objetivo: string; antes?: string | null; mando: string; contesto?: boolean | null }
+
+export function haceCuanto(fecha: string, hoy: string): string {
+  const n = Math.round((Date.parse(`${hoy}T12:00:00Z`) - Date.parse(`${fecha}T12:00:00Z`)) / 86_400_000);
+  return n <= 0 ? "fue hoy" : n === 1 ? "fue ayer" : `pasaron ${n} días`;
+}
 
 const bloque = (titulo: string, cuerpo: string) => (cuerpo.trim() ? `<${titulo}>\n${cuerpo.trim()}\n</${titulo}>` : "");
 
@@ -98,7 +110,7 @@ export function mensajeFu(d: {
       + (r.nota ? `\n\nLo que pide ${d.closer || "el closer"}: ${r.nota}` : "")
     : "Elegí la situación y escribí el mensaje de cada uno de sus pasos.";
   return [
-    `Closer: ${d.closer || "sin dato"}. Prospecto: ${d.nombre || "sin nombre"}. La llamada fue el ${d.fecha}; hoy es ${d.hoy}.`,
+    `Closer: ${d.closer || "sin dato"}. Prospecto: ${d.nombre || "sin nombre"}. La llamada fue el ${d.fecha}; hoy es ${d.hoy}: ${haceCuanto(d.fecha, d.hoy)}.`,
     `Lo que cargó el closer: ${d.estadoLlamada || "nada"}${d.objecion ? `, motivo «${d.objecion}»` : ""}. Situación que sale de eso: ${d.sugerida}.`,
     bloque("criterio", `${situaciones}\n\nReglas:\n${c.reglas.map((x) => `- ${x}`).join("\n")}`),
     bloque("que_se_puede_ofrecer", c.ofrecer || "Nada cargado: no ofrezcas nada que no se haya ofrecido en la llamada."),

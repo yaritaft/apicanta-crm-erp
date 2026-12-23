@@ -1,12 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { CRITERIO, criterioCon, MAX_PASOS } from "@/lib/follow-ups/criterio";
+import { CRITERIO, criterioCon, MAX_PASOS, SITUACIONES } from "@/lib/follow-ups/criterio";
 import {
   conNombre, correrSiguientes, corregidoAMano, cuandoEs, DIA, diaAR, elQueToca, faltaPlan, fechasDePasos, horaAR, instanteAR, llevaSeguimiento,
   motivoDeCierre, planNuevo, reservaAbierta, situacionInicial, type LlamadaFu, type Plan, type Toque,
 } from "@/lib/follow-ups/calculo";
 import { cambiosDeCalendario, eventoDelPaso, huella, QUITADO, ratoLibre } from "@/lib/follow-ups/servidor";
-import { citaValida } from "@/lib/follow-ups/prompt";
+import { citaValida, haceCuanto } from "@/lib/follow-ups/prompt";
 import { filasFu, paraHoy } from "@/lib/follow-ups/tabla";
 
 /* Follow ups (Mariano, 22/12): los pasos después de una llamada que no cerró, su mensaje y su lugar en el Google Calendar. */
@@ -161,4 +161,22 @@ test("para hoy: una persona con tres pasos atrasados aparece una sola vez, con e
 test("lo que el closer corrigió a mano se reconoce", () => {
   assert.ok(corregidoAMano({ mensaje: "a", mensajeOriginal: "b" }));
   assert.ok(!corregidoAMano({ mensaje: "a", mensajeOriginal: "a" }) && !corregidoAMano({ mensaje: "a", mensajeOriginal: null }));
+});
+
+test("ningún paso cae en domingo ni en una fiesta, tampoco al correrse", () => {
+  const FIESTA = /-(12-24|12-25|12-31|01-01)$/;
+  for (let d = 0; d < 21; d++) {
+    const ahora = Date.parse("2026-12-14T15:00:00Z") + d * 86_400_000;
+    for (const s of SITUACIONES) {
+      const dias = fechasDePasos(CRITERIO, s.id, { inicia: new Date(ahora - 3_600_000).toISOString(), duracionMin: 45 }, ahora).map((f) => diaAR(Date.parse(f)));
+      for (const x of dias) assert.ok(!FIESTA.test(x) && new Date(`${x}T12:00:00Z`).getUTCDay() !== 0, `${s.id} ${x}`);
+      assert.deepEqual(dias, [...new Set(dias)].sort(), s.id);
+    }
+  }
+});
+
+test("Julieta sabe cuánto pasó desde la llamada", () => {
+  assert.equal(haceCuanto("2026-12-22", "2026-12-22"), "fue hoy");
+  assert.equal(haceCuanto("2026-12-21", "2026-12-22"), "fue ayer");
+  assert.equal(haceCuanto("2026-12-10", "2026-12-23"), "pasaron 13 días");
 });
