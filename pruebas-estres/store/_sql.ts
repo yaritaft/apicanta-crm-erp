@@ -178,6 +178,9 @@ export function leerEsquema(): EsquemaSql {
 
 export interface ErrorSql { code: string; message: string }
 
+/** Una fecha que Postgres acepta, escrita como la manda la app (aaaa-mm-dd…). Date.parse() solo no alcanza: da por buena «0773» o «xxxx 12», y Postgres no. */
+export const esFechaSql = (v: string) => /^\s*\d{4}-\d{2}-\d{2}/.test(v) && !Number.isNaN(Date.parse(v));
+
 const esNumero = (v: unknown) => typeof v === "number" && Number.isFinite(v);
 
 /** Lo que Postgres rechazaría de esta fila. null si pasa. `nueva`: se inserta (faltan las columnas con default). */
@@ -211,7 +214,7 @@ export function violacion(t: TablaSql, fila: Record<string, unknown>, nueva: boo
       }
       if (/^(numeric|decimal|real|double)/.test(tipo)) return typeof v === "number" ? !Number.isFinite(v) : typeof v === "string" ? !/^\s*[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?\s*$/.test(v) : true;
       if (tipo === "boolean") return typeof v === "boolean" ? false : typeof v === "number" ? v !== 0 && v !== 1 : typeof v === "string" ? !/^\s*(t|true|f|false|y|yes|n|no|on|off|1|0)\s*$/i.test(v) : true;
-      if (/^(timestamptz|timestamp|date)/.test(tipo)) return typeof v !== "string" || Number.isNaN(Date.parse(v as string));
+      if (/^(timestamptz|timestamp|date)/.test(tipo)) return typeof v !== "string" || !esFechaSql(v);
       if (tipo === "jsonb" || tipo === "json") return false;
       return false;
     })();

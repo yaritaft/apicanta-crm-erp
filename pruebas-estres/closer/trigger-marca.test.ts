@@ -2,7 +2,8 @@ import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
+import { importarPglite } from "../../pruebas/sql/pglite";
 import { crearAzar } from "./azar";
 
 /* ==================================================================
@@ -24,13 +25,12 @@ import { crearAzar } from "./azar";
    ================================================================== */
 
 const RAIZ = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const PGLITE = pathToFileURL(`${process.env.PGLITE_DIR ?? "/Users/mariaelazaro/Menlab/menlab-app/node_modules/@electric-sql/pglite"}/dist/index.js`).href;
 type Db = { exec(sql: string): Promise<unknown>; query<T = Record<string, unknown>>(sql: string, params?: unknown[]): Promise<{ rows: T[] }>; close(): Promise<void> };
 
 let compartida: Promise<Db | null> | undefined;
 async function abrir(): Promise<Db | null> {
-  let PGlite: new () => Db;
-  try { PGlite = (await import(PGLITE)).PGlite; } catch { return null; }
+  const PGlite = await importarPglite<new () => Db>();
+  if (!PGlite) return null;
   const db = new PGlite();
   const sql = readFileSync(join(RAIZ, "supabase", "cierre-del-dia.sql"), "utf8");
   await db.exec(`create table public.sesiones (id text primary key, "estadoLlamada" text, "estadoLlamadaEn" timestamptz, "estadoPreCall" text, "estadoPreCallEn" timestamptz);`);

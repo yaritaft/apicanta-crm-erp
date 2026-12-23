@@ -1319,7 +1319,10 @@ Pruebas de propiedades con datos aleatorios (generador con semilla, la semilla s
 07/10 por seis frentes (la plata, la tabla del CRM, los triggers y políticas de la base, el almacén local, la entrada de datos de afuera y el
 closer). No corren con `npm test` (son más lentas) ni las mira `tsc` (están fuera del `tsconfig`, se transpilan al correrlas): se corren antes de
 publicar algo grande. Las que dicen `BUG:` y llevan `{ todo: true }` son defectos conocidos todavía sin arreglar; cuando se arreglan se les saca
-el `todo`. Los frentes de la base usan PGlite (Postgres en memoria): `PGLITE_DIR=/ruta/a/node_modules/@electric-sql/pglite`.
+el `todo`. Los frentes de la base usan PGlite (Postgres en memoria). Lo busca
+`pruebas/sql/pglite.ts` (en el proyecto y en la copia de menlab-app); si no está, avisa que los permisos NO se probaron. Para elegir otra copia:
+`PGLITE_DIR=/ruta/a/node_modules/@electric-sql/pglite`. Un SQL nuevo que cambie quién ve o edita una tabla hay que sumarlo a `ARCHIVOS_DE_PERMISOS`
+(`pruebas-estres/sql/pg-arnes.ts`): si falta, una prueba lo dice con el nombre del archivo.
 
 ## Arreglos del estrés: rangos
 
@@ -1539,7 +1542,7 @@ cambiar los dos lados a la vez (o identificar al anfitrión de Calendly por su c
 *Para publicarlo:* Supabase → SQL Editor: `supabase/solo-lo-suyo-seguro.sql` (sólo ése; se puede correr más de una vez y antes o después
 de los demás). Antes, ensayarlo contra la base real con rollback. Para deshacer: `drop trigger if exists cuotas_guarda_del_closer on public.cuotas;`
 y lo mismo con `ventas_`, `sesiones_`, `leads_` y `contactos_guarda_del_closer` en su tabla. *Pruebas:*
-`pruebas/fix-sql-solo-lo-suyo.test.ts` y `pruebas-estres/sql/` (PGlite en memoria; `PGLITE_DIR=/ruta/a/node_modules/@electric-sql/pglite`; sin él se saltean).
+`pruebas/fix-sql-solo-lo-suyo.test.ts` y `pruebas-estres/sql/` (PGlite en memoria; `PGLITE_DIR=/ruta/a/node_modules/@electric-sql/pglite`; sin él se saltean, con un aviso).
 
 ## Importar la planilla sincronizando (reunión del 07/10)
 

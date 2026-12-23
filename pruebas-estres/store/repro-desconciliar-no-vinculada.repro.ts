@@ -14,8 +14,9 @@
       con el SQL que arma PostgREST para un upsert merge-duplicates con ?columns=. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+import { dirPglite } from "../../pruebas/sql/pglite";
 import { resolve } from "node:path";
 import { BaseFalsa, instalar, type Fila, type Peticion } from "./_nube";
 import { conDemo, estadoDe, recargado, yEsperar } from "./_escenas";
@@ -142,11 +143,11 @@ test("control: desconciliar() de un cobro VINCULADO a un pago ya cargado sí vac
 });
 
 /* ---------- Postgres de verdad (PGlite), con el DDL del repo ---------- */
-const DIR = process.env.PGLITE_DIR ?? "/Users/mariaelazaro/Menlab/menlab-app/node_modules/@electric-sql/pglite";
-const hayPglite = existsSync(resolve(DIR, "dist/index.js"));
+const DIR = dirPglite();
+const hayPglite = DIR !== null;
 
 test("Postgres de verdad: el mismo pedido (upsert merge-duplicates con ?columns=) deja los cinco campos viejos", { skip: !hayPglite && "PGlite no está" }, async () => {
-  const { PGlite } = await import(pathToFileURL(resolve(DIR, "dist/index.js")).href);
+  const { PGlite } = await import(pathToFileURL(resolve(DIR!, "dist/index.js")).href);
   const db = new PGlite();
   const sql = (n: string) => readFileSync(resolve(RAIZ, n), "utf8");
   await db.exec(`

@@ -1,16 +1,14 @@
 /* Arnés mínimo para probar el SQL de supabase/ en un Postgres de verdad, en memoria (PGlite).
 
    No es una prueba (no termina en .test.ts): lo importan las pruebas de pruebas/ que ensayan RLS y triggers. PGlite no es una
-   dependencia del proyecto; se busca en $PGLITE_DIR o en la copia que ya está en el disco (menlab-app). Si no hay ninguna, las pruebas
-   se saltean en vez de romper `npm test`.
+   dependencia del proyecto: lo busca pglite.ts. Si no está, las pruebas se saltean con un aviso en vez de romper `npm test`.
 
    Con SQL_DIR_PRUEBA=/otra/carpeta se leen los .sql de ahí (para comprobar que una prueba de regresión FALLA con el SQL de antes de un
    arreglo); un archivo que esa carpeta no tiene se toma como vacío. */
 import { existsSync, readFileSync } from "node:fs";
-import { pathToFileURL } from "node:url";
+import { importarPglite } from "./pglite";
 
 const RAIZ = new URL("../../", import.meta.url);
-const DIR_POR_DEFECTO = "/Users/mariaelazaro/Menlab/menlab-app/node_modules/@electric-sql/pglite";
 
 export interface Pg {
   exec(sql: string): Promise<unknown>;
@@ -21,11 +19,7 @@ type ConstructorPg = new () => Pg;
 
 /** El constructor de PGlite, o null si no está en el disco. */
 export async function cargarPglite(): Promise<ConstructorPg | null> {
-  const dir = process.env.PGLITE_DIR ?? DIR_POR_DEFECTO;
-  const ruta = `${dir}/dist/index.js`;
-  if (!existsSync(ruta)) return null;
-  const especificador: string = pathToFileURL(ruta).href;
-  return ((await import(especificador)) as { PGlite: ConstructorPg }).PGlite;
+  return importarPglite<ConstructorPg>();
 }
 
 export function sqlDe(archivo: string): string {

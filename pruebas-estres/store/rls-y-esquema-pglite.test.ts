@@ -9,39 +9,46 @@
      nuevas (devoluciones —el closer sólo ve las de sus ventas—, gastos_recurrentes, seguimiento_alumnos, testimonios), en registros_webinar
      (lo ve y lo escribe quien ve/edita Webinars, menos el closer) y en whatsapp_* (sólo leer);
    - los tipos de cuenta que siembra el SQL son los de TIPOS_POR_DEFECTO.
-   No es parte del `npm test` de siempre si PGlite no está: se saltea (PGLITE_DIR=/ruta/a/@electric-sql/pglite para elegir dónde). */
+   No es parte del `npm test` de siempre si PGlite no está: se saltea con un aviso (pruebas/sql/pglite.ts dice dónde se busca). */
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
-import { pathToFileURL } from "node:url";
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { RAIZ, azar, filaDeInterface, porJson } from "./_aleatorio";
-import { leerEsquema, violacion } from "./_sql";
-import { AREAS, TIPOS_POR_DEFECTO, nivelDeAreas, nivelEn, puedeEditar, puedeLeer, type MiAcceso } from "@/lib/permisos";
+import { leerEsquema, sentencias, violacion } from "./_sql";
+import { AREAS, TIPOS_POR_DEFECTO, nivelEn, puedeEditar, puedeLeer, type MiAcceso } from "@/lib/permisos";
 import { INTERFAZ_DE_TABLA } from "./_modelo";
+import { importarPglite } from "../../pruebas/sql/pglite";
 
-const DIR = process.env.PGLITE_DIR ?? "/Users/mariaelazaro/Menlab/menlab-app/node_modules/@electric-sql/pglite";
-const hay = existsSync(resolve(DIR, "dist/index.js"));
+const PGlite = await importarPglite<new () => Db>();
+const hay = PGlite !== null;
 const sql = (n: string) => readFileSync(resolve(RAIZ, n), "utf8");
 const esquema = leerEsquema();
 
-/* El orden en que se corren en producción (los que no hacen falta para estas tablas se omiten). */
+/* El orden en que se corrieron en producción. Van todos los que crean o le agregan columnas a las tablas que se prueban: si falta uno, la
+   primera prueba dice cuál. */
 const ARCHIVOS = ["supabase/tipos-cuenta.sql", "supabase/customer-success.sql", "supabase/customer-success-lili.sql", "supabase/resells-closers.sql", "supabase/revision-cv.sql", "supabase/devoluciones.sql", "supabase/gastos-recurrentes.sql",
   "supabase/registros-webinar.sql", "supabase/whatsapp-lector.sql", "supabase/gastos-devengo.sql", "supabase/procesadores-otros.sql", "supabase/cierre-del-dia.sql",
-  "supabase/control-cruzado.sql", "supabase/pausas.sql", "supabase/sesiones-uno-a-uno.sql", "supabase/nacimiento.sql", "supabase/resells-testimonio.sql"];
+  "supabase/control-cruzado.sql", "supabase/pausas.sql", "supabase/sesiones-uno-a-uno.sql", "supabase/nacimiento.sql", "supabase/resells-testimonio.sql",
+  "supabase/whatsapp-lector-qr.sql", "supabase/whatsapp-lector-permisos.sql", "supabase/resells-grabacion-y-repetidos.sql", "supabase/contrato-completa-ficha.sql",
+  "supabase/marketing-ve-crm.sql", "supabase/resells-agendado-en.sql", "supabase/closer-ve-todos-los-leads.sql", "supabase/otros-mails.sql",
+  "supabase/registros-grupo-invalido.sql", "supabase/permisos-por-persona.sql", "supabase/egreso-de-cada-ciclo-24-11.sql",
+  "supabase/renovacion-deja-la-ficha-26-11.sql", "supabase/resells-resultado-alumno-04-12.sql", "supabase/contactos-y-vigencia-11-12.sql"];
+
+/* De estos sólo se corren los «alter table» (los de verdad, sacados del archivo): el resto reescribe funciones de otros lotes que acá no están. */
+const SOLO_COLUMNAS = ["supabase/resells-vinculo-alumno.sql"];
 
 type Db = { exec(s: string): Promise<unknown>; query(s: string, p?: unknown[]): Promise<{ rows: Record<string, unknown>[]; affectedRows?: number }>; close(): Promise<void> };
 
 async function armar(): Promise<Db> {
-  const { PGlite } = await import(pathToFileURL(resolve(DIR, "dist/index.js")).href);
-  const db = new PGlite() as Db;
+  const db = new PGlite!();
   await db.exec(`
     create schema auth;
     create function auth.jwt() returns jsonb language sql stable as $$ select coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb $$;
-    create role authenticated; create role anon;
+    create role authenticated; create role anon; create role service_role;
     create table public.usuarios_permitidos (email text primary key, nombre text, rol text not null default 'equipo', "creadoEn" timestamptz default now());
     create table public.equipo (id text primary key, nombre text, email text, activo boolean default true);
-    create table public.ventas (id text primary key, "closerId" text, "setterId" text, "contactoId" text, estado text default 'activa');
+    create table public.ventas (id text primary key, "closerId" text, "setterId" text, "contactoId" text, "contactoNombre" text, "productoId" text, estado text default 'activa', fecha timestamptz default now(), moneda text default 'USD');
     create table public.cuotas (id text primary key, "ventaId" text, "closerId" text);
     create table public.pagos (id text primary key, "cuotaId" text, monto numeric not null default 0, moneda text default 'USD', fecha text, "montoArs" numeric, comprobante jsonb, "comprobanteLink" text, "movimientoId" text, chequeado boolean);
     create table public.sesiones (id text primary key, anfitrion text, "leadId" text, "contactoId" text, "estadoLlamada" text, "estadoPreCall" text,
@@ -49,18 +56,25 @@ async function armar(): Promise<Db> {
     create table public.leads (id text primary key, responsable text, "contactoId" text);
     create table public.contactos (id text primary key, telefono text);
     create table public.comentarios (id text primary key, "contactoId" text);
-    create table public.alumnos (id text primary key, "ventaId" text);
+    create table public.alumnos (id text primary key, "ventaId" text, nombre text, email text, pais text, plan text default '', moneda text default 'USD', estado text default 'activo',
+      inicio timestamptz, "leadId" text, extra jsonb default '{}'::jsonb, "creadoEn" timestamptz default now());
+    create table public.contratos (id text primary key, "ventaId" text, "leadId" text, "alumnoId" text, programa text not null default '', modo text not null default 'produccion',
+      estado text not null default 'creando', datos jsonb not null default '{}'::jsonb, "creadoEn" timestamptz not null default now());
+    create table public.productos (id text primary key, nombre text, tipo text);
     create table public.gastos (id text primary key, "webinarId" text, fecha timestamptz default now());
-    create table public.actividad (id text primary key, entidad text, "entidadId" text);
+    create table public.actividad (id text primary key, accion text, titulo text, entidad text, "entidadId" text, fecha timestamptz default now(), detalle text, actor text, "creadoPor" text);
     create table public.procesadores (id text primary key, nombre text);
     create table public.webinars (id text primary key);
-    create table public.ajustes (id integer primary key);
+    create table public.ajustes (id integer primary key, programas jsonb, seguimiento jsonb);
     create function public.es_dueno() returns boolean language sql stable security definer as $$
       select exists (select 1 from public.usuarios_permitidos where lower(email) = lower(coalesce(auth.jwt() ->> 'email', '')) and rol = 'dueno') $$;
     create function public.puede_entrar() returns boolean language sql stable security definer as $$
       select exists (select 1 from public.usuarios_permitidos where lower(email) = lower(coalesce(auth.jwt() ->> 'email', ''))) $$;
   `);
-  for (const f of ARCHIVOS) { await db.exec(sql(f)); await db.exec(sql(f)); }
+  for (const f of ARCHIVOS) for (const vez of [1, 2]) {
+    try { await db.exec(sql(f)); } catch (e) { throw new Error(`${f} (vez ${vez}): ${(e as Error).message}`); }
+  }
+  for (const f of SOLO_COLUMNAS) for (const s of sentencias(sql(f)).filter((x) => /^alter\s+table\b/i.test(x))) await db.exec(s);
   await db.exec(`
     grant usage on schema public, auth to authenticated;
     grant select, insert, update, delete on all tables in schema public to authenticated;
@@ -81,16 +95,18 @@ const como = async (db: Db, email: string | null) => {
 };
 const acceso = (id: string): MiAcceso => { const t = TIPOS_POR_DEFECTO.find((x) => x.id === id)!; return { tipo: t.id, nombre: t.nombre, areas: t.areas, soloLoSuyo: t.soloLoSuyo }; };
 
-/* Escrita contra la versión anterior del lote de WhatsApp (tablas sin whatsapp_qr ni la columna «estado», con whatsapp_contactados, estados del lector sin «esperando-qr» y leerJson por caracteres): hay que actualizarla al esquema nuevo. */
-test("los SQL de las tablas nuevas corren dos veces sobre tipos-cuenta.sql y dejan el esquema que lee la prueba estática; los tipos de cuenta siembran lo de TIPOS_POR_DEFECTO", { skip: !hay && "PGlite no está instalado", timeout: 60_000, todo: true }, async (t) => {
+test("los SQL de las tablas nuevas corren dos veces sobre tipos-cuenta.sql y dejan el esquema que lee la prueba estática; los tipos de cuenta siembran lo de TIPOS_POR_DEFECTO", { skip: !hay && "PGlite no está instalado", timeout: 60_000 }, async (t) => {
   if (!db) return;
   {
     /* Esquema: columnas, tipos y obligatoriedad de cada tabla creada por un SQL nuevo. */
-    const tablas = ["devoluciones", "gastos_recurrentes", "seguimiento_alumnos", "testimonios", "resells", "revisiones_cv", "registros_webinar", "whatsapp_lector", "whatsapp_grupos", "whatsapp_miembros", "whatsapp_contactados", "tipos_cuenta"];
+    const tablas = ["devoluciones", "gastos_recurrentes", "seguimiento_alumnos", "testimonios", "resells", "revisiones_cv", "registros_webinar", "whatsapp_lector", "whatsapp_grupos", "whatsapp_miembros", "whatsapp_qr", "tipos_cuenta"];
     for (const tabla of tablas) {
       const real: Record<string, unknown>[] = (await db.query(`select column_name, data_type, is_nullable, column_default from information_schema.columns where table_schema = 'public' and table_name = $1 order by ordinal_position`, [tabla])).rows;
       const mio = esquema.tablas.get(tabla)!;
-      assert.deepEqual(real.map((r) => String(r.column_name)).sort(), [...mio.columnas.keys()].sort(), `${tabla}: las columnas del SQL no son las que lee _sql.ts`);
+      const reales = new Set(real.map((r) => String(r.column_name)));
+      const faltan = [...mio.columnas.values()].filter((c) => !reales.has(c.nombre)).map((c) => `${c.nombre} (${c.archivos.join(", ")})`);
+      assert.deepEqual(faltan, [], `${tabla}: columnas de un SQL que no está en ARCHIVOS`);
+      assert.deepEqual([...reales].sort(), [...mio.columnas.keys()].sort(), `${tabla}: las columnas del SQL no son las que lee _sql.ts`);
       for (const r of real) {
         const c = mio.columnas.get(String(r.column_name))!;
         assert.equal(c.noNulo, r.is_nullable === "NO", `${tabla}.${r.column_name}: obligatoriedad`);
@@ -98,12 +114,12 @@ test("los SQL de las tablas nuevas corren dos veces sobre tipos-cuenta.sql y dej
       }
     }
     /* Tipos de cuenta de fábrica. */
-    const filas = (await db.query(`select id, "soloLoSuyo", orden, areas from public.tipos_cuenta order by orden`)).rows;
-    /* Se comparan el nivel EFECTIVO de cada área (nivelDeAreas): Clientes cuelga de Ventas, así que un tipo sin la clave «clientes» y con
+    const filas = (await db.query(`select id, "soloLoSuyo", orden, areas from public.tipos_cuenta where id <> 'closer_ve_leads' order by orden`)).rows;
+    /* Se comparan el nivel EFECTIVO de cada área (nivelEn, el de la pantalla): el dueño tiene la liquidación por ser dueño, sin que esté en su fila; Clientes cuelga de Ventas, así que un tipo sin la clave «clientes» y con
        Ventas igual ve lo mismo (el SQL de siembra de dueno y equipo no lleva «clientes»; los TIPOS_POR_DEFECTO de la app, sí). */
-    const efectivo = (areas: Record<string, string>) => Object.fromEntries(AREAS.map((a) => [a.id, nivelDeAreas(areas, a.id)]));
-    assert.deepEqual(filas.map((f) => ({ id: f.id, soloLoSuyo: f.soloLoSuyo, orden: f.orden, areas: efectivo(f.areas as Record<string, string>) })),
-      [...TIPOS_POR_DEFECTO].sort((a, b) => a.orden - b.orden).map((x) => ({ id: x.id, soloLoSuyo: x.soloLoSuyo, orden: x.orden, areas: efectivo(x.areas as Record<string, string>) })), "TIPOS_POR_DEFECTO ≠ los que siembra el SQL");
+    const efectivo = (tipo: string, areas: unknown) => Object.fromEntries(AREAS.map((a) => [a.id, nivelEn({ tipo, areas } as MiAcceso, a.id)]));
+    assert.deepEqual(filas.map((f) => ({ id: f.id, soloLoSuyo: f.soloLoSuyo, orden: f.orden, areas: efectivo(String(f.id), f.areas) })),
+      [...TIPOS_POR_DEFECTO].sort((a, b) => a.orden - b.orden).map((x) => ({ id: x.id, soloLoSuyo: x.soloLoSuyo, orden: x.orden, areas: efectivo(x.id, x.areas) })), "TIPOS_POR_DEFECTO ≠ los que siembra el SQL");
     /* Y las columnas que esos mismos SQL le agregan a tablas de antes (ventas, sesiones, pagos, gastos, procesadores). */
     const corridos = new Set(ARCHIVOS);
     for (const tabla of ["ventas", "sesiones", "pagos", "gastos", "procesadores", "ajustes"]) {
@@ -149,8 +165,7 @@ test("Postgres acepta o rechaza las filas al azar igual que la nube falsa (NOT N
   }
 });
 
-/* Escrita contra la versión anterior del lote de WhatsApp (tablas sin whatsapp_qr ni la columna «estado», con whatsapp_contactados, estados del lector sin «esperando-qr» y leerJson por caracteres): hay que actualizarla al esquema nuevo. */
-test("las políticas de RLS reales dicen lo mismo que permisos.ts para cada tipo de cuenta, en las tablas nuevas", { skip: !hay && "PGlite no está instalado", timeout: 60_000, todo: true }, async () => {
+test("las políticas de RLS reales dicen lo mismo que permisos.ts para cada tipo de cuenta, en las tablas nuevas", { skip: !hay && "PGlite no está instalado", timeout: 60_000 }, async () => {
   if (!db) return;
   {
     await db.exec(`
@@ -166,7 +181,7 @@ test("las políticas de RLS reales dicen lo mismo que permisos.ts para cada tipo
       insert into public.whatsapp_lector (id) values (1);
       insert into public.whatsapp_grupos (id, nombre, "webinarId") values ('g1', 'g', 'w1');
       insert into public.whatsapp_miembros ("grupoId", telefono) values ('g1', '5491111');
-      insert into public.whatsapp_contactados ("webinarId", "personaId") values ('w1', 'p1');
+      insert into public.whatsapp_qr (id, qr) values (1, 'data:x');
       insert into public.usuarios_permitidos (email, rol) values ${TIPOS_POR_DEFECTO.map((t) => `('${t.id}@x.com', '${t.id}')`).join(", ")};
       update public.equipo set email = 'closer@x.com' where id = 'm_closer';
       update public.usuarios_permitidos set email = 'closer@x.com' where rol = 'closer';
@@ -179,6 +194,9 @@ test("las políticas de RLS reales dicen lo mismo que permisos.ts para cada tipo
       testimonios: `insert into public.testimonios (id, "alumnoId") values ('n_${tipo}', 'a0')`,
       registros_webinar: `insert into public.registros_webinar (id, email) values ('n_${tipo}', 'n@y.com')`,
       whatsapp_grupos: `insert into public.whatsapp_grupos (id, nombre) values ('n_${tipo}', 'g')`,
+      whatsapp_lector: `insert into public.whatsapp_lector (id) values (1)`,
+      whatsapp_miembros: `insert into public.whatsapp_miembros ("grupoId", telefono) values ('g1', '549${tipo.length}')`,
+      whatsapp_qr: `insert into public.whatsapp_qr (id, qr) values (1, 'x')`,
     }[tabla] as string);
     const problemas: string[] = [];
     for (const tipo of TIPOS_POR_DEFECTO) {
@@ -190,7 +208,11 @@ test("las políticas de RLS reales dicen lo mismo que permisos.ts para cada tipo
         testimonios: { lee: puedeLeer(a, "testimonios"), escribe: puedeEditar(a, "testimonios") },
         /* La pantalla Formularios: se ve con Webinars, se edita con Webinars editable; el closer (sólo lo suyo) no ve la tabla. */
         registros_webinar: { lee: nivelEn(a, "webinars") >= 1 && !a.soloLoSuyo, escribe: nivelEn(a, "webinars") === 2 && !a.soloLoSuyo },
-        whatsapp_grupos: { lee: nivelEn(a, "webinars") >= 1, escribe: false },
+        /* El lector de WhatsApp lo escribe sólo el servidor; el código QR no lo lee nadie desde la app, ni un dueño. */
+        whatsapp_lector: { lee: puedeLeer(a, "whatsapp_lector"), escribe: puedeEditar(a, "whatsapp_lector") },
+        whatsapp_grupos: { lee: puedeLeer(a, "whatsapp_grupos"), escribe: puedeEditar(a, "whatsapp_grupos") },
+        whatsapp_miembros: { lee: puedeLeer(a, "whatsapp_miembros"), escribe: puedeEditar(a, "whatsapp_miembros") },
+        whatsapp_qr: { lee: puedeLeer(a, "whatsapp_qr"), escribe: puedeEditar(a, "whatsapp_qr") },
       };
       for (const [tabla, { lee, escribe }] of Object.entries(esperado)) {
         await como(db, `${tipo.id}@x.com`);
@@ -204,7 +226,7 @@ test("las políticas de RLS reales dicen lo mismo que permisos.ts para cada tipo
         try { await db.query(nueva(tabla, tipo.id)); } catch (e) { if ((e as { code?: string }).code !== "42501") throw e; pudo = false; }
         if (pudo !== escribe) problemas.push(`${tipo.id} · ${tabla}: la app dice escribe=${escribe}, la base ${pudo ? "lo deja" : "lo rechaza (42501)"}`);
         await como(db, null);
-        await db.exec(`delete from public.${tabla} where id = 'n_${tipo.id}'`);
+        if (pudo && !tabla.startsWith("whatsapp_")) await db.exec(`delete from public.${tabla} where id = 'n_${tipo.id}'`);
       }
     }
     /* Borrar y corregir lo de otro: el closer no puede con una devolución (sólo la ve). */

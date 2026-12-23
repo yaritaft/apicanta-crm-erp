@@ -5,7 +5,7 @@
    rangos de CHECK, listas de valores). Es lo que podría traer un respaldo de verdad, escrito por gente
    rara: acentos, comillas, emoji, textos largos, montos con decimales, ceros y negativos. */
 import { azar, type Azar, filaDeInterface, INTERFACES, idAzar, porJson, textoRaro } from "./_aleatorio";
-import { leerEsquema } from "./_sql";
+import { esFechaSql, leerEsquema } from "./_sql";
 
 const esquema = leerEsquema();
 
@@ -87,7 +87,7 @@ function ajustarASql(a: Azar, tabla: string, fila: Record<string, unknown>) {
       const lista = /\bin\s*\(([^)]*)\)/i.exec(c.check);
       if (lista && typeof v === "string") { const ok = [...lista[1].matchAll(/'([^']*)'/g)].map((x) => x[1]); if (!ok.includes(v)) v = a.pick(ok); }
     }
-    if (/^(date|timestamp)/.test(c.tipo) && typeof v === "string" && Number.isNaN(Date.parse(v))) v = "2026-10-07T12:00:00.000Z";
+    if (/^(date|timestamp)/.test(c.tipo) && typeof v === "string" && !esFechaSql(v)) v = "2026-10-07T12:00:00.000Z";
     fila[col] = v;
   }
 }

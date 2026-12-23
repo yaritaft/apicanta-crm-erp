@@ -16,6 +16,7 @@ import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { armarBanco, cargarPglite, montarBanco, sqlDe, ESQUEMA_MINIMO, PERMISOS_DE_ENSAYO, type Banco, type Pg } from "./sql/arnes-pg";
+import { dirPglite } from "./sql/pglite";
 
 const Pg_ = await cargarPglite();
 const saltear = Pg_ ? false : "PGlite no está en el disco (ver pruebas/sql/arnes-pg.ts)";
@@ -319,7 +320,7 @@ test("solo-lo-suyo-seguro.sql se puede correr de nuevo sin cambiar nada y antes 
 
 test("el ensayo de RLS del control cruzado (pruebas/sql/control-cruzado.ensayo.mjs) vuelve a correr y dice que todo está bien", { skip: saltear }, () => {
   const r = spawnSync(process.execPath, ["pruebas/sql/control-cruzado.ensayo.mjs"], {
-    cwd: new URL("../", import.meta.url).pathname, encoding: "utf8", env: { ...process.env, PGLITE_DIR: process.env.PGLITE_DIR ?? "/Users/mariaelazaro/Menlab/menlab-app/node_modules/@electric-sql/pglite" },
+    cwd: new URL("../", import.meta.url).pathname, encoding: "utf8", env: { ...process.env, PGLITE_DIR: dirPglite()! },
   });
   assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`);
   assert.match(r.stdout, /Todo bien/);

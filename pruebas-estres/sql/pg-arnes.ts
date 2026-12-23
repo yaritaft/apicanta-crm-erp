@@ -1,19 +1,16 @@
 /* Arnés de las pruebas de estrés del SQL (supabase/*.sql) en un Postgres de verdad, en memoria (PGlite).
 
    No es una prueba (no termina en .test.ts, `npm test` no lo corre solo): lo importan las pruebas de esta carpeta.
-   PGlite no es una dependencia del proyecto. Se busca en $PGLITE_DIR o, si no, en la copia que ya está en disco
-   (menlab-app); si no hay ninguna, las pruebas se saltean en vez de romper `npm test`.
+   PGlite no es una dependencia del proyecto: lo busca pruebas/sql/pglite.ts. Si no está, las pruebas se saltean con un aviso.
 
    Monta las tablas mínimas que piden los SQL (con las columnas que usan), simula auth.jwt() con
    set_config('request.jwt.claims', …) y corre los SQL REALES del proyecto, no copias. */
-import { existsSync, readFileSync } from "node:fs";
-import { pathToFileURL } from "node:url";
+import { readdirSync, readFileSync } from "node:fs";
+import { importarPglite } from "../../pruebas/sql/pglite";
 import { AREAS, TIPOS_POR_DEFECTO, type AreasDeTipo, type MiAcceso } from "@/lib/permisos";
 
 const RAIZ = new URL("../../", import.meta.url);
 export const leerSql = (ruta: string): string => readFileSync(new URL(ruta, RAIZ), "utf8");
-
-const DIR_POR_DEFECTO = "/Users/mariaelazaro/Menlab/menlab-app/node_modules/@electric-sql/pglite";
 
 export interface Resultado<T = Record<string, unknown>> { rows: T[]; affectedRows?: number }
 export interface Pg {
@@ -25,12 +22,7 @@ type ConstructorPg = new () => Pg;
 
 /** El constructor de PGlite, o null si no está en el disco. */
 export async function cargarPglite(): Promise<ConstructorPg | null> {
-  const dir = process.env.PGLITE_DIR ?? DIR_POR_DEFECTO;
-  const ruta = `${dir}/dist/index.js`;
-  if (!existsSync(ruta)) return null;
-  const especificador: string = pathToFileURL(ruta).href;
-  const modulo = (await import(especificador)) as { PGlite: ConstructorPg };
-  return modulo.PGlite;
+  return importarPglite<ConstructorPg>();
 }
 
 /* ---------- el azar con semilla ---------- */
@@ -124,6 +116,38 @@ export const sqlDe = (archivo: string): string => (process.env.STRESS_SQL_DIR
   ? readFileSync(`${process.env.STRESS_SQL_DIR}/${archivo}`, "utf8")
   : leerSql(`supabase/${archivo}`));
 
+/* ---------- los permisos como están en producción ---------- */
+
+/** Los SQL que deciden quién ve y quién edita, en el orden en que se corrieron en producción (después de tipos-cuenta.sql). */
+export const ARCHIVOS_DE_PERMISOS = {
+  archivos: ["devoluciones.sql", "customer-success.sql", "registros-webinar.sql", "gastos-recurrentes.sql", "customer-success-lili.sql", "revision-cv.sql",
+    "resells-closers.sql"],
+  conPersonas: ["honorarios.sql", "traspasos.sql", "servicio-del-closer.sql", "permiso-liquidacion.sql", "marketing-ve-crm.sql", "closer-ve-todos-los-leads.sql",
+    "permisos-por-persona.sql", "equipo-liquidacion-edita.sql", "ventas-y-cash.sql", "closer-ve-las-grabaciones.sql", "bajas-software.sql", "historial-follow-up.sql"],
+};
+
+/** Lo que esos SQL dan por existente y el esquema mínimo no trae. */
+export const ANTES_DE_PERMISOS = `
+  do $$ begin if not exists (select 1 from pg_roles where rolname = 'anon') then create role anon; end if; end $$;
+  create table if not exists public.avisos (id text primary key, para text, tipo text, titulo text, cuerpo text, de text);
+  alter table public.gastos add column if not exists fecha timestamptz default now(), add column if not exists monto numeric default 0,
+    add column if not exists moneda text, add column if not exists proveedor text, add column if not exists concepto text;
+  alter table public.actividad add column if not exists fecha timestamptz default now(), add column if not exists detalle text,
+    add column if not exists actor text, add column if not exists "creadoPor" text;
+`;
+
+/** Los .sql de supabase/ que cambian quién ve o edita alguna de estas tablas: sus políticas, las funciones de permisos o los tipos de cuenta. */
+export function sqlQueCambianPermisos(tablas: Iterable<string>): string[] {
+  const de = [...tablas].join("|");
+  const cambia = [
+    new RegExp(String.raw`(?:create|alter)\s+policy\s+\S+\s+on\s+(?:public\.)?"?(?:${de})"?\b`, "i"),
+    /create\s+or\s+replace\s+function\s+public\.(?:ve|edita|nivel_area|mi_acceso|solo_lo_suyo|solo_lo_suyo_en|areas_que_leen|areas_que_editan|areas_con_extra)\s*\(/i,
+    /(?:insert\s+into|update)\s+public\.tipos_cuenta\b/i,
+  ];
+  return readdirSync(new URL("supabase/", RAIZ)).filter((f) => f.endsWith(".sql")).sort()
+    .filter((f) => { const sql = leerSql(`supabase/${f}`).replace(/--.*$/gm, ""); return cambia.some((r) => r.test(sql)); });
+}
+
 export interface Banco {
   db: Pg;
   /** Se pone la sesión de esa persona (RLS de verdad); null = sin sesión de una persona (la clave de servicio). */
@@ -141,6 +165,10 @@ export interface OpcionesBanco {
   archivos?: string[];
   /** Cuántas veces se corre cada uno (1 por defecto; 2 para probar la idempotencia como el ensayo). */
   veces?: number;
+  /** Los que se corren con las personas ya dadas de alta (como en producción): honorarios.sql no deja la base sin ningún dueño. */
+  conPersonas?: string[];
+  /** SQL suelto antes de `archivos`: las tablas y columnas de la base que esos archivos dan por existentes. */
+  antes?: string;
   /** Se salta el alta de las personas (cuando se prueba el orden de los SQL). */
   sinPersonas?: boolean;
 }
@@ -151,11 +179,14 @@ export async function montarBanco(Pg: ConstructorPg, opciones: OpcionesBanco = {
   await db.exec(ESQUEMA_MINIMO);
   await db.exec(sqlDe("tipos-cuenta.sql"));
   await db.exec(PERMISOS_DE_ENSAYO);
-  for (const a of opciones.archivos ?? []) {
-    for (let i = 0; i < (opciones.veces ?? 1); i++) await db.exec(sqlDe(a));
-  }
-  await db.exec(PERMISOS_DE_ENSAYO);
+  if (opciones.antes) await db.exec(opciones.antes);
+  const correr = async (archivos: string[]) => {
+    for (const a of archivos) for (let i = 0; i < (opciones.veces ?? 1); i++) await db.exec(sqlDe(a));
+    await db.exec(PERMISOS_DE_ENSAYO);
+  };
+  await correr(opciones.archivos ?? []);
   if (!opciones.sinPersonas) await altaDePersonas(db);
+  if (opciones.conPersonas) await correr(opciones.conPersonas);
   return armarBanco(db);
 }
 

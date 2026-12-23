@@ -15,8 +15,8 @@
       merge-duplicates con ?columns=, y se ve lo mismo. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+import { dirPglite } from "../../pruebas/sql/pglite";
 import { resolve } from "node:path";
 import { BaseFalsa, instalar, type Fila, type Peticion } from "./_nube";
 import { conDemo, estadoDe, recargado, yEsperar } from "./_escenas";
@@ -241,11 +241,11 @@ test("control: un valor NUEVO (no un vaciado) sí llega con el mismo camino", as
 });
 
 /* ============ Postgres de verdad (PGlite): el mismo pedido, el SQL que arma PostgREST ============ */
-const DIR = process.env.PGLITE_DIR ?? "/Users/mariaelazaro/Menlab/menlab-app/node_modules/@electric-sql/pglite";
-const hayPglite = existsSync(resolve(DIR, "dist/index.js"));
+const DIR = dirPglite();
+const hayPglite = DIR !== null;
 
 test("Postgres de verdad: los pedidos de la venta (upsert merge-duplicates con ?columns=) dejan webinar, vendedor y director", { skip: !hayPglite && "PGlite no está" }, async () => {
-  const { PGlite } = await import(pathToFileURL(resolve(DIR, "dist/index.js")).href);
+  const { PGlite } = await import(pathToFileURL(resolve(DIR!, "dist/index.js")).href);
   const db = new PGlite();
   /* La tabla ventas de la base real no está en el repo: sus claves foráneas son las del modelo (ver el mapa de FKs de _nube.ts);
      acá sólo importan las columnas nullable de atribución y las FKs. */
