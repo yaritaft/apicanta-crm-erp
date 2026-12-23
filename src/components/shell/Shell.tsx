@@ -1,6 +1,6 @@
 "use client";
 
-import { esLlamadaDeVenta } from "@/lib/llamadas-de-venta";
+import { cuantasTieneElDia } from "@/lib/llamadas-del-cierre";
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -215,14 +215,16 @@ export function Shell({ children }: { children: React.ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [cuotas, pagos, ventas],
   );
-  /* Las llamadas de hoy, sin las canceladas: el número de «Mis llamadas» (el menú del
+  /* SUS llamadas de hoy, de venta y de resell, sin las canceladas (lib/llamadas-del-cierre.ts): el número de «Mis llamadas» (el menú del
      closer). Sólo se cuenta para quien tiene ese item, y sólo cuando cambian las llamadas:
      un dueño tiene miles y el menú se dibuja a cada cambio. */
   const soyCloser = esCuentaDeCloser(acceso);
   const hoy = diaDeNegocio(new Date().toISOString());
+  const miNombre = yo.miembro?.nombre ?? "";
   const llamadasDeHoy = useMemo(
-    () => (soyCloser ? estado.sesiones.filter((s) => s.estado !== "cancelada" && diaDeNegocio(s.inicia) === hoy && esLlamadaDeVenta(s)).length : 0),
-    [soyCloser, estado.sesiones, hoy],
+    () => (soyCloser && miNombre ? cuantasTieneElDia(estado, miNombre, hoy) : 0),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [soyCloser, miNombre, estado.sesiones, estado.resells, estado.equipo, hoy],
   );
 
   /* Los gastos fijos que ya le tocaba pagar y nadie aprobó, y los retiros de

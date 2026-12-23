@@ -27,7 +27,7 @@ test("un día todo cargado no tiene nada para pasar, pero dice cuántas hay", ()
 
 test("el cierre usa esa lista y muestra cuáles son antes de empezar", () => {
   const eod = readFileSync("src/components/crm-tabla/Eod.tsx", "utf8");
-  assert.match(eod, /llamadasParaCargar\(empezadas/);
+  assert.match(readFileSync("src/lib/llamadas-del-cierre.ts", "utf8"), /llamadasParaCargar\(empezadas/);
   assert.match(eod, /Las que vas a pasar/);
 });
 
@@ -57,7 +57,8 @@ test("el repaso del día trae TODAS las llamadas de venta del closer, cada una e
 
 test("el cierre muestra ese repaso antes de empezar", () => {
   const eod = readFileSync("src/components/crm-tabla/Eod.tsx", "utf8");
-  assert.match(eod, /repasoDelDia\(e, closer, dia, ahora/);
+  assert.match(eod, /cierreDelCloser\(e,/);
+  assert.match(readFileSync("src/lib/llamadas-del-cierre.ts", "utf8"), /repasoDelDia\(e, closer, dia, ahora/);
   assert.match(eod, /Tus llamadas del/);
   assert.match(eod, /Cancelada en Calendly/);
 });

@@ -76,9 +76,10 @@ test("cada lista de llamadas abiertas dice qué falta, no sólo el estado", () =
   assert.match(resells, /<CerrarLlamada /, "y tocarla abre el asistente para cerrarla");
   assert.match(resells, /Para cerrarla falta/, "al guardar un resultado que no alcanza, lo dice en el momento");
   const eod = readFileSync("src/components/crm-tabla/Eod.tsx", "utf8");
-  assert.match(eod, /queFaltaDeLaLlamada\(/, "el cierre del día dice qué falta");
+  assert.match(eod, /faltaDeLaFila\(/, "el cierre del día dice qué falta");
   assert.doesNotMatch(eod, /<Badge variante="neutral">\{r\.estado\}<\/Badge>/, "y ya no muestra sólo el estado");
   const asistente = readFileSync("src/components/mi-panel/CerrarLlamada.tsx", "utf8");
-  assert.match(asistente, /resultadoDeEstado\(r\.estado\)/, "el asistente trae elegido el resultado que ya tiene la fila");
-  assert.match(asistente, /"no-se-presento"/, "y ofrece «No se presentó»");
+  assert.match(asistente, /respuestaDelResell\(r\)/, "el asistente trae elegido el resultado que ya tiene la fila (lib/cierre-resell.ts)");
+  assert.match(asistente, /RESULTADOS_RESELL\.map/, "y ofrece los resultados de siempre");
+  assert.match(readFileSync("src/components/mi-panel/textos-resell.ts", "utf8"), /valor: "no-se-presento", nombre: "No se presentó", sub: "La llamada no se hizo: queda cerrada"/, "con «No se presentó»");
 });

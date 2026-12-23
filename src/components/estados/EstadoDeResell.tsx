@@ -86,7 +86,7 @@ export function PastillasDeResell({ ver, grande, sinMentoria }: { ver: EstadoVis
   );
 }
 
-const COLOR_MENTORIA = { ok: "verde1", malo: "rojo1", aviso: "naranja1" } as const;
+export const COLOR_MENTORIA = { ok: "verde1", malo: "rojo1", aviso: "naranja1" } as const;
 
 const VACIAR = "Vaciar";
 

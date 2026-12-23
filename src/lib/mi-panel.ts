@@ -5,6 +5,7 @@ import { comisionesDelMes, comisionSetterDePago, closerDeCuota, pagosDelMes, ven
 import { cuotasPorCobrarDe, type CuotaPendiente } from "./cuotas-closer";
 import { filasTabla, type FilaTabla } from "./crm-tabla";
 import { esDelCloser } from "./eod";
+import { resellsDelCloser, resellsParaResumen } from "./llamadas-del-cierre";
 import { resumenDelDia, type ResumenDelDia } from "./cuenta-closer";
 import { hoyDeNegocio, strikesDe, type StrikesDeCloser } from "./cierre-del-dia";
 import { controlDeCobro, conciliacionDe, type ControlDeCobro, type EstadoConciliacion } from "./control-cobros";
@@ -145,6 +146,8 @@ export interface MiPanel {
   llamadas: FilaTabla[];
   /* Las de hoy, por hora. */
   llamadasDeHoy: FilaTabla[];
+  /* Las de resell y testimonio de hoy. */
+  resellsDeHoy: FilaResell[];
   porVenirHoy: number;
   dia: ResumenDelDia;
   strikes: StrikesDeCloser;
@@ -261,8 +264,12 @@ export function miPanelDe(e: EstadoApp, m: MiembroEquipo, rango: RangoMes, ahora
   const todas = filasTabla(e, ahora).filter((f) => esDelCloser(f.sesion, m.nombre, e.equipo) && esLlamadaDeVenta(f.sesion));
   const llamadas = todas.filter((f) => f.dia >= desdeDia && f.dia <= hastaDia).sort((a, b) => a.llamada.localeCompare(b.llamada));
   const llamadasDeHoy = todas.filter((f) => f.dia === hoy).sort((a, b) => a.llamada.localeCompare(b.llamada));
-  const porVenirHoy = llamadasDeHoy.filter((f) => f.resultado !== CANCELADA && new Date(f.llamada).getTime() > ahora).length;
-  const dia = resumenDelDia(todas, hoy);
+  /* Las de resell y testimonio que tomó son llamadas del día como las demás (Dante, 23/12; lib/llamadas-del-cierre.ts). */
+  const resells = filasResells(e);
+  const resellsDeHoy = resellsDelCloser(resells, m.nombre, e.equipo).filter((f) => f.dia === hoy).sort((a, b) => a.resell.fechaHora.localeCompare(b.resell.fechaHora));
+  const porVenirHoy = llamadasDeHoy.filter((f) => f.resultado !== CANCELADA && new Date(f.llamada).getTime() > ahora).length
+    + resellsDeHoy.filter((f) => !f.resell.cancelada && Date.parse(f.resell.fechaHora) > ahora).length;
+  const dia = resumenDelDia(todas, hoy, resellsParaResumen(resells, m.nombre, e.equipo, hoy, ahora));
   const strikes = strikesDe(e, m.nombre, hoy);
   const rendimiento = rendimientoDe(llamadas, ventasDelRango, cobradoRango);
 
@@ -319,7 +326,7 @@ export function miPanelDe(e: EstadoApp, m: MiembroEquipo, rango: RangoMes, ahora
     miembro: m, vista, rango,
     cobradoRango, comisionCloser, descuentoCierre, porRechazo, comisionDirector, comisionSetter: r2(comisionSetter), comisiones,
     ventasDelRango, porCobrar, porCobrarTotal, mesa, rendimiento,
-    llamadas, llamadasDeHoy, porVenirHoy, dia, strikes, avisos, pedidos, totalAvisos, llamadasParaCerrar: paraCerrar,
+    llamadas, llamadasDeHoy, resellsDeHoy, porVenirHoy, dia, strikes, avisos, pedidos, totalAvisos, llamadasParaCerrar: paraCerrar,
     cobros, controlDeCobros,
     agendasDeSetter, ventasDeSetter,
   };

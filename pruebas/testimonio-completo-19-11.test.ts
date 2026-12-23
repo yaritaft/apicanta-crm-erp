@@ -27,7 +27,7 @@ test("«Resell después del testimonio»: las opciones son las de Lili, y lo que
   for (const viejo of ["Pendiente", "Lo piensa", "No corresponde, alumno activo"]) assert.ok(!l.includes(viejo), `«${viejo}» ya no`);
   for (const v of Object.values(RESELL_DE_TESTIMONIO)) assert.ok(l.includes(v), `${v} está en la lista`);
   /* El cierre de la llamada guardaba «sigue como alumno activo» como «No renueva»: tres testimonios de la semana eran alumnos activos. */
-  const cierre = readFileSync("src/components/mi-panel/CerrarLlamada.tsx", "utf8");
+  const cierre = readFileSync("src/lib/cierre-resell.ts", "utf8");
   assert.match(cierre, /resultado === "activo" \? RESELL_DE_TESTIMONIO\.activo/);
   assert.match(cierre, /resultado === "outboarding" \? RESELL_DE_TESTIMONIO\.noRenueva/);
   assert.match(cierre, /resultado === "seguimiento" \? RESELL_DE_TESTIMONIO\.seguimiento/);

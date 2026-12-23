@@ -118,7 +118,7 @@ export function MiPanel() {
     ? `${plural(datos.agendasDeSetter.length, "agenda", "agendas")} en el rango`
     : esDirector
       ? "Tu comisión sale de las ventas de todos los closers."
-      : `Hoy: ${plural(datos.llamadasDeHoy.filter((f) => f.resultado !== "Cancelada").length, "llamada", "llamadas")} · ${datos.porVenirHoy} por venir`;
+      : `Hoy: ${plural(datos.dia.hoy, "llamada", "llamadas")} · ${datos.porVenirHoy} por venir`;
 
   const totalComision = esDirector ? datos.comisionCloser + datos.comisionDirector : datos.comisionCloser;
 
@@ -216,7 +216,7 @@ export function MiPanel() {
           {!esDirector && (
             <div className="mp-abajo">
               <LlamadasDeHoy
-                titulo="Tus llamadas de hoy" llamadas={datos.llamadasDeHoy}
+                titulo="Tus llamadas de hoy" llamadas={datos.llamadasDeHoy} resells={datos.resellsDeHoy}
                 hoyVacio={viendoOtro ? "No tiene llamadas agendadas para hoy." : "No tenés llamadas agendadas para hoy."}
               />
               <CobrosCargados titulo="Los cobros que cargaste" cobros={datos.cobros} e={e} resumen={datos.controlDeCobros} />

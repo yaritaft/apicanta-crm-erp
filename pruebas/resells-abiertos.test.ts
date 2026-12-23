@@ -107,7 +107,7 @@ test("el «Testimonio» de Yari y el «Próximos pasos» de Mariano son llamadas
 });
 
 test("la solapa Resell, su contador y el cierre del día usan la misma regla (nada de «sin estado» suelto)", () => {
-  for (const archivo of ["src/components/cs/ResellsCs.tsx", "src/components/crm-tabla/CrmConResells.tsx", "src/components/crm-tabla/Eod.tsx", "src/lib/panel-servicio.ts"]) {
+  for (const archivo of ["src/components/cs/ResellsCs.tsx", "src/components/crm-tabla/CrmConResells.tsx", "src/lib/llamadas-del-cierre.ts", "src/lib/panel-servicio.ts"]) {
     const s = readFileSync(archivo, "utf8");
     assert.match(s, /resellAbierto\(/, archivo);
     assert.doesNotMatch(s, /!f\.resell\.estado && !f\.resell\.cancelada/, archivo);

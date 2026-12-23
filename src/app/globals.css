@@ -3940,15 +3940,22 @@ span.kpis__etiqueta:hover { color: var(--ink); text-decoration: none; }
 .telefono--compacto .telefono__num { padding: 0; border: 0; background: none; font-size: inherit; line-height: inherit; }
 .telefono--compacto .telefono__num:hover { color: var(--brand); text-decoration: underline; }
 /* Las llamadas que se van a pasar, antes de empezar: así se sabe cuáles son. */
-.crm-eod__cuales { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface-100); max-width: 420px; }
+.crm-eod__cuales { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface-100); max-width: 520px; }
 .crm-eod__cuales ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .crm-eod__cuales li { display: flex; align-items: baseline; gap: var(--space-3); min-width: 0; font-size: 14px; }
 .crm-eod__cuales li .truncate { flex: 1 1 auto; min-width: 0; }
-/* Resells sin cerrar: la pastilla de lo que falta puede ser larga («Falta: si grabó el testimonio»); si no entra, baja de renglón en vez de
-   cortar el nombre y la fecha. */
-.crm-eod__resells li { flex-wrap: wrap; row-gap: 2px; }
-.crm-eod__resells li .truncate { flex: 1 1 140px; }
-.crm-eod__resells li .t-num { flex: none; white-space: nowrap; }
+/* El nombre con la marca de su clase (Resell, Testimonio) al lado: se corta el nombre, nunca la marca ni la fecha. */
+.crm-eod__quien { display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; }
+.crm-eod__quien > .truncate, .crm-eod__cuales li .crm-eod__quien > .truncate { flex: 0 1 auto; min-width: 0; }
+.crm-eod__quien > :not(.truncate) { flex: none; display: inline-flex; }
+/* Un casillero al lado de un campo para escribir, de su mismo alto. */
+.crm-eod__der .estado-boton--bloque { min-height: 52px; }
+.crm-eod__cuales li { flex-wrap: wrap; row-gap: 2px; align-items: center; }
+.crm-eod__cuales li .crm-eod__quien { flex: 1 1 180px; }
+.crm-eod__cuales li .t-num { flex: none; white-space: nowrap; }
+/* Lo que le falta a un resell empezado, en su renglón. */
+.crm-eod__le-falta { flex: 1 0 100%; color: var(--warning); }
+.crm-eod__notas { margin: 0; white-space: pre-line; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
 .crm-eod__repaso { max-width: 520px; }
 .crm-eod__repaso li { justify-content: space-between; }
 .crm-eod__repaso li .t-num { margin-left: auto; }
@@ -4021,6 +4028,11 @@ span.kpis__etiqueta:hover { color: var(--ink); text-decoration: none; }
 .crm-eod__resumen { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; }
 .crm-eod__fila { display: flex; align-items: center; gap: var(--space-3); min-width: 0; padding: 10px var(--space-4); border-bottom: 1px solid var(--border); }
 .crm-eod__fila:last-child { border-bottom: 0; }
+/* En el celular, el nombre en su renglón y abajo la hora con el estado entero. */
+@media (max-width: 640px) {
+  .crm-eod__fila { flex-wrap: wrap; row-gap: 6px; }
+  .crm-eod__fila > .crm-eod__quien { flex: 1 1 100%; }
+}
 
 /* Ajustes → CRM → Estados de llamada (components/ajustes/EstadosDeLlamada) */
 .est-lista { display: flex; flex-direction: column; }

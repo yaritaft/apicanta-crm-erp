@@ -12,6 +12,8 @@ import { fecha, hora, money } from "@/lib/format";
 import { sinTildes } from "@/lib/crm";
 import { CANCELADA, CON_CIERRE, NO_SE_PRESENTO, POR_VENIR, SIN_CARGAR } from "@/lib/estados";
 import { etiquetaDeControl } from "@/lib/control-cobros";
+import type { FilaResell } from "@/lib/clientes-cs";
+import { preguntaTestimonio } from "@/lib/cierre-resell";
 import type { FilaTabla } from "@/lib/crm-tabla";
 import type { Aviso, CobroCargado } from "@/lib/mi-panel";
 import type { EstadoApp, Movimiento } from "@/lib/types";
@@ -29,9 +31,22 @@ const variantePorResultado = (r: string): Variante =>
 
 /* ---------- Llamadas de hoy ---------- */
 
-export function LlamadasDeHoy({ titulo, llamadas, hoyVacio }: { titulo: string; llamadas: FilaTabla[]; hoyVacio: string }) {
+export function LlamadasDeHoy({ titulo, llamadas: deVenta, resells, hoyVacio }: {
+  titulo: string; llamadas: FilaTabla[];
+  /* Las de resell y testimonio: son del día como las demás (Dante, 23/12). */
+  resells: FilaResell[];
+  hoyVacio: string;
+}) {
   const abrirFicha = useAbrirFicha();
   const [q, setQ] = useState("");
+  const llamadas = useMemo(() => [
+    ...deVenta.map((f) => ({ id: f.id, cuando: f.llamada, nombre: f.nombre, via: f.via, ficha: f.personaId, cancelada: f.resultado === CANCELADA, variante: variantePorResultado(f.resultado), texto: f.estadoLlamada || f.aviso || f.resultado })),
+    ...resells.map(({ id, resell: r, alumno }) => {
+      const futura = Date.parse(r.fechaHora) > Date.now();
+      const texto = r.cancelada ? CANCELADA : r.estado || r.testimonio || (futura ? POR_VENIR : SIN_CARGAR);
+      return { id, cuando: r.fechaHora, nombre: alumno?.nombre || r.nombre || "Sin nombre", via: preguntaTestimonio(r) ? "Testimonio" : "Resell", ficha: alumno?.id ?? r.sesionId, cancelada: r.cancelada, variante: variantePorResultado(texto), texto };
+    }),
+  ].sort((a, b) => Date.parse(a.cuando) - Date.parse(b.cuando)), [deVenta, resells]);
   const visibles = useMemo(() => {
     const t = sinTildes(q.trim());
     return t ? llamadas.filter((f) => sinTildes(f.nombre).includes(t)) : llamadas;
@@ -51,13 +66,13 @@ export function LlamadasDeHoy({ titulo, llamadas, hoyVacio }: { titulo: string; 
       ) : (
         <div className="mp-lista">
           {visibles.map((f) => {
-            const cancelada = f.resultado === CANCELADA;
+            const ficha = f.ficha;
             return (
-              <div key={f.id} className={`mp-lista__fila mp-lista__fila--clic${cancelada ? " mp-lista__fila--tachada" : ""}`} {...clic(() => abrirFicha(f.personaId, "llamadas"))} aria-label={`Abrir la ficha de ${f.nombre}`}>
-                <span className="mp-lista__hora">{hora(f.llamada)}</span>
+              <div key={f.id} className={`mp-lista__fila${ficha ? " mp-lista__fila--clic" : ""}${f.cancelada ? " mp-lista__fila--tachada" : ""}`} {...(ficha ? { ...clic(() => abrirFicha(ficha, "llamadas")), "aria-label": `Abrir la ficha de ${f.nombre}` } : {})}>
+                <span className="mp-lista__hora">{hora(f.cuando)}</span>
                 <span className="mp-lista__nombre">{f.nombre}</span>
                 <span className="t-sm t-subtle" style={{ whiteSpace: "nowrap" }}>{f.via}</span>
-                <Badge variante={variantePorResultado(f.resultado)}>{f.estadoLlamada || f.aviso || f.resultado}</Badge>
+                <Badge variante={f.variante}>{f.texto}</Badge>
               </div>
             );
           })}

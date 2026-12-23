@@ -1,15 +1,17 @@
 "use client";
 
-import React from "react";
+import React, { useMemo } from "react";
 import Link from "next/link";
 import { ClipboardCheck, PhoneCall, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/ui";
 import { useEstado, useSync } from "@/lib/store";
 import { useAcceso } from "@/lib/acceso";
-import { laBaseLeRecortaLlamadas } from "@/lib/permisos";
+import { laBaseLeRecortaLlamadas, puedeEditar } from "@/lib/permisos";
 import { useUsuarioActual } from "@/lib/usuario";
 import { avisoDeCuenta, resumenDelDia } from "@/lib/cuenta-closer";
 import { esDelCloser } from "@/lib/eod";
+import { filasResells, resellAbierto } from "@/lib/clientes-cs";
+import { resellsDelCloser, resellsParaResumen } from "@/lib/llamadas-del-cierre";
 import { useEscribirURL } from "@/lib/useParamsURL";
 import type { FilaTabla } from "@/lib/crm-tabla";
 import "./closers.css";
@@ -40,7 +42,12 @@ export function AvisoMisLlamadas({ filas, hoy }: {
 
   /* Un closer ve sólo lo suyo; quien ve todo y atiende llamadas, las que le tocan. */
   const mias = recortada ? filas : yo.miembro ? filas.filter((f) => esDelCloser(f.sesion, yo.miembro!.nombre, e.equipo)) : filas;
-  const dia = resumenDelDia(mias, hoy);
+  /* Sus resells y testimonios también son llamadas del día (Dante, 23/12): con cinco sin cerrar, acá decía «Todo al día». */
+  const resells = useMemo(() => (puedeEditar(acceso, "resells") ? filasResells(e) : []), [acceso, e]);
+  const miNombre = yo.miembro?.nombre ?? "";
+  const ahora = Date.now();
+  const dia = resumenDelDia(mias, hoy, miNombre ? resellsParaResumen(resells, miNombre, e.equipo, hoy, ahora) : []);
+  const resellsAbiertos = miNombre ? resellsDelCloser(resells, miNombre, e.equipo).filter((f) => resellAbierto(f.resell, ahora)).length : 0;
 
   const aviso = avisoDeCuenta({
     soloLoSuyo, email: yo.email, miembro: yo.miembro, llamadasVisibles: recortada ? e.sesiones.length : mias.length,
@@ -66,6 +73,8 @@ export function AvisoMisLlamadas({ filas, hoy }: {
   }
 
   const pendientes = dia.sinCargarHoy + dia.sinCargarAntes;
+  const deVenta = resumenDelDia(mias, hoy);
+  const ventasPendientes = deVenta.sinCargarHoy + deVenta.sinCargarAntes > 0;
   return (
     <div className="mis-ll">
       <PhoneCall size={20} aria-hidden className="mis-ll__ico" />
@@ -81,12 +90,18 @@ export function AvisoMisLlamadas({ filas, hoy }: {
               dia.sinCargarAntes > 0 && `${pl(dia.sinCargarAntes, "llamada", "llamadas")} de días anteriores sin cargar`,
             ].filter(Boolean).join(" · ")}
           {/* Mariano (21/10): «¿cómo descubro cuáles son las que faltan cargar?». Un clic: todas las fechas, sólo las sin cargar. */}
-          {pendientes > 0 && (
+          {pendientes > 0 && ventasPendientes && (
             <>
               {" · "}
-              <button type="button" className="link t-sm" onClick={() => escribir({ periodo: "max", desde: null, hasta: null, pendientes: "1", pag: null })}>
-                Ver cuáles son
+              <button type="button" className="link t-sm" onClick={() => escribir({ grupo: null, "por-cargar": null, periodo: "max", desde: null, hasta: null, pendientes: "1", pag: null })}>
+                {resellsAbiertos > 0 ? "Ver las de venta" : "Ver cuáles son"}
               </button>
+            </>
+          )}
+          {pendientes > 0 && resellsAbiertos > 0 && (
+            <>
+              {" · "}
+              <Link href="/mis-llamadas?grupo=resell&por-cargar=1" className="link t-sm">{ventasPendientes ? `Ver las de resell (${resellsAbiertos})` : "Ver cuáles son"}</Link>
             </>
           )}
         </span>

@@ -43,7 +43,7 @@ test("ningún cobro nuevo arranca con una cuenta elegida: se elige a propósito"
 /* Dante (19/10): «todavía no me aparecen todos los leads que tengo que actualizar». Eran 12 llamadas de venta de entre el 21/09 y el 03/10:
    el cierre del día sólo miraba las dos últimas semanas. */
 test("el cierre del día suma TODAS las llamadas pendientes de antes, sin tope de días", () => {
-  const eod = readFileSync("src/components/crm-tabla/Eod.tsx", "utf8");
+  const eod = readFileSync("src/lib/llamadas-del-cierre.ts", "utf8");
   assert.ok(!/DIAS_PENDIENTES/.test(eod), "no queda el tope de 14 días");
-  assert.match(eod, /f\?\.sinCargar && d < dia && esDelCloser\(s, closer, e\.equipo\)/);
+  assert.match(eod, /sinCargar\(s\.id\) && diaDeNegocio\(s\.inicia\) < dia && esDelCloser\(s, closer, e\.equipo\)/);
 });

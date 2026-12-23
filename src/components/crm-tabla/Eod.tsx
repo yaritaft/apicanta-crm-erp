@@ -1,35 +1,41 @@
 "use client";
 
 import React, { useMemo, useRef, useState, type ComponentProps } from "react";
-import Link from "next/link";
-import { AlertTriangle, Check, ShoppingBag, Star, UserRoundCheck } from "lucide-react";
+import { AlertTriangle, ShoppingBag, Star } from "lucide-react";
 import { Asistente, Pregunta, type PasoAsistente } from "@/components/ui/Asistente";
 import { Badge, Button, Input, Select, Textarea } from "@/components/ui/ui";
 import { Correo, Telefono } from "@/components/ui/Telefono";
 import { useToast } from "@/components/ui/Toast";
 import { AsistenteVenta } from "@/components/ventas/AsistenteVenta";
-import { EstadoDeLlamada, EstadoEditable } from "@/components/estados/EstadoLlamada";
+import { EstadoDeLlamada, EstadoEditable, PastillaEstado } from "@/components/estados/EstadoLlamada";
+import { BadgeResell } from "@/components/ui/BadgeResell";
+import { guardarCierreDeResell } from "@/components/mi-panel/guardar-cierre";
 import { acciones, useEstado } from "@/lib/store";
+import { puedeEditar } from "@/lib/permisos";
 import { useAcceso } from "@/lib/acceso";
 import { useUsuarioActual } from "@/lib/usuario";
 import { num } from "@/lib/format";
 import { diaDeNegocio } from "@/lib/dia-negocio";
 import { miembroDeCloser, opcionesDe } from "@/lib/crm";
-import { esReagendar, estadoVisible, preguntaDe, type PreguntaEod } from "@/lib/estados";
+import { colorDeResell, esReagendar, estadoVisible, preguntaDe, type PreguntaEod } from "@/lib/estados";
 import { leadDeSesion } from "@/lib/etapas-auto";
-import { esLlamadaDeVenta } from "@/lib/llamadas-de-venta";
-import { filasResells, queFaltaDeLaLlamada, resellAbierto } from "@/lib/clientes-cs";
+import { faltaDeLaFila, filasResells, type FilaResell } from "@/lib/clientes-cs";
+import { compro, faltaEnResell, preguntaTestimonio, resellCerrado, respuestaParaElCierre, sinLoIncompleto, type RespuestaResell } from "@/lib/cierre-resell";
+import { cierreDelCloser, type CierreDelCloser, type LlamadaDelCierre } from "@/lib/llamadas-del-cierre";
 import { filasTabla, type FilaTabla } from "@/lib/crm-tabla";
 import {
-  atajosDeCierre, cambiosDelEod, closersConLlamadas, esDelCloser, faltaEnRespuesta, llamadasDelDia, llamadasParaCargar, repasoDelDia, objecionSugerida, objecionesDe, type GrupoDeLlamada,
+  atajosDeCierre, cambiosDelEod, closersConLlamadas, esDelCloser, faltaEnRespuesta, objecionSugerida, objecionesDe, type GrupoDeLlamada,
   respuestaDe, type RespuestaEod,
 } from "@/lib/eod";
 import { reglaDeCierre, strikesDe } from "@/lib/cierre-del-dia";
-import type { OpcionCrm, Sesion } from "@/lib/types";
+import type { OpcionCrm, Resell, Sesion } from "@/lib/types";
 import { textoFecha } from "./FiltroColumna";
 import { GrabacionDeLlamada } from "./GrabacionDeLlamada";
 import { CapturasPrecall } from "@/components/ficha/CapturasPrecall";
 import { CuentaDeStrikes } from "./Strikes";
+import { HORA, nombreDePila } from "./eod-textos";
+import { PasoResell } from "./EodResell";
+import { VentaDelCierre } from "./EodVenta";
 
 /* ==================================================================
    El cierre del día (EOD), como un Typeform: una pantalla por llamada.
@@ -52,16 +58,16 @@ import { CuentaDeStrikes } from "./Strikes";
    del descuento esté apagado. Y la puerta: si el estado es de compra, no se
    termina el día sin la venta cargada; la única salida es avisar que la
    carga otra persona, y queda anotado en la llamada.
+
+   Las de resell y testimonio se cierran acá, como las de venta (Dante,
+   23/12): cada una con su paso (EodResell). Qué llamadas pide el cierre lo
+   dice una sola regla para toda la app (lib/llamadas-del-cierre.ts).
    ================================================================== */
 
-const HORA = new Intl.DateTimeFormat("es-AR", { timeZone: "America/Argentina/Buenos_Aires", hour: "2-digit", minute: "2-digit", hour12: false });
+const SIN_CIERRE: CierreDelCloser = { delDia: [], pendientes: [], cargadasDelDia: 0, repaso: [] };
 
-/* El nombre de pila, escrito como nombre: en Calendly cada uno lo carga
-   como quiere («EDISON», «sebastian»). */
-const nombreDePila = (nombre: string) => {
-  const n = nombre.trim().split(/\s+/)[0] ?? "";
-  return n ? n.charAt(0).toLocaleUpperCase("es") + n.slice(1).toLocaleLowerCase("es") : nombre;
-};
+/* Lo que dice un resell ya cargado: si grabó y en qué quedó. */
+const textoDeResell = (r: Pick<Resell, "estado" | "testimonio">) => [r.testimonio, r.estado].filter(Boolean).join(" · ");
 
 /* Lo que sigue según el Estado de Llamada elegido. */
 const QUE_SIGUE: Record<PreguntaEod, string> = {
@@ -75,7 +81,7 @@ export function Eod({ onCerrar, soloSesionId }: { onCerrar: () => void; soloSesi
   const e = useEstado();
   const toast = useToast();
   const yo = useUsuarioActual();
-  const { esDueno } = useAcceso();
+  const { esDueno, acceso } = useAcceso();
   const hoy = diaDeNegocio(new Date().toISOString());
   const closers = useMemo(() => closersConLlamadas(e), [e]);
   const soyCloser = yo.miembro && closers.includes(yo.miembro.nombre) ? yo.miembro.nombre : "";
@@ -92,10 +98,14 @@ export function Eod({ onCerrar, soloSesionId }: { onCerrar: () => void; soloSesi
   const [conCargadas, setConCargadas] = useState(false);
   const [paso, setPaso] = useState(0);
   const [resp, setResp] = useState<Record<string, RespuestaEod>>({});
+  const [respR, setRespR] = useState<Record<string, Partial<RespuestaResell>>>({});
   const [guardadas, setGuardadas] = useState<Set<string>>(() => new Set());
   const [vendiendo, setVendiendo] = useState<string | null>(null);
 
   const filas = useMemo(() => new Map<string, FilaTabla>(filasTabla(e).map((f) => [f.id, f])), [e]);
+  /* Quien no puede cargar resells no los tiene en su cierre. */
+  const conResells = !soloSesionId && puedeEditar(acceso, "resells");
+  const resells = useMemo(() => new Map<string, FilaResell>((conResells ? filasResells(e) : []).map((f) => [f.id, f])), [e, conResells]);
   const ahora = Date.now();
   const opciones = useMemo(() => opcionesDe(e.ajustes, "estadoLlamada"), [e.ajustes]);
   const objeciones = useMemo(() => objecionesDe(e.ajustes), [e.ajustes]);
@@ -105,62 +115,35 @@ export function Eod({ onCerrar, soloSesionId }: { onCerrar: () => void; soloSesi
   /* La puerta vale en el cierre del día; la ficha, que carga una sola llamada, no la pide. */
   const conPuerta = !soloSesionId;
 
-  /* Las llamadas del día que ya empezaron, y TODAS las pendientes de antes, sin tope de días: con el de las últimas dos semanas, a Dante
-     (19/10) no le aparecían las 12 llamadas de venta de fines de septiembre y principios de octubre que seguían sin cargar. */
-  const { delDia, pendientes, cargadasDelDia } = useMemo(() => {
-    if (soloSesionId) return { delDia: e.sesiones.filter((s) => s.id === soloSesionId), pendientes: [] as Sesion[], cargadasDelDia: 0 };
-    if (!closer) return { delDia: [] as Sesion[], pendientes: [] as Sesion[], cargadasDelDia: 0 };
-    const empezadas = llamadasDelDia(e, closer, dia).filter((s) => Date.parse(s.inicia) <= ahora);
-    /* Cargada = ya tiene cómo terminó (lo cargó el closer o lo supo la app). */
-    const { paraCargar, cargadas } = llamadasParaCargar(empezadas, (id) => filas.get(id)?.sinCargar, conCargadas);
-    return {
-      cargadasDelDia: cargadas,
-      delDia: paraCargar,
-      pendientes: e.sesiones
-        .filter((s) => {
-          const f = filas.get(s.id);
-          const d = diaDeNegocio(s.inicia);
-          return f?.sinCargar && d < dia && esDelCloser(s, closer, e.equipo) && esLlamadaDeVenta(s);
-        })
-        .sort((a, b) => a.inicia.localeCompare(b.inicia)),
-    };
+  /* Las llamadas del día que ya empezaron, de venta y de resell, y TODAS las pendientes de antes, sin tope de días: con el de las últimas dos
+     semanas, a Dante (19/10) no le aparecían las 12 de fines de septiembre y principios de octubre que seguían sin cargar. */
+  const { delDia, pendientes, cargadasDelDia, repaso } = useMemo((): CierreDelCloser => {
+    if (soloSesionId) return { ...SIN_CIERRE, delDia: e.sesiones.filter((s) => s.id === soloSesionId).map((s) => ({ clase: "venta", id: s.id, inicia: s.inicia, s })) };
+    return cierreDelCloser(e, [...resells.values()], closer, dia, ahora, (id) => filas.get(id)?.sinCargar, conCargadas);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [e, closer, dia, filas, soloSesionId, conCargadas]);
-  /* TODAS las llamadas del día, también las ya cargadas, las canceladas por Calendly y las que todavía no empezaron: lo que lista el CRM. */
-  const repaso = useMemo(() => {
-    if (soloSesionId || !closer) return [];
-    return repasoDelDia(e, closer, dia, ahora, (id) => filas.get(id)?.sinCargar).map(({ s, grupo }) => ({
-      id: s.id, nombre: filas.get(s.id)?.nombre || s.invitado || "Llamada", hora: HORA.format(new Date(s.inicia)), grupo,
-      texto: grupo === "cargada" ? estadoVisible(e, s).texto : "",
-    }));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [e, closer, dia, filas, soloSesionId]);
-  /* Sus resells abiertos (la llamada ya pasó y no dice en qué quedó): no se cargan acá sino en la solapa Resell, pero el cierre
-     del día los muestra para que no queden colgados (Lili, 24/10: a ella le aparecían abiertos y al closer en ningún lado). */
-  const resells = useMemo(() => {
-    if (soloSesionId || !closer) return [];
-    return filasResells(e)
-      .filter((f) => esDelCloser({ anfitrion: f.resell.closer }, closer, e.equipo) && resellAbierto(f.resell, ahora))
-      .sort((a, b) => a.resell.fechaHora.localeCompare(b.resell.fechaHora))
-      .map((f) => ({ id: f.id, nombre: f.resell.nombre || f.alumno?.nombre || "Sin nombre", cuando: textoFecha(f.dia), estado: f.resell.estado,
-        /* Qué le falta, no el estado (Mariano, 20/11: «No quiere renovar» y seguía abierta porque faltaba el testimonio). */
-        falta: queFaltaDeLaLlamada(f.resell).map((x) => x.corto.charAt(0).toLowerCase() + x.corto.slice(1)) }));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [e, closer, soloSesionId]);
+  }, [e, closer, dia, filas, resells, soloSesionId, conCargadas]);
   /* La lista queda fija mientras se carga: una llamada que se carga no se
      va de la lista (dejaría de estar "sin cargar"). */
-  const [fijas, setFijas] = useState<Sesion[] | null>(null);
+  const [fijas, setFijas] = useState<LlamadaDelCierre[] | null>(null);
   const llamadas = fijas ?? [...(conPendientes ? pendientes : []), ...delDia];
   const ultimaDe = (id: string) => e.sesiones.find((s) => s.id === id);
+
+  const nombreCompleto = (l: LlamadaDelCierre): string => {
+    if (l.clase === "venta") return filas.get(l.id)?.nombre || l.s.invitado || "";
+    const f = resells.get(l.id) ?? l.fila;
+    return f.alumno?.nombre || f.resell.nombre || "";
+  };
+  const claseDe = (l: LlamadaDelCierre) => (l.clase === "venta" ? undefined : preguntaTestimonio((resells.get(l.id) ?? l.fila).resell) ? "testimonio" as const : "resell" as const);
 
   const conInicio = !soloSesionId;
   const pasos: PasoAsistente[] = [
     ...(conInicio ? [{ id: "inicio", titulo: "Tu día" }] : []),
-    ...llamadas.map((s) => ({ id: s.id, titulo: nombreDePila(filas.get(s.id)?.nombre || s.invitado || "Llamada") })),
+    ...llamadas.map((l) => ({ id: l.id, titulo: nombreDePila(nombreCompleto(l) || "Llamada") })),
     { id: "fin", titulo: "Listo" },
   ];
   const actual = pasos[paso];
-  const sesion = llamadas.find((s) => s.id === actual?.id);
+  const llamada = llamadas.find((l) => l.id === actual?.id);
+  const sesion = llamada?.clase === "venta" ? llamada.s : undefined;
   /* Lo que ya tiene la llamada. Si la app sabe que no vino o que canceló
      (lo avisó Calendly), ese estado viene elegido: alcanza con seguir. */
   const cargada = (s: Sesion): RespuestaEod | undefined => {
@@ -179,13 +162,41 @@ export function Eod({ onCerrar, soloSesionId }: { onCerrar: () => void; soloSesi
     setGuardadas((g) => { const n = new Set(g); n.delete(s.id); return n; });
   }
 
+  /* ---- Las de resell ---- */
+  /* La fila como está ahora, y como se pregunta: si al empezar era de testimonio se sigue preguntando, así «No era para testimonio» se
+     puede corregir. */
+  const filaDe = (l: LlamadaDelCierre & { clase: "resell" }) => resells.get(l.id) ?? l.fila;
+  const preguntada = (l: LlamadaDelCierre & { clase: "resell" }): Resell => {
+    const r = filaDe(l).resell;
+    return { ...r, casoDeExito: r.casoDeExito || l.fila.resell.casoDeExito };
+  };
+  const respuestaR = (l: LlamadaDelCierre & { clase: "resell" }): RespuestaResell => {
+    const r = filaDe(l).resell;
+    const s = r.sesionId ? ultimaDe(r.sesionId) : undefined;
+    return { ...respuestaParaElCierre(r), ...(s?.ventaPorOtro ? { ventaPorOtro: true } : {}), ...respR[l.id] };
+  };
+  function responderR(id: string, cambios: Partial<RespuestaResell>) {
+    setRespR((p) => ({ ...p, [id]: { ...p[id], ...cambios } }));
+    setGuardadas((g) => { const n = new Set(g); n.delete(id); return n; });
+  }
+  /* La puerta de un resell necesita su llamada (ahí queda anotado quién avisó). La que ya estaba cargada como compra no la vuelve a pedir. */
+  const pideVenta = (l: LlamadaDelCierre & { clase: "resell" }) => conPuerta && Boolean(filaDe(l).resell.sesionId) && !compro(respuestaParaElCierre(l.fila.resell));
+  const ventaDeResell = (l: LlamadaDelCierre & { clase: "resell" }): string | undefined => {
+    const sesionId = filaDe(l).resell.sesionId;
+    const v = sesionId ? e.ventas.find((x) => x.sesionId === sesionId && x.estado !== "cancelada") : undefined;
+    return v ? e.productos.find((p) => p.id === v.productoId)?.nombre ?? "venta" : undefined;
+  };
+
   /* Lo que falta de una llamada; con la puerta, una compra pide su venta. */
-  const falta = (s: Sesion) => faltaEnRespuesta(respuesta(s), opciones, conPuerta ? { tieneVenta: Boolean(filas.get(s.id)?.venta) } : undefined);
+  const falta = (l: LlamadaDelCierre) => (l.clase === "venta"
+    ? faltaEnRespuesta(respuesta(l.s), opciones, conPuerta ? { tieneVenta: Boolean(filas.get(l.id)?.venta) } : undefined)
+    : faltaEnResell(preguntada(l), respuestaR(l), pideVenta(l) ? { tieneVenta: Boolean(ventaDeResell(l)) } : undefined));
   /* Las compras a las que todavía les falta la venta (y nadie avisó que la carga otra persona). */
   const sinVenta = conPuerta
-    ? llamadas.filter((s) => {
-      const r = respuesta(s);
-      return preguntaDe(opciones.find((o) => o.nombre === r?.estadoLlamada)) === "venta" && !filas.get(s.id)?.venta && !r?.ventaPorOtro;
+    ? llamadas.filter((l) => {
+      if (l.clase === "resell") { const x = respuestaR(l); return pideVenta(l) && compro(x) && !ventaDeResell(l) && !x.ventaPorOtro; }
+      const r = respuesta(l.s);
+      return preguntaDe(opciones.find((o) => o.nombre === r?.estadoLlamada)) === "venta" && !filas.get(l.id)?.venta && !r?.ventaPorOtro;
     })
     : [];
 
@@ -203,17 +214,33 @@ export function Eod({ onCerrar, soloSesionId }: { onCerrar: () => void; soloSesi
     return true;
   }
 
+  /* Lo mismo con una de resell: en su fila, el mismo lugar que «Cerrar la llamada». */
+  function guardarR(l: LlamadaDelCierre & { clase: "resell" }) {
+    if (!respR[l.id] || guardadas.has(l.id)) return;
+    const fila = filaDe(l), x = respuestaR(l);
+    guardarCierreDeResell(fila, sinLoIncompleto(fila.resell, x));
+    /* Quién avisó que la venta la carga otra persona, en la llamada, como en las de venta. */
+    const s = fila.resell.sesionId ? ultimaDe(fila.resell.sesionId) : undefined;
+    const porOtro = compro(x) && Boolean(x.ventaPorOtro);
+    if (s && porOtro !== Boolean(s.ventaPorOtro)) {
+      acciones.editarLlamada(s.id, { ventaPorOtro: porOtro ? { por: yo.nombre, en: new Date().toISOString() } : undefined },
+        porOtro ? "Cierre del día: la venta de este resell la carga otra persona." : "Cierre del día: se sacó el aviso de que la venta la carga otra persona.");
+    }
+    setGuardadas((g) => new Set(g).add(l.id));
+  }
+  const guardarLlamada = (l: LlamadaDelCierre) => { if (l.clase === "venta") guardar(l.id); else guardarR(l); };
+
   function cambiarPaso(i: number) {
     /* Al salir de "Tu día" la lista queda fija; al volver, se rearma. */
     if (actual?.id === "inicio" && i > paso) setFijas([...(conPendientes ? pendientes : []), ...delDia]);
     if (i === 0 && conInicio) setFijas(null);
-    if (sesion && i > paso) guardar(sesion.id);
+    if (llamada && i > paso) guardarLlamada(llamada);
     setPaso(i);
   }
 
   function terminar() {
-    for (const s of llamadas) guardar(s.id);
-    const cargadas = llamadas.filter((s) => !falta(s)).length;
+    for (const l of llamadas) guardarLlamada(l);
+    const cargadas = llamadas.filter((l) => !falta(l)).length;
     toast(soloSesionId ? "Listo: quedó cargado cómo terminó la llamada." : `Día cerrado: ${num(cargadas)} de ${num(llamadas.length)} llamadas cargadas.`);
     onCerrar();
   }
@@ -222,20 +249,27 @@ export function Eod({ onCerrar, soloSesionId }: { onCerrar: () => void; soloSesi
      asistentes a la vez se pelearían el teclado). Al volver, sigue donde
      estaba. */
   if (vendiendo) {
-    const s = ultimaDe(vendiendo);
+    /* `vendiendo` es el id en el cierre: el de la llamada o el de la fila de Resell. */
+    const resell = resells.get(vendiendo)?.resell;
+    const sesionId = resell ? resell.sesionId ?? undefined : vendiendo;
+    const s = sesionId ? ultimaDe(sesionId) : undefined;
     const f = filas.get(vendiendo);
-    const lead = s ? leadDeSesion(e.leads, s) : undefined;
+    const mail = resell?.email.trim().toLowerCase();
+    const lead = (s ? leadDeSesion(e.leads, s) : undefined) ?? (mail ? e.leads.find((l) => l.email?.trim().toLowerCase() === mail) : undefined);
+    const quien = resell ? { nombre: resell.nombre || lead?.nombre || "", email: resell.email } : f;
+    const closerDe = resell?.closer || s?.anfitrion;
     return (
       <AsistenteVenta
-        cliente={lead && f ? { contactoId: lead.id, nombre: f.nombre, email: f.email } : undefined}
-        closerId={s?.anfitrion ? miembroDeCloser(s.anfitrion, e.equipo)?.id : undefined}
-        sesionId={vendiendo}
+        cliente={lead && quien ? { contactoId: lead.id, nombre: quien.nombre, email: quien.email } : undefined}
+        closerId={closerDe ? miembroDeCloser(closerDe, e.equipo)?.id : undefined}
+        sesionId={sesionId}
         onCerrar={() => setVendiendo(null)}
         onListo={(_id, nombre) => {
           /* La venta ya dejó la llamada con su estado de compra (lo hace el
              store): lo elegido acá deja de mandar, y ya no hay a quién avisarle
              que la carga otra persona. */
-          setResp((p) => { const r = { ...(p[vendiendo] ?? {}) }; delete r.estadoLlamada; delete r.ventaPorOtro; return { ...p, [vendiendo]: r }; });
+          if (resell) responderR(vendiendo, { ventaPorOtro: false });
+          else setResp((p) => { const r = { ...(p[vendiendo] ?? {}) }; delete r.estadoLlamada; delete r.ventaPorOtro; return { ...p, [vendiendo]: r }; });
           setVendiendo(null);
           toast(`Venta de ${nombre} registrada: ya es cliente.`);
         }}
@@ -243,10 +277,10 @@ export function Eod({ onCerrar, soloSesionId }: { onCerrar: () => void; soloSesi
     );
   }
 
-  const nombreDe = (s: Sesion) => nombreDePila(filas.get(s.id)?.nombre || s.invitado || "la llamada");
+  const nombreDe = (l: LlamadaDelCierre) => nombreDePila(nombreCompleto(l) || "la llamada");
   const problema = actual?.id === "inicio"
     ? (!closer ? "Elegí de quién es el día" : llamadas.length === 0 ? (cargadasDelDia > 0 ? "Todo cargado: tildá «revisarlas» si querés repasarlas" : "No hay llamadas para cargar") : null)
-    : sesion ? falta(sesion)
+    : llamada ? falta(llamada)
     : actual?.id === "fin" && sinVenta.length > 0
       ? `Falta la venta de ${sinVenta.map(nombreDe).join(", ")}`
       : null;
@@ -254,7 +288,7 @@ export function Eod({ onCerrar, soloSesionId }: { onCerrar: () => void; soloSesi
   return (
     <Asistente
       etiqueta="Cerrar el día" pasos={pasos} actual={paso} onCambiarPaso={cambiarPaso}
-      problema={problema} onCerrar={() => { if (sesion) guardar(sesion.id); onCerrar(); }}
+      problema={problema} onCerrar={() => { if (llamada) guardarLlamada(llamada); onCerrar(); }}
       terminarTexto={soloSesionId ? "Guardar" : "Terminar el día"} onTerminar={terminar}
       salirTexto="Cerrar: lo que cargaste queda guardado"
     >
@@ -264,8 +298,16 @@ export function Eod({ onCerrar, soloSesionId }: { onCerrar: () => void; soloSesi
           dia={dia} hoy={hoy} onDia={setDia}
           delDia={delDia.length} pendientes={pendientes.length} conPendientes={conPendientes} onConPendientes={setConPendientes}
           cargadas={cargadasDelDia} conCargadas={conCargadas} onConCargadas={setConCargadas}
-          repaso={repaso} resells={resells}
-          cuales={[...(conPendientes ? pendientes : []), ...delDia].map((s) => ({ id: s.id, nombre: filas.get(s.id)?.nombre || s.invitado || "Llamada", cuando: `${textoFecha(diaDeNegocio(s.inicia))} · ${HORA.format(new Date(s.inicia))} hs`, cargada: filas.get(s.id)?.sinCargar === false }))}
+          repaso={repaso.map(({ l, grupo }) => ({
+            id: l.id, nombre: nombreCompleto(l) || "Llamada", hora: HORA.format(new Date(l.inicia)), grupo, clase: claseDe(l),
+            texto: grupo !== "cargada" ? "" : l.clase === "venta" ? estadoVisible(e, l.s).texto : textoDeResell(l.fila.resell),
+          }))}
+          cuales={[...(conPendientes ? pendientes : []), ...delDia].map((l) => ({
+            id: l.id, nombre: nombreCompleto(l) || "Llamada", cuando: `${textoFecha(diaDeNegocio(l.inicia))} · ${HORA.format(new Date(l.inicia))} hs`, clase: claseDe(l),
+            /* Qué le falta a un resell empezado, no el estado (Mariano, 20/11: «No quiere renovar» y seguía abierto porque faltaba el testimonio). */
+            falta: l.clase === "resell" && textoDeResell(l.fila.resell) ? faltaDeLaFila(l.fila, ahora).map((x) => x.corto.charAt(0).toLowerCase() + x.corto.slice(1)).join(" y ") : "",
+            cargada: l.clase === "venta" ? filas.get(l.id)?.sinCargar === false : faltaDeLaFila(l.fila, ahora).length === 0,
+          }))}
           strikes={strikes} regla={regla}
         />
       )}
@@ -280,12 +322,30 @@ export function Eod({ onCerrar, soloSesionId }: { onCerrar: () => void; soloSesi
           onSaltear={() => setPaso(paso + 1)}
         />
       )}
+      {llamada?.clase === "resell" && (
+        <PasoResell
+          key={llamada.id} fila={filaDe(llamada)} r={preguntada(llamada)} x={respuestaR(llamada)} hoy={hoy}
+          venta={ventaDeResell(llamada)} conPuerta={pideVenta(llamada)}
+          avisadaPor={e.sesiones.find((s) => s.id === filaDe(llamada).resell.sesionId)?.ventaPorOtro}
+          onResponder={(c) => responderR(llamada.id, c)} onVender={() => setVendiendo(llamada.id)} onSaltear={() => setPaso(paso + 1)}
+        />
+      )}
       {actual?.id === "fin" && (
         <Fin
-          llamadas={llamadas.map((s) => ({ s: ultimaDe(s.id) ?? s, f: filas.get(s.id), r: respuesta(s), falta: falta(s) }))}
-          sinVenta={sinVenta.map((s) => ({ id: s.id, nombre: nombreDe(s) }))}
+          llamadas={llamadas.map((l) => {
+            const comun = { id: l.id, nombre: nombreCompleto(l) || "Llamada", hora: HORA.format(new Date(l.inicia)), falta: falta(l), clase: claseDe(l) };
+            if (l.clase === "resell") {
+              const f = filaDe(l), queda = respR[l.id] ? resellCerrado(f.resell, sinLoIncompleto(f.resell, respuestaR(l))) : f.resell;
+              const texto = textoDeResell(queda);
+              return { ...comun, detalle: "", estado: texto ? <PastillaEstado texto={texto} color={colorDeResell([queda.testimonio ?? "", ...queda.estado.split(",").map((x) => x.trim())].filter(Boolean))} /> : <PastillaEstado texto="Sin cargar" color="amarillo1" tenue /> };
+            }
+            /* Como quedó: lo elegido acá o, si todavía no se guardó, lo que tiene. */
+            const s = ultimaDe(l.id) ?? l.s, r = respuesta(l.s);
+            return { ...comun, detalle: r?.objecion ?? "", estado: <EstadoDeLlamada ver={estadoVisible(e, r?.estadoLlamada ? { ...s, estadoLlamada: r.estadoLlamada } : s)} /> };
+          })}
+          sinVenta={sinVenta.map((l) => ({ id: l.id, nombre: nombreDe(l) }))}
           onVender={(id) => setVendiendo(id)}
-          onPorOtro={(id) => { const s = ultimaDe(id); if (s) responder(s, { ventaPorOtro: true }); }}
+          onPorOtro={(id) => { const l = llamadas.find((x) => x.id === id); if (l?.clase === "resell") responderR(id, { ventaPorOtro: true }); else if (l) responder(l.s, { ventaPorOtro: true }); }}
         />
       )}
     </Asistente>
@@ -294,18 +354,19 @@ export function Eod({ onCerrar, soloSesionId }: { onCerrar: () => void; soloSesi
 
 /* ---------- Tu día ---------- */
 
-function Inicio({ closers, closer, fijo, onCloser, dia, hoy, onDia, delDia, pendientes, conPendientes, onConPendientes, cargadas, conCargadas, onConCargadas, cuales, repaso, resells, strikes, regla }: {
+/* Las que no son de venta llevan su marca en las listas. */
+type ClaseResell = "resell" | "testimonio";
+
+function Inicio({ closers, closer, fijo, onCloser, dia, hoy, onDia, delDia, pendientes, conPendientes, onConPendientes, cargadas, conCargadas, onConCargadas, cuales, repaso, strikes, regla }: {
   closers: string[]; closer: string; fijo: boolean; onCloser: (c: string) => void;
   dia: string; hoy: string; onDia: (d: string) => void;
   delDia: number; pendientes: number; conPendientes: boolean; onConPendientes: (v: boolean) => void;
   /* Las del día que ya tienen cómo terminó, y si se suman para revisarlas. */
   cargadas: number; conCargadas: boolean; onConCargadas: (v: boolean) => void;
   /* Cuáles son las que se van a pasar, para saberlo antes de empezar. */
-  cuales: { id: string; nombre: string; cuando: string; cargada: boolean }[];
+  cuales: { id: string; nombre: string; cuando: string; cargada: boolean; clase?: ClaseResell; falta: string }[];
   /* Todas las llamadas del día, cada una con dónde está. */
-  repaso: { id: string; nombre: string; hora: string; grupo: GrupoDeLlamada; texto: string }[];
-  /* Sus resells abiertos: se cierran en la solapa Resell. */
-  resells: { id: string; nombre: string; cuando: string; estado: string; falta: string[] }[];
+  repaso: { id: string; nombre: string; hora: string; grupo: GrupoDeLlamada; texto: string; clase?: ClaseResell }[];
   strikes: ComponentProps<typeof CuentaDeStrikes>["strikes"]; regla: ComponentProps<typeof CuentaDeStrikes>["regla"];
 }) {
   const ayer = new Date(Date.parse(`${hoy}T12:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
@@ -372,7 +433,7 @@ function Inicio({ closers, closer, fijo, onCloser, dia, hoy, onDia, delDia, pend
           <ul>
             {repaso.map((c) => (
               <li key={c.id}>
-                <span className="t-strong truncate">{c.nombre}</span>
+                <span className="crm-eod__quien"><span className="t-strong truncate">{c.nombre}</span>{c.clase && <BadgeResell clase={c.clase} />}</span>
                 <span className="t-sm t-subtle t-num">{c.hora} hs</span>
                 {c.grupo === "cargar" ? <Badge variante="accent">Para cargar</Badge>
                   : c.grupo === "cargada" ? <Badge variante="success">{c.texto || "Cargada"}</Badge>
@@ -389,28 +450,15 @@ function Inicio({ closers, closer, fijo, onCloser, dia, hoy, onDia, delDia, pend
           <span className="t-label">Las que vas a pasar</span>
           <ul>
             {cuales.slice(0, 12).map((c) => (
-              <li key={c.id}><span className="t-strong truncate">{c.nombre}</span><span className="t-sm t-subtle t-num">{c.cuando}</span>{c.cargada && <span className="t-sm t-subtle">· ya cargada</span>}</li>
-            ))}
-          </ul>
-          {cuales.length > 12 && <span className="t-sm t-subtle">y {num(cuales.length - 12)} más</span>}
-        </div>
-      )}
-      {closer && resells.length > 0 && (
-        <div className="crm-eod__cuales crm-eod__resells" aria-label="Resells sin cerrar">
-          <span className="t-label">Resells sin cerrar ({num(resells.length)})</span>
-          <ul>
-            {resells.slice(0, 8).map((r) => (
-              <li key={r.id}>
-                <span className="t-strong truncate">{r.nombre}</span>
-                <span className="t-sm t-subtle t-num">{r.cuando}</span>
-                <span title={r.estado ? `Estado: ${r.estado}` : "Sin estado"}><Badge variante="accent">{`Falta: ${r.falta.join(" y ")}`}</Badge></span>
+              <li key={c.id}>
+                <span className="crm-eod__quien"><span className="t-strong truncate">{c.nombre}</span>{c.clase && <BadgeResell clase={c.clase} />}</span>
+                <span className="t-sm t-subtle t-num">{c.cuando}</span>
+                {c.cargada && <span className="t-sm t-subtle">· ya cargada</span>}
+                {c.falta && !c.cargada && <span className="t-sm crm-eod__le-falta">Falta: {c.falta}</span>}
               </li>
             ))}
           </ul>
-          <span className="t-sm t-subtle">
-            {resells.length > 8 ? `Y ${num(resells.length - 8)} más. ` : ""}Se cierran en la solapa Resell: hasta que cargues lo que falta, Customer Success lo ve abierto.{" "}
-            <Link href="/mis-llamadas?grupo=resell&por-cargar=1" className="link">Cerrarlos</Link>
-          </span>
+          {cuales.length > 12 && <span className="t-sm t-subtle">y {num(cuales.length - 12)} más</span>}
         </div>
       )}
       {closer && <CuentaDeStrikes strikes={strikes} regla={regla} />}
@@ -517,39 +565,8 @@ function PasoLlamada({ s, f, hoy, r, objeciones, opciones, buscaEnFathom, conPue
       <div className="crm-eod__der" aria-hidden={!abierto}>
       <div className="crm-eod__der-caja stack-4">
       {que === "venta" && (
-        <div className="crm-eod__bloque">
-          {f?.venta ? (
-            <p className="crm-eod__ok"><Check size={16} /> La venta ya está cargada: {f.venta}. Ya es cliente.</p>
-          ) : conPuerta && r?.ventaPorOtro ? (
-            <>
-              <p className="crm-eod__ok crm-eod__ok--aviso">
-                <UserRoundCheck size={16} aria-hidden /> La venta la carga otra persona.
-              </p>
-              <p className="t-sm t-subtle">
-                Quedó anotado{avisadaPor ? ` (${avisadaPor.por}, ${textoFecha(diaDeNegocio(avisadaPor.en))} ${HORA.format(new Date(avisadaPor.en))} hs)` : ": al pasar a la siguiente se guarda quién lo avisó y cuándo"}.
-                Mientras no esté cargada, la llamada sigue figurando como compra sin venta en el CRM.
-              </p>
-              <div className="row-wrap" style={{ gap: 12 }}>
-                <Button variante="secondary" sm icono={<ShoppingBag size={15} />} onClick={() => { onResponder({ ventaPorOtro: false }); onVender(); }}>Mejor la cargo yo</Button>
-                <button type="button" className="link t-sm" onClick={() => onResponder({ ventaPorOtro: false })}>Deshacer el aviso</button>
-              </div>
-            </>
-          ) : (
-            <>
-              <Button variante="primary" icono={<ShoppingBag size={16} />} onClick={onVender}>Cargar la venta</Button>
-              <p className="t-sm t-subtle">
-                Se abre el asistente de venta con {nombreDePila(nombre)} y el closer ya elegidos. Al guardarla pasa a cliente.
-                {conPuerta ? " Para pasar a la siguiente llamada tiene que estar cargada." : " Si la carga otra persona, seguí."}
-              </p>
-              {conPuerta && (
-                <>
-                  <button type="button" className="link t-sm" onClick={() => onResponder({ ventaPorOtro: true })}>La carga otra persona</button>
-                  <p className="t-sm t-subtle" style={{ marginTop: -4 }}>Es la única salida, y queda anotado quién lo avisó y cuándo.</p>
-                </>
-              )}
-            </>
-          )}
-        </div>
+        <VentaDelCierre nombre={nombre} venta={f?.venta} conPuerta={conPuerta} porOtro={Boolean(r?.ventaPorOtro)} avisadaPor={avisadaPor}
+          onVender={onVender} onPorOtro={(v) => onResponder({ ventaPorOtro: v })} />
       )}
 
       {porQue && r && (
@@ -628,13 +645,12 @@ function PasoLlamada({ s, f, hoy, r, objeciones, opciones, buscaEnFathom, conPue
 /* ---------- Listo ---------- */
 
 function Fin({ llamadas, sinVenta, onVender, onPorOtro }: {
-  llamadas: { s: Sesion; f?: FilaTabla; r?: RespuestaEod; falta: string | null }[];
+  llamadas: { id: string; nombre: string; hora: string; clase?: ClaseResell; detalle: string; estado: React.ReactNode; falta: string | null }[];
   /* Las compras a las que falta la venta: la puerta no deja terminar el día así. */
   sinVenta: { id: string; nombre: string }[];
   onVender: (id: string) => void;
   onPorOtro: (id: string) => void;
 }) {
-  const e = useEstado();
   const cargadas = llamadas.filter((x) => !x.falta).length;
   return (
     <div className="stack-4">
@@ -659,14 +675,13 @@ function Fin({ llamadas, sinVenta, onVender, onPorOtro }: {
         </div>
       )}
       <div className="crm-eod__resumen">
-        {llamadas.map(({ s, f, r }) => (
-          <div key={s.id} className="crm-eod__fila">
-            <span className="truncate t-strong">{f?.nombre || s.invitado}</span>
-            <span className="t-sm t-subtle t-num">{HORA.format(new Date(s.inicia))}</span>
+        {llamadas.map((x) => (
+          <div key={x.id} className="crm-eod__fila">
+            <span className="crm-eod__quien"><span className="truncate t-strong">{x.nombre}</span>{x.clase && <BadgeResell clase={x.clase} />}</span>
+            <span className="t-sm t-subtle t-num">{x.hora}</span>
             <span className="spacer" />
-            {r?.objecion && <span className="t-sm t-subtle truncate">{r.objecion}</span>}
-            {/* Como quedó: lo elegido acá o, si todavía no se guardó, lo que tiene. */}
-            <EstadoDeLlamada ver={estadoVisible(e, r?.estadoLlamada ? { ...s, estadoLlamada: r.estadoLlamada } : s)} />
+            {x.detalle && <span className="t-sm t-subtle truncate">{x.detalle}</span>}
+            {x.estado}
           </div>
         ))}
       </div>

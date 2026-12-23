@@ -86,7 +86,7 @@ export function objecionSugerida(o: OpcionCrm | undefined, objeciones: string[])
    renglón (sin los espacios de los costados), no por texto: «cuotas» no está
    en «Quiere pagar en cuotas de seis meses», pero la misma nota guardada dos
    veces sí. Una nota de varios renglones tiene que estar entera y seguida. */
-function yaEstaLaNota(notas: string | undefined, nota: string): boolean {
+export function yaEstaLaNota(notas: string | undefined, nota: string): boolean {
   const renglones = (t: string) => t.split(/\r?\n/).map((x) => x.trim());
   const hay = renglones(notas ?? ""), busca = renglones(nota);
   return hay.some((_, i) => busca.every((r, k) => hay[i + k] === r));

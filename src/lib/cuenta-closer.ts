@@ -188,9 +188,12 @@ export interface ResumenDelDia {
 
 export const DIAS_DE_ANTES = 14;
 
-/** `filas`: las llamadas del closer (lib/crm-tabla: FilaTabla). */
+/** `filas`: las llamadas de venta del closer (lib/crm-tabla: FilaTabla). `resells`: sus llamadas de resell y testimonio
+ *  (lib/llamadas-del-cierre.ts, resellsParaResumen), que cuentan igual (Dante, 23/12): de ésas, las abiertas son pendientes sin tope de
+ *  días, como en «Resell · N por cerrar». */
 export function resumenDelDia(
   filas: { dia: string; resultado: string; sinCargar: boolean }[], hoy: string,
+  resells: { dia: string; cancelada: boolean; sinCargar: boolean }[] = [],
 ): ResumenDelDia {
   const desde = new Date(Date.parse(`${hoy}T12:00:00Z`) - DIAS_DE_ANTES * DIA).toISOString().slice(0, 10);
   const r: ResumenDelDia = { hoy: 0, sinCargarHoy: 0, sinCargarAntes: 0 };
@@ -199,6 +202,12 @@ export function resumenDelDia(
       if (f.resultado !== CANCELADA) r.hoy++;
       if (f.sinCargar) r.sinCargarHoy++;
     } else if (f.dia < hoy && f.dia >= desde && f.sinCargar) r.sinCargarAntes++;
+  }
+  for (const f of resells) {
+    if (f.dia === hoy) {
+      if (!f.cancelada) r.hoy++;
+      if (f.sinCargar) r.sinCargarHoy++;
+    } else if (f.dia < hoy && f.sinCargar) r.sinCargarAntes++;
   }
   return r;
 }
