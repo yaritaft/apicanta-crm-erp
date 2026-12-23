@@ -11,6 +11,8 @@
 import { situacionDe, verboCanal, type Canal, type Criterio } from "./criterio";
 
 export interface Contexto {
+  /* Lo que más lo mueve, con su imagen concreta: a esto vuelven todos los mensajes. Vacío: no lo contó o no hay grabación. */
+  ancla?: string | null;
   dolor?: string | null; deseo?: string | null; freno?: string | null;
   /* Lo que dijo, textual, y el minuto de la grabación. */
   frase?: string | null; minuto?: string | null;

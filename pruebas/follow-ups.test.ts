@@ -6,7 +6,8 @@ import {
   motivoDeCierre, planNuevo, reservaAbierta, situacionInicial, type LlamadaFu, type Plan, type Toque,
 } from "@/lib/follow-ups/calculo";
 import { cambiosDeCalendario, eventoDelPaso, huella, QUITADO, ratoLibre } from "@/lib/follow-ups/servidor";
-import { citaValida, haceCuanto } from "@/lib/follow-ups/prompt";
+import { citaValida, comoLeHablo, defectosFu, haceCuanto } from "@/lib/follow-ups/prompt";
+import { escribirFu } from "@/lib/follow-ups/redactar";
 import { filasFu, paraHoy } from "@/lib/follow-ups/tabla";
 
 /* Follow ups (Mariano, 22/12): los pasos después de una llamada que no cerró, su mensaje y su lugar en el Google Calendar. */
@@ -104,6 +105,53 @@ test("una frase que no está en la llamada no se muestra como dicha por la perso
   const dicho = "Sí, me da bronca porque sé que puedo, pero en la entrevista me trabo.";
   assert.ok(citaValida("me da bronca porque sé que puedo", dicho));
   assert.ok(!citaValida("quiero comprarlo ya mismo", dicho));
+});
+
+/* ---------- el ancla y no la excusa (audio de Mariano, 22/12) ---------- */
+
+const wpp = () => "whatsapp";
+const malos = (mensaje: string, situacion = "plata", d = {}, canal: () => string = wpp) => defectosFu(situacion, [{ paso: 1, mensaje }], canal, { ancla: "Viajar con su hija", ...d });
+
+test("un mensaje no persigue la excusa: vuelve a lo que la persona quiere", () => {
+  assert.deepEqual(malos("Che Juan, no me digas que el viaje a Europa con tu hija lo vamos a abandonar así nomás."), []);
+  for (const m of ["¿Cómo te fue con el banco?", "¿Ya te liberaron el cupo?", "Vemos qué forma de pago te sirve", "¿Conseguiste el préstamo?", "¿Lo pensaste?", "¿Tus viejos no se lo merecen? No pueden esperar"]) assert.ok(malos(m).length, m);
+  /* Palabras parecidas que no son la excusa. */
+  for (const m of ["Te banco en ésta, hermano", "El día que descorches con tu hija me mandás foto"]) assert.deepEqual(malos(m), [], m);
+  /* A quien ya reservó se le puede decir que falta completar, pero no preguntarle por la tarjeta. */
+  assert.deepEqual(malos("¿Qué día completamos el pago y arrancamos?", "reserva"), []);
+  assert.ok(malos("¿Cómo va lo de la tarjeta?", "reserva").length);
+});
+
+test("los mensajes de fábrica cumplen la misma regla que los que escribe Julieta", () => {
+  for (const s of CRITERIO.situaciones) s.pasos.forEach((p) => assert.deepEqual(malos(conNombre(p.base, "Lucía"), s.id, {}, () => p.canal), [], `${s.id}: ${p.base}`));
+});
+
+test("no se repite la entrada, respeta el trato y no finge recordar lo que no sabe", () => {
+  const dos = defectosFu("plata", [{ paso: 1, mensaje: "Me acordé de tu hija." }, { paso: 2, mensaje: "Me quedé pensando en Europa." }], wpp, { ancla: "x" });
+  assert.equal(dos.length, 1);
+  assert.match(dos[0], /^Paso 2/);
+  assert.ok(malos("Eso que me contaste lo vamos a hacer", "plata", { ancla: "" }).length);
+  assert.ok(malos("¿Tenés un rato?", "plata", { trato: "Lo trata de TÚ" }).length);
+  assert.ok(malos("¿Tienes un rato?", "plata", { trato: "Lo trata de VOS" }).length);
+});
+
+test("cómo le habló sale de contar lo que dijo el closer, no la otra persona", () => {
+  const t = Array.from({ length: 5 }, () => "01:00 Ana Closer: Mira, tú tienes experiencia, hermano, y puedes más.\n01:10 Lucía: Che, vos sabés que sí, vos tenés razón, vos.").join("\n");
+  assert.match(comoLeHablo(t, "Ana Closer"), /de TÚ.*«hermano»/);
+  assert.doesNotMatch(comoLeHablo(t, "Ana Closer"), /«che»/);
+  assert.equal(comoLeHablo("", "Ana Closer"), "");
+});
+
+test("si la primera versión nombra la excusa, se corrige una vez; si la corrección falla, queda la primera", async () => {
+  const resp = (mensaje: string) => JSON.stringify({ situacion: "cortada", situacionPor: "", cuidado: "", contexto: { ancla: "Viajar con su hija" }, pasos: [1, 2, 3].map((paso) => ({ paso, mensaje: `${mensaje} ${paso}`, porque: "" })) });
+  const cliente = (salidas: (string | Error)[]) => { const pedidos: string[] = []; return { pedidos, messages: { stream: (p: { messages: { content: string }[] }) => ({ finalMessage: async () => { pedidos.push(p.messages[0].content); const x = salidas.shift()!; if (x instanceof Error) throw x; return { stop_reason: "end_turn", content: [{ type: "text", text: x }] }; } }) } }; };
+  const correr = async (salidas: (string | Error)[]) => { const c = cliente(salidas); const r = await escribirFu(c as never, CRITERIO, "pedido", "", () => wpp, { closer: "Ana" }); return { r, pedidos: c.pedidos }; };
+  const bien = await correr([resp("¿Y Europa con tu hija?")]);
+  assert.equal(bien.pedidos.length, 1);
+  const corregido = await correr([resp("¿Cómo va el banco?"), resp("¿Y Europa con tu hija?")]);
+  assert.match(corregido.pedidos[1], /nombra «banco»/);
+  assert.match(corregido.r.pasos[0].mensaje, /Europa/);
+  assert.match((await correr([resp("¿Cómo va el banco?"), new Error("sin cupo")])).r.pasos[0].mensaje, /banco/);
 });
 
 /* ---------- el calendario ---------- */

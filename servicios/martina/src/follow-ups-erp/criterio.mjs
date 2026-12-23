@@ -21,89 +21,92 @@ export const CANALES = [
 export const textoCanal = (c) => CANALES.find((x) => x.valor === c)?.texto ?? "WhatsApp";
 export const verboCanal = (c) => CANALES.find((x) => x.valor === c)?.verbo ?? "Escribirle a";
 const p = (dia, canal, objetivo, base, pactada) => ({ dia, canal, objetivo, base, ...(pactada === undefined ? {} : { pactada }) });
+/* Lo que cambió el 22/12 con el audio de Mariano: lo que la persona dijo que la frenó (el banco, la tarjeta, «lo tengo que pensar») casi siempre es
+   una cortina de humo. Preguntar por eso la deja hablando de eso. Todos los pasos vuelven al ANCLA: lo que quiere lograr o lo que le duele, con la
+   imagen concreta que contó. De la forma de pago se habla en la llamada, cuando ya volvió a querer. */
 export const SITUACIONES = [
     {
         id: "pensarlo", titulo: "Lo quiere pensar",
         cuando: "Le interesó y no dijo que no, pero se fue con dudas o pidió tiempo. No hay una fecha ni un problema de plata claro.",
         pasos: [
-            p(0, "whatsapp", "Preguntarle cómo se quedó y dejar por escrito, en dos líneas, lo que quiere lograr y en qué quedaron.", "{nombre}, ¿cómo te quedaste después de la charla?"),
-            p(1, "audio", "Volver a lo que más le pesa de su situación, con las palabras que usó, y qué cambia si lo resuelve.", "{nombre}, me quedé pensando en lo que me contaste. ¿Qué es lo que más te gustaría que cambie de acá a unos meses?"),
-            p(3, "whatsapp", "Darle algo útil para decidir: un caso real parecido o la respuesta a su duda principal.", "{nombre}, ¿qué parte te quedó sin responder? Así te contesto justo eso."),
-            p(5, "llamada", "Hablar de lo que lo frena de verdad. Ir a escuchar, no a repetir la presentación.", "{nombre}, ¿tenés diez minutos hoy o mañana? No hace falta que vengas con una decisión, traeme las dudas."),
-            p(10, "whatsapp", "Cerrar el tema con respeto: avanzar, dejarlo o ponerle fecha.", "{nombre}, no quiero ser pesado. ¿Lo retomamos, lo dejamos acá o preferís que te escriba más adelante?"),
+            p(0, "whatsapp", "Volver a lo que lo mueve: la imagen más concreta de lo que quiere lograr. Sin preguntar si lo pensó.", "{nombre}, me quedó dando vueltas lo que me contaste que querés lograr. ¿Sigue en pie?"),
+            p(3, "audio", "El dolor: qué sigue igual hoy si no cambia nada, dicho de su lado y con sus palabras.", "{nombre}, me acordé de lo que me contaste de cómo venís hoy. ¿Eso cómo sigue?"),
+            p(6, "llamada", "Invitarlo a hablar de lo que quiere lograr, sin nombrar la objeción.", "{nombre}, ¿te llamo un rato? Quiero que hablemos de lo que querés lograr."),
+            p(10, "whatsapp", "El empujón: no dejar que abandone lo que dijo que quería. Cortito y con confianza.", "{nombre}, no me digas que lo que me contaste lo vamos a dejar ahí nomás."),
+            p(16, "whatsapp", "Soltar sin reproche: el sueño queda nombrado y la puerta abierta.", "{nombre}, te dejo tranquilo. Lo que querés lograr sigue ahí, y yo también."),
         ],
     },
     {
-        id: "plata", titulo: "Quiere, pero le falta la plata",
-        cuando: "Quiere entrar y lo que falta es el dinero o la forma de pago: espera un cobro, una tarjeta, un préstamo o juntar una parte.",
+        id: "plata", titulo: "Quiere, pero dijo que es la plata",
+        cuando: "Quiere entrar y lo que puso adelante es el dinero o la forma de pago: espera un cobro, una tarjeta, un préstamo o juntar una parte.",
         pasos: [
-            p(0, "whatsapp", "Dejar por escrito lo que va a resolver, cuánto y para cuándo, y que lo confirme.", "{nombre}, te dejo por escrito lo que hablamos. ¿Para qué día calculás tenerlo resuelto?"),
-            p(2, "whatsapp", "Preguntar cómo va lo que iba a resolver y ayudarlo si se trabó.", "{nombre}, ¿cómo te fue con el pago? Si se trabó algo, lo vemos.", -1),
-            p(5, "llamada", "Repasar juntos las formas de pago que existen de verdad y elegir una.", "{nombre}, ¿hablamos cinco minutos y vemos qué forma de pago te sirve?", 0),
-            p(14, "audio", "Recordarle para qué lo quería hacer y pedirle una fecha nueva.", "{nombre}, ¿sigue en pie? Decime qué fecha es realista y te escribo ese día.", 7),
-            p(30, "whatsapp", "Ver si cambió su situación. Si no, dejarlo para más adelante.", "{nombre}, pasó un mes desde que hablamos. ¿Cambió algo de lo que te faltaba?", 25),
+            p(0, "whatsapp", "Volver a lo que lo mueve: para qué lo quiere hacer. Ni una palabra del banco, la tarjeta o el pago.", "{nombre}, me quedó dando vueltas para qué lo querés hacer. ¿Sigue en pie?"),
+            p(3, "audio", "El dolor: qué sigue igual hoy si esto se estira, dicho de su lado y con sus palabras.", "{nombre}, me acordé de lo que me contaste de cómo venís hoy. ¿Eso cómo sigue?", -1),
+            p(6, "llamada", "Pedirle un rato para verlo juntos, desde lo que quiere lograr. La forma de pago se habla ahí, no por escrito.", "{nombre}, ¿te llamo un rato y vemos cómo hacemos para que esto pase?", 1),
+            p(10, "whatsapp", "El empujón: no dejar que abandone lo que dijo que quería. Cortito y con confianza.", "{nombre}, no me digas que lo que me contaste lo vamos a dejar ahí nomás.", 5),
+            p(30, "whatsapp", "Volver al mes con el sueño, como quien se acordó de él.", "{nombre}, me acordé de vos. ¿Cómo va lo que querías lograr?", 25),
         ],
     },
     {
         id: "decisor", titulo: "Lo decide con otra persona",
         cuando: "Tiene que hablarlo con su pareja, un familiar o un socio antes de decidir.",
         pasos: [
-            p(0, "whatsapp", "Mandarle un resumen corto y claro que pueda mostrarle a la otra persona.", "{nombre}, ¿te mando un resumen corto para que lo puedan ver juntos?"),
-            p(1, "whatsapp", "Preguntar si ya lo hablaron y qué dudas aparecieron.", "{nombre}, ¿pudieron hablarlo? ¿Qué preguntas aparecieron?"),
-            p(3, "llamada", "Ofrecer una llamada con los dos: que la otra persona pregunte directo.", "{nombre}, ¿y si lo hablamos los tres? Así le contesto yo lo que quiera saber."),
-            p(6, "audio", "Ayudarlo a contar para qué lo quiere hacer, con lo que dijo en la llamada.", "{nombre}, ¿cómo lo viene viendo la otra persona? Si hay algo que no le cierra, contame."),
-            p(10, "whatsapp", "Cerrar el tema: avanzar, dejarlo o ponerle fecha.", "{nombre}, ¿llegaron a una decisión o preferís que lo retomemos más adelante?"),
+            p(0, "whatsapp", "Volver a lo que lo mueve y darle con qué contarlo: para qué lo quiere, en una frase que pueda repetir en su casa.", "{nombre}, cuando lo cuentes en tu casa arrancá por lo que me dijiste a mí: para qué lo querés."),
+            p(3, "audio", "Qué cambia para los dos si lo logra, con lo que contó en la llamada.", "{nombre}, me acordé de lo que me contaste. ¿Se lo contaste así, con esas ganas?"),
+            p(5, "llamada", "Ofrecer hablarlo los tres, desde lo que quieren lograr juntos.", "{nombre}, ¿y si lo hablamos los tres un rato?"),
+            p(10, "whatsapp", "El empujón: no dejar que abandone lo que dijo que quería. Cortito y con confianza.", "{nombre}, no me digas que lo que me contaste lo vamos a dejar ahí nomás."),
+            p(16, "whatsapp", "Soltar sin reproche: el sueño queda nombrado y la puerta abierta.", "{nombre}, te dejo tranquilo. Lo que querés lograr sigue ahí, y yo también."),
         ],
     },
     {
         id: "reserva", titulo: "Dejó una reserva",
         cuando: "Pagó una seña y falta completar el pago.",
         pasos: [
-            p(0, "whatsapp", "Darle la bienvenida y dejar claro el próximo paso: qué falta y para cuándo.", "{nombre}, ¡qué bueno que diste el paso! Te dejo claro lo que sigue. ¿Para qué día completamos?"),
-            p(1, "audio", "Reafirmar por qué tomó una buena decisión, con sus propios motivos.", "{nombre}, me quedé contento con la decisión que tomaste. ¿Cómo te sentís hoy?"),
-            p(3, "whatsapp", "Preguntar cómo viene con lo que falta, con tiempo para resolver si algo se trabó.", "{nombre}, ¿cómo venís con lo que falta? Si se complica algo, mejor verlo ahora.", -2),
-            p(6, "llamada", "Completar el pago juntos en la llamada.", "{nombre}, ¿te llamo y lo completamos juntos?", 0),
+            p(0, "whatsapp", "Festejar el paso que ya dio, atado a lo que quiere lograr.", "{nombre}, ya diste el primer paso para lo que me contaste. ¿Cómo te sentís?"),
+            p(3, "audio", "Hacerle ver lo que se viene: lo que lo mueve, y que empezar de verdad está cerca.", "{nombre}, me acordé de para qué te metiste en esto. ¿Con qué tenés más ganas de arrancar?"),
+            p(6, "whatsapp", "Preguntar qué día arrancamos con lo que quiere lograr. Es el único paso que puede nombrar que falta completar.", "{nombre}, ¿qué día completamos y arrancamos?", -1),
+            p(9, "llamada", "Completar juntos en la llamada para arrancar.", "{nombre}, ¿te llamo, lo completamos juntos y arrancamos?", 0),
         ],
     },
     {
         id: "cortada", titulo: "La llamada quedó a medias",
         cuando: "Se cortó, tuvo que irse o no se llegó a la propuesta.",
         pasos: [
-            p(0, "whatsapp", "Retomar enseguida: dónde quedaron y dos horarios concretos.", "{nombre}, se nos cortó justo en lo mejor. ¿Seguimos hoy o mañana?"),
-            p(1, "llamada", "Llamar para terminar la conversación o fijar el horario.", "{nombre}, ¿cuándo te queda cómodo que terminemos la charla?"),
-            p(3, "whatsapp", "Último intento de fecha, sin reproche.", "{nombre}, ¿lo retomamos esta semana o preferís dejarlo para más adelante?"),
+            p(0, "whatsapp", "Retomar por lo más fuerte que alcanzó a contar y pedir un rato para seguir.", "{nombre}, se nos cortó justo en lo mejor. ¿Seguimos hoy o mañana?"),
+            p(2, "llamada", "Llamar para terminar la conversación o fijar el horario.", "{nombre}, ¿cuándo te queda cómodo que terminemos la charla?"),
+            p(6, "whatsapp", "El empujón: que lo que contó no quede por la mitad. Sin reproche.", "{nombre}, no me digas que lo dejamos por la mitad."),
         ],
     },
     {
         id: "fantasma", titulo: "Dejó de contestar",
         cuando: "Venía hablando y dejó de responder, sin decir que no.",
         pasos: [
-            p(0, "whatsapp", "Un mensaje muy corto y liviano, fácil de contestar con una palabra.", "{nombre}, ¿todo bien por ahí?"),
-            p(2, "audio", "Que sienta que hay una persona del otro lado: retomar algo propio de él, sin pedir nada.", "{nombre}, me acordé de lo que me contaste y quise saber cómo seguías."),
-            p(5, "whatsapp", "Preguntar si cambió algo y darle una salida cómoda.", "{nombre}, ¿cambió algo desde que hablamos? Si no es el momento, decime y está todo bien."),
-            p(10, "whatsapp", "Despedirse y dejar la puerta abierta.", "{nombre}, no te escribo más por ahora. Si lo querés retomar, acá estoy."),
+            p(0, "whatsapp", "Volver a lo que lo mueve, en una línea, fácil de contestar. Sin mencionar que no contestó.", "{nombre}, me acordé de vos. ¿Cómo va lo que querías lograr?"),
+            p(4, "audio", "Que sienta que hay una persona del otro lado: retomar algo propio, sin pedir nada.", "{nombre}, me acordé de lo que charlamos y quise saber cómo andabas."),
+            p(10, "whatsapp", "El empujón: no dejar que abandone lo que dijo que quería. Cortito y con confianza.", "{nombre}, no me digas que lo que me contaste lo vamos a dejar ahí nomás."),
+            p(16, "whatsapp", "Soltar sin reproche: el sueño queda nombrado y la puerta abierta.", "{nombre}, te dejo tranquilo. Lo que querés lograr sigue ahí, y yo también."),
         ],
     },
     {
         id: "no_ahora", titulo: "Ahora no es el momento",
         cuando: "Dijo que no por ahora y dio un motivo o una fecha: un viaje, un trabajo nuevo, un tema personal.",
         pasos: [
-            p(0, "whatsapp", "Respetar el no, y acordar cuándo volver a hablar.", "{nombre}, te entiendo. ¿Cuándo te parece bien que lo retomemos?"),
-            p(30, "whatsapp", "Volver con lo que él dijo que iba a pasar, y preguntar cómo salió.", "{nombre}, ¿cómo te fue con lo que tenías pendiente?", 0),
-            p(60, "whatsapp", "Último contacto: ver si es ahora.", "{nombre}, ¿es mejor momento que cuando hablamos?", 21),
+            p(0, "whatsapp", "Respetar el no y dejar nombrado lo que quiere lograr, para cuando vuelva.", "{nombre}, te banco. Lo que me contaste queda anotado para cuando vuelvas."),
+            p(30, "whatsapp", "Volver con lo que lo mueve, como quien se acordó de él.", "{nombre}, me acordé de vos. ¿Cómo va lo que querías lograr?", 0),
+            p(60, "whatsapp", "El empujón final, con confianza y la puerta abierta.", "{nombre}, ¿este año sí vamos por lo que me contaste?", 21),
         ],
     },
 ];
 export const REGLAS = [
-    "Un mensaje, una sola idea y una sola pregunta al final.",
-    "Corto: hasta tres renglones por WhatsApp. Un audio, hasta 40 segundos.",
-    "Usar algo que esa persona dijo en la llamada, con sus palabras. Si el mensaje le sirve a cualquiera, no va.",
-    "Cada mensaje trae algo: una respuesta, una idea o un recuerdo de lo que quiere lograr. Nunca «¿pudiste pensarlo?» solo.",
-    "Las objeciones no se discuten por escrito: se invita a hablar.",
-    "Sin apuro inventado: nada de cupos, vencimientos o descuentos que no existan.",
-    "Sin prometer trabajo, sueldo ni plazos.",
-    "Si contesta, se frena la secuencia y se sigue la conversación.",
-    "Si dice que no, se le agradece y no se insiste.",
+    "Se vuelve a lo que mueve a esa persona: lo que más quiere lograr o lo que más le duele, con la imagen concreta que contó (quién, dónde, qué).",
+    "Lo que dijo que lo frenó no se persigue: nada de preguntar por el banco, la tarjeta, el pago o si ya lo pensó. Casi siempre es una cortina de humo.",
+    "Una idea por mensaje. Corto: uno o dos renglones. Un audio, hasta 30 segundos.",
+    "Tono de confianza: como alguien que ya lo conoce y no lo quiere dejar aflojar. Puede provocar con cariño, nunca con culpa.",
+    "Hablar en plural cuando salga natural: «lo vamos a lograr», no «tenés que decidir».",
+    "Si el mensaje le sirve a cualquiera, no va.",
+    "Sin apuro inventado: nada de cupos, vencimientos o descuentos que no existan. Sin prometer trabajo, sueldo ni plazos.",
+    "Se usa lo que quiere lograr, no la herida: una enfermedad, un duelo o una deuda no se nombran.",
+    "Si contesta, se frena la secuencia y se sigue la conversación. Si dice que no, se le agradece y no se insiste.",
 ];
 export const CRITERIO = {
     situaciones: SITUACIONES, reglas: REGLAS, ofrecer: "", casos: "", closers: [], horaDesde: 9, horaHasta: 20,

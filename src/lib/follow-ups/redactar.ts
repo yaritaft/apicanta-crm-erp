@@ -10,9 +10,11 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { transcripcionCompacta } from "@/lib/qc/analizar";
 import { corregidoAMano, diaAR, fechasDePasos, MAX_INTENTOS, pasosNuevos, pendientes, type LlamadaFu, type Plan, type Toque } from "./calculo";
 import { criterioCon, situacionDe, type Criterio } from "./criterio";
-import { esquemaFu, leerRespuestaFu, mensajeFu, SISTEMA_FU, VERSION_PROMPT_FU, type EjemploFu } from "./prompt";
+import { comoLeHablo, defectosFu, esquemaFu, leerRespuestaFu, mensajeFu, pedidoDeCorreccion, SISTEMA_FU, VERSION_PROMPT_FU, type EjemploFu, type RespuestaFu } from "./prompt";
 
-export const MODELO_FU = process.env.FOLLOW_UPS_MODELO || "claude-sonnet-5-5";
+/* Opus y no Sonnet: con las mismas 8 llamadas y las mismas instrucciones, Sonnet repetía el ancla como una ficha y Opus preguntaba como un amigo (22/12).
+   Son pocos por día y salen de la suscripción. */
+export const MODELO_FU = process.env.FOLLOW_UPS_MODELO || "claude-opus-5-6";
 /* La grabación de Fathom entra unos minutos después de la llamada: se la espera hasta este rato antes de escribir sin ella. */
 const ESPERA_GRABACION_MS = 6 * 3_600_000;
 const CAMPOS_SESION = 'id, inicia, "duracionMin", anfitrion, estado, "estadoLlamada", objecion, "cierreEstimado", "leadId", "contactoId", "canceladaEn", notas';
@@ -42,6 +44,29 @@ async function ejemplosDe(db: SupabaseClient, closer: string | null, menos: stri
 async function leerCriterio(db: SupabaseClient): Promise<Criterio> {
   const { data } = await db.from("follow_up_criterio").select("datos").eq("id", "actual").maybeSingle();
   return criterioCon(data?.datos);
+}
+
+/** Pide los mensajes y, si alguno persigue la excusa, suena a vendedor o quedó largo, los hace corregir una vez. Gana la versión con menos defectos. */
+export async function escribirFu(cliente: Anthropic, criterio: Criterio, pedido: string, transcripcion: string, canales: (situacion: string) => (paso: number) => string | undefined, d: { closer: string; ancla?: string | null; hechos?: boolean }): Promise<RespuestaFu> {
+  const trato = comoLeHablo(transcripcion, d.closer);
+  const pedir = async (contenido: string) => {
+    const msg = await cliente.messages.stream({
+      model: MODELO_FU, max_tokens: 8000,
+      system: [{ type: "text", text: SISTEMA_FU, cache_control: { type: "ephemeral" } }],
+      output_config: { effort: "medium", format: { type: "json_schema", schema: esquemaFu(criterio) } },
+      messages: [{ role: "user", content: contenido }],
+    } as Anthropic.MessageStreamParams).finalMessage();
+    if (msg.stop_reason === "refusal") throw new Error("No quiso escribir este seguimiento");
+    if (msg.stop_reason === "max_tokens") throw new Error("La respuesta se cortó por largo");
+    const texto = msg.content.filter((b): b is Anthropic.TextBlock => b.type === "text").map((b) => b.text).join("");
+    const r = leerRespuestaFu(JSON.parse(texto), criterio, transcripcion);
+    return { r, texto, mal: defectosFu(r.situacion, r.pasos, canales(r.situacion), { ancla: r.contexto.ancla || d.ancla, trato, hechos: d.hechos }) };
+  };
+  const una = await pedir(pedido);
+  if (!una.mal.length) return una.r;
+  /* La corrección es un arreglo, no un requisito: si falla, queda la primera. */
+  const otra = await pedir(`${pedido}\n\n${pedidoDeCorreccion(una.texto, una.mal)}`).catch(() => null);
+  return otra && otra.r.pasos.length >= una.r.pasos.length && otra.mal.length < una.mal.length ? otra.r : una.r;
 }
 
 export async function redactarFu(db: SupabaseClient, id: string, opciones: { cliente?: Anthropic; ahora?: number } = {}): Promise<ResultadoFu> {
@@ -77,25 +102,15 @@ export async function redactarFu(db: SupabaseClient, id: string, opciones: { cli
       return { id, estado: "escrito", con: "nada" };
     }
     const cliente = opciones.cliente ?? new Anthropic({ timeout: 10 * 60_000 });
-    const msg = await cliente.messages.stream({
-      model: MODELO_FU, max_tokens: 8000,
-      system: [{ type: "text", text: SISTEMA_FU, cache_control: { type: "ephemeral" } }],
-      output_config: { effort: "medium", format: { type: "json_schema", schema: esquemaFu(criterio) } },
-      messages: [{
-        role: "user",
-        content: mensajeFu({
-          criterio, closer: plan.closer ?? "", nombre: plan.nombre ?? "", fecha: diaAR(Date.parse(s.inicia)), hoy: diaAR(ahora),
-          estadoLlamada: s.estadoLlamada ?? "", objecion: s.objecion ?? "", notas: (s.notas ?? "").slice(0, 3000), sugerida: plan.situacion,
-          transcripcion: transcripcion.slice(0, 200_000), resumen: resumen.slice(0, 8000), estilo: (pref?.estilo as string) ?? "",
-          ejemplos: await ejemplosDe(db, plan.closer, id),
-          ...(reescribir ? { reescribir: { situacion: plan.situacion, pendientes: faltan, hechos, nota: plan.notaPedido ?? "" } } : {}),
-        }),
-      }],
-    } as Anthropic.MessageStreamParams).finalMessage();
-    if (msg.stop_reason === "refusal") throw new Error("No quiso escribir este seguimiento");
-    if (msg.stop_reason === "max_tokens") throw new Error("La respuesta se cortó por largo");
-    const texto = msg.content.filter((b): b is Anthropic.TextBlock => b.type === "text").map((b) => b.text).join("");
-    const r = leerRespuestaFu(JSON.parse(texto), criterio, transcripcion);
+    const pedido = mensajeFu({
+      criterio, closer: plan.closer ?? "", nombre: plan.nombre ?? "", fecha: diaAR(Date.parse(s.inicia)), hoy: diaAR(ahora),
+      estadoLlamada: s.estadoLlamada ?? "", objecion: s.objecion ?? "", notas: (s.notas ?? "").slice(0, 3000), sugerida: plan.situacion,
+      transcripcion: transcripcion.slice(0, 200_000), resumen: resumen.slice(0, 8000), estilo: (pref?.estilo as string) ?? "",
+      ejemplos: await ejemplosDe(db, plan.closer, id),
+      ...(reescribir ? { reescribir: { situacion: plan.situacion, pendientes: faltan, hechos, nota: plan.notaPedido ?? "", ancla: plan.contexto?.ancla } } : {}),
+    });
+    const canales = (situacion: string) => (paso: number) => (reescribir ? faltan.find((t) => t.orden === paso)?.canal : situacionDe(criterio, situacion).pasos[paso - 1]?.canal);
+    const r = await escribirFu(cliente, criterio, pedido, transcripcion, canales, { closer: plan.closer ?? "", ancla: plan.contexto?.ancla, hechos: hechos.length > 0 });
     const sello = new Date(ahora).toISOString();
     const dePaso = new Map(r.pasos.map((p) => [p.paso, p]));
 
@@ -132,8 +147,10 @@ export async function redactarFu(db: SupabaseClient, id: string, opciones: { cli
     const contexto = { ...delaLlamada, pactadoEl: pactadoEl || null, cuidado: r.cuidado || null };
     /* Al reescribir, el contexto queda como estaba, salvo que todavía no hubiera (cambió la situación antes de la primera escritura). */
     const sinContexto = !Object.values(plan.contexto ?? {}).some(Boolean);
+    /* El closer contó el ancla al pedir otra versión: queda guardada para las próximas. */
+    const faltabaAncla = !plan.contexto?.ancla && Boolean(r.contexto.ancla);
     await guardar(db.from("follow_ups").update({
-      ...(reescribir ? (sinContexto ? { contexto } : {}) : { situacion: r.situacion, situacionPor: r.situacionPor || null, contexto }),
+      ...(reescribir ? (sinContexto ? { contexto } : faltabaAncla ? { contexto: { ...plan.contexto, ancla: r.contexto.ancla } } : {}) : { situacion: r.situacion, situacionPor: r.situacionPor || null, contexto }),
       pedido: null, notaPedido: null, escritoCon: con, error: null, intentos: 0, modelo: MODELO_FU, versionCriterio: VERSION_PROMPT_FU, actualizadoEn: sello,
     }).eq("id", id));
     return { id, estado: "escrito", con };

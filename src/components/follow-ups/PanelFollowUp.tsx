@@ -49,7 +49,7 @@ function Cuerpo({ f, ahora, llamada, editar }: { f: FilaFu; ahora: number; llama
   /* Va en el calendario de quien atendió: el botón es sólo suyo. Sin nube (app local) se muestra igual. */
   const miCorreo = sesion.email?.toLowerCase();
   const esMia = !miCorreo || miembroDeCloser(f.closer, e.equipo)?.email?.trim().toLowerCase() === miCorreo;
-  const datos: [string, string | null | undefined][] = [["Le pesa", x.dolor], ["Quiere", x.deseo], ["Lo frenó", x.freno], ["Decide con", x.decide], ["Quedaron en", x.pactado], ["Se habló de", x.programa]];
+  const datos: [string, string | null | undefined][] = [["Lo que lo mueve", x.ancla], ["Le duele", x.dolor], ["Quiere", x.deseo], ["Dijo que lo frena", x.freno], ["Decide con", x.decide], ["Quedaron en", x.pactado], ["Se habló de", x.programa]];
   const hayDatos = datos.some(([, v]) => v) || x.frase;
   const activo = p.estado === "activo";
   const visibles = f.toques.filter((t) => t.estado !== "salteado" || t.hechoEn || f.toques.length <= f.total + 3);
@@ -96,6 +96,9 @@ function Cuerpo({ f, ahora, llamada, editar }: { f: FilaFu; ahora: number; llama
         </div>
         {x.frase && <blockquote className="fu-frase"><Quote size={15} aria-hidden /><span>{x.frase}{x.minuto && <span className="qc-min">{x.minuto}</span>}</span></blockquote>}
         {hayDatos && <dl className="fu-datos">{datos.filter(([, v]) => v).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>}
+        {editar && activo && !p.pedido && p.escritoCon && !x.ancla && (
+          <div className="fu-aviso fu-aviso--ambar"><span><b>Falta lo que lo mueve.</b> {p.escritoCon === "notas" ? "No hay grabación de esta llamada" : "En la llamada no quedó claro"}. Contalo en «Pedir otra versión» y los mensajes salen con eso.</span></div>
+        )}
         {x.cuidado && <div className="fu-aviso fu-aviso--ambar"><span><b>A tener en cuenta:</b> {x.cuidado}</span></div>}
       </section>
 

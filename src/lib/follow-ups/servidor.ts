@@ -39,7 +39,7 @@ export function eventoDelPaso(plan: Plan, t: Toque, c: Criterio, origen: string)
     libre: true, avisoMin: 0,
     descripcion: [
       `${situacionDe(c, plan.situacion).titulo}. Paso ${t.orden}: ${t.objetivo}`,
-      [linea("Quiere", x.deseo), linea("Lo frena", x.freno), x.frase ? `Dijo: «${x.frase}»${x.minuto ? ` (${x.minuto})` : ""}` : "", linea("Quedaron en", x.pactado)].filter(Boolean).join("\n"),
+      [linea("Lo que lo mueve", x.ancla || x.deseo), x.frase ? `Dijo: «${x.frase}»${x.minuto ? ` (${x.minuto})` : ""}` : "", linea("Quedaron en", x.pactado)].filter(Boolean).join("\n"),
       `${t.canal === "audio" ? "Para grabar" : t.canal === "llamada" ? "Mensaje para coordinar la llamada" : `Mensaje de ${textoCanal(t.canal)}`}:\n${t.mensaje}`,
       `Copiarlo, corregirlo o marcarlo hecho: ${origen}/follow-ups?plan=${encodeURIComponent(plan.id)}`,
     ].filter(Boolean).join("\n\n"),

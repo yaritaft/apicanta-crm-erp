@@ -8,7 +8,7 @@ const NOMBRES = ["Lucía Ferrari", "Andrés Molina", "Camila Rojas", "Diego Pare
 const CLOSERS = ["Closer Uno", "Closer Dos", "Closer Tres"];
 const ESTADOS: [string, string][] = [["Seguimiento Nutrición", "SIN CONFIANZA"], ["Seguimiento de Pago", "DINERO / ESCASEZ"], ["Reserva", ""], ["Seguimiento Nutrición", "ESPOSA / NO DECIDE EL"], ["Dejó de Contestar", ""], ["Llamada Interrumpida", ""]];
 const CONTEXTOS = [
-  { dolor: "Hace dos años que manda CVs y no pasa del primer filtro.", deseo: "Un trabajo remoto para mudarse cerca de su hermana.", freno: "No está seguro de que su inglés alcance.", frase: "me da bronca porque sé que puedo, pero en la entrevista me trabo", minuto: "14:32", decide: "", pactado: "Mirar el caso que le mandaste y escribir el jueves.", programa: "Hackear IT, en dos pagos" },
+  { ancla: "Mudarse cerca de su hermana y ver crecer a sus sobrinos.", dolor: "Hace dos años que manda CVs y no pasa del primer filtro.", deseo: "Un trabajo remoto para mudarse cerca de su hermana.", freno: "No está seguro de que su inglés alcance.", frase: "me da bronca porque sé que puedo, pero en la entrevista me trabo", minuto: "14:32", decide: "", pactado: "Mirar el caso que le mandaste y escribir el jueves.", programa: "Hackear IT, en dos pagos" },
   { dolor: "Cobra en pesos y no le alcanza para ahorrar.", deseo: "Pasar a cobrar en dólares este año.", freno: "Le falta la mitad del primer pago.", frase: "si tuviera la tarjeta habilitada lo pago ahora mismo", minuto: "41:08", decide: "", pactado: "Hablar con el banco el lunes.", programa: "Hackear IT, contado con tarjeta" },
 ];
 
