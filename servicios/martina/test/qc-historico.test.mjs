@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { analizarHistorica, esDeCupo, hastaElPrecio, ESQUEMA_SENALES, SENALES } from "../src/qc-historico.mjs";
+import { analizarHistorica, esDeCupo, hastaElPrecio, corte, ESQUEMA_SENALES, SENALES } from "../src/qc-historico.mjs";
 import { ETAPAS_QC } from "../src/qc-erp/prompt.mjs";
 import { PASOS_GUION } from "../src/qc-erp/pasos.mjs";
 
@@ -28,7 +28,7 @@ test("las señales se piden sin el final de la llamada, así no se filtra si com
   assert.match(ultimo, /lo tengo que pensar/);
   assert.doesNotMatch(ultimo, /pago ahora|bienvenido/);
 });
-test("sin precio corta a los 40 minutos, también con horas", () => assert.doesNotMatch(hastaElPrecio(TX, null), /bienvenido/));
+test("sin precio corta a los 40 minutos, también con horas", () => assert.doesNotMatch(hastaElPrecio(TX, {}), /bienvenido/));
 test("si la revisión falla no guarda notas a medias: la llamada se reintenta", async () => {
   const d = dobles(() => { throw new Error("claude -p: You've hit your weekly limit"); });
   await assert.rejects(analizarHistorica(d.pedir, "ctx", TX), /limit/);
@@ -40,3 +40,10 @@ test("distingue falta de cupo de un error común", () => {
   assert.ok(!esDeCupo("claude -p tardó más de 15 min"));
 });
 test("el esquema acepta exactamente las señales definidas", () => assert.deepEqual(ESQUEMA_SENALES.properties.senales.items.properties.id.enum, SENALES.map((s) => s[0])));
+test("el corte llega a la primera traba o al pedido, aunque el precio se haya dicho al pasar mucho antes", () => {
+  const min = (inf) => corte({ minutoPrecio: "18:00", ...inf }) / 60;
+  assert.equal(min({}), 28);
+  assert.equal(min({ objeciones: [{ minuto: "05:00" }, { minuto: "45:00" }, { minuto: "50:00" }] }), 48);
+  assert.equal(min({ pasos: [{ paso: "ci_pide", estado: "hecho", minuto: "40:00" }], objeciones: [{ minuto: "45:00" }] }), 43);
+  assert.equal(min({ objeciones: [{ minuto: "19:00" }] }), 23);
+});

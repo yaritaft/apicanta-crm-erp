@@ -47,7 +47,7 @@ export const ESQUEMA_SENALES = {
     loQueMovio: { type: "string" },
   },
 };
-export const SISTEMA_SENALES = `Leés la primera parte de una llamada de venta de una mentoría para programadores: llega hasta poco después de que se dice el precio y se corta ahí a propósito. No sabés cómo terminó: no lo adivines ni dejes que una corazonada tiña lo que marcás.
+export const SISTEMA_SENALES = `Leés la primera parte de una llamada de venta de una mentoría para programadores: llega hasta poco después de la primera traba o del pedido de decisión y se corta ahí a propósito. No sabés cómo terminó: no lo adivines ni dejes que una corazonada tiña lo que marcás.
 
 Marcá TODAS estas señales con si, parcial o no. Con si o parcial, la cita literal corta con su minuto; con no, cita vacía. Ante la duda, no. Fathom a veces confunde quién habla: atribuí por el contenido.
 ${SENALES.map(([id, d]) => `- ${id}: ${d}`).join("\n")}
@@ -55,13 +55,21 @@ ${SENALES.map(([id, d]) => `- ${id}: ${d}`).join("\n")}
 primeraReaccion: qué hizo el closer ante la primera traba después del precio. concreta_pago (ofrece una forma concreta de pagarlo) · pregunta (pregunta para entender la traba) · debate (discute el miedo o la duda con argumentos) · baja_precio (descuento u opción más barata) · suelta (acepta el «lo pienso» o deja para otro día) · sin_traba (no hubo traba en lo que leés).
 loQueMovio: en una o dos frases, lo que más acercó o alejó a esta persona y que NO esté en la lista de señales. Si no hay nada, vacío.`;
 
-/** La transcripción hasta 5 min después del precio (o los primeros 40 min si no se dijo): sin el final no se filtra el resultado. */
-export function hastaElPrecio(transcripcion, minutoPrecio) {
-  const p = minutoPrecio ? segundos(minutoPrecio) : null;
-  const tope = p ? p + DESPUES_DEL_PRECIO_S : SIN_PRECIO_S;
+/** Hasta dónde leer, en segundos. El precio suele decirse al pasar en plena presentación: el corte es 3 min después de lo primero que
+    pase de verdad con él (una traba o el pedido de decisión), y nunca antes de 5 min del precio. Sin nada de eso, 10 min. */
+export function corte(inf) {
+  const p = segundos(inf.minutoPrecio);
+  if (p == null) return SIN_PRECIO_S;
+  const pide = (inf.pasos ?? []).find((x) => x.paso === "ci_pide" && x.estado !== "no");
+  const hitos = [...(inf.objeciones ?? []).map((o) => o.minuto), pide?.minuto].map(segundos).filter((x) => x != null && x > p);
+  return hitos.length ? Math.max(p + DESPUES_DEL_PRECIO_S, Math.min(...hitos) + 3 * 60) : p + 2 * DESPUES_DEL_PRECIO_S;
+}
+/** La transcripción hasta ese corte: sin el final no se filtra el resultado. */
+export function hastaElPrecio(transcripcion, inf) {
+  const tope = corte(inf);
   return transcripcion.split("\n").filter((l) => {
     const s = segundos(l.split(" ")[0]);
-    return s == null || Number.isNaN(s) || s <= tope;
+    return s == null || s <= tope;
   }).join("\n");
 }
 
@@ -84,7 +92,7 @@ export async function analizarHistorica(pedir, contexto, transcripcion) {
   const msg = await cliente.messages.stream({
     model: MODELO_QC, max_tokens: 8000, system: [{ type: "text", text: SISTEMA_SENALES }],
     output_config: { effort: "medium", format: { type: "json_schema", schema: ESQUEMA_SENALES } },
-    messages: [{ role: "user", content: `<transcripcion>\n${hastaElPrecio(transcripcion, inf.minutoPrecio)}\n</transcripcion>` }],
+    messages: [{ role: "user", content: `<transcripcion>\n${hastaElPrecio(transcripcion, inf)}\n</transcripcion>` }],
   }).finalMessage();
   return { inf, senales: JSON.parse(msg.content.map((b) => b.text ?? "").join("")) };
 }
