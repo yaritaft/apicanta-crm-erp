@@ -172,8 +172,9 @@ test("los crons: sólo el secreto exacto abre; «Bearer undefined» y variantes 
      desde el 08/12: /cron/google-empresa (cada 15 minutos trae el correo y el calendario de la cuenta de Google de la empresa). Veinte desde el 08/12:
      /cron/aplicar-cambios (cada minuto escribe en el Drive los cambios de Julieta que alguien aprobó en Slack). Veintiuno desde el 10/12:
      /cron/meta (una vez por día revisa los permisos del token de Meta y avisa a los dueños si falta alguno). Veintidós desde el 14/12:
-     /cron/whatsapp-vigia (cada 10 minutos mira el latido del lector de WhatsApp y avisa a los dueños si lleva más de 15 minutos sin leer). */
-  assert.equal(crons.length, 22);
+     /cron/whatsapp-vigia (cada 10 minutos mira el latido del lector de WhatsApp y avisa a los dueños si lleva más de 15 minutos sin leer). Veintitrés
+     desde el 22/12: /cron/follow-ups (cada 10 minutos arma y cierra los follow ups y los deja en el Google Calendar de cada closer). */
+  assert.equal(crons.length, 23);
   const antes = process.env.CRON_SECRET;
   try {
     await capturandoConsola(async () => {

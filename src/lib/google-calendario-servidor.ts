@@ -61,6 +61,10 @@ async function g<T>(acceso: string, ruta: string, init: RequestInit = {}): Promi
 export interface DatosEvento {
   titulo?: string; inicio?: string; fin?: string; todoElDia?: boolean; descripcion?: string; lugar?: string;
   invitados?: string[]; conMeet?: boolean;
+  /* No ocupa el rato: Calendly sigue ofreciendo ese horario (los follow ups, 22/12). */
+  libre?: boolean;
+  /* Un aviso en pantalla, tantos minutos antes. Sin dato, los avisos de siempre de ese calendario. */
+  avisoMin?: number;
 }
 const DIA = /^\d{4}-\d{2}-\d{2}$/;
 const HORA = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/;
@@ -86,6 +90,8 @@ export function cuerpoEvento(d: DatosEvento, nuevo: boolean): Record<string, unk
   } else if (nuevo) throw new ErrorCalendario(400, "Falta cuándo (inicio y fin).");
   if (nuevo && !b.summary) throw new ErrorCalendario(400, "Falta el título.");
   if (d.invitados) b.attendees = [...new Set(d.invitados.map((x) => String(x).trim().toLowerCase()).filter((x) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x)))].slice(0, 50).map((email) => ({ email }));
+  if (d.libre !== undefined) b.transparency = d.libre ? "transparent" : "opaque";
+  if (d.avisoMin !== undefined) b.reminders = { useDefault: false, overrides: [{ method: "popup", minutes: Math.max(0, Math.round(d.avisoMin)) }] };
   if (d.conMeet) b.conferenceData = { createRequest: { requestId: `ap-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, conferenceSolutionKey: { type: "hangoutsMeet" } } };
   return b;
 }

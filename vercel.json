@@ -84,6 +84,10 @@
     {
       "path": "/api/cron/wiki-notion",
       "schedule": "12,27,42,57 * * * *"
+    },
+    {
+      "path": "/api/cron/follow-ups",
+      "schedule": "3,13,23,33,43,53 * * * *"
     }
   ]
 }

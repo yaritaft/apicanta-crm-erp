@@ -149,9 +149,11 @@ export interface MiAcceso {
   wikiAbierta?: boolean;
   /* QC de llamadas en prueba (08/12): lo ve sólo quien está en `qc_previa` (qc_abierto() en la base; vacía = quien ve las grabaciones). */
   qcAbierto?: boolean;
+  /* Follow ups en prueba (22/12): lo ve sólo quien está en `follow_ups_previa` (follow_ups_abierto() en la base; vacía = todos los que venden). */
+  followUpsAbierto?: boolean;
 }
 
-export const ACCESO_DUENO: MiAcceso = { tipo: "dueno", nombre: "Dueño", areas: TODO, soloLoSuyo: false, wikiAbierta: true, qcAbierto: true };
+export const ACCESO_DUENO: MiAcceso = { tipo: "dueno", nombre: "Dueño", areas: TODO, soloLoSuyo: false, wikiAbierta: true, qcAbierto: true, followUpsAbierto: true };
 
 export const esDueno = (a: MiAcceso | null | undefined) => a?.tipo === "dueno";
 
@@ -398,6 +400,8 @@ const RUTAS_TAMBIEN: Record<string, AreaId[]> = {
    (Administración ve Ventas sin el CRM; Marketing, el CRM sin Ventas: ninguno de los dos lo necesita). Con el nivel más bajo de las dos. */
 const RUTAS_PIDEN_TAMBIEN: Record<string, AreaId[]> = {
   "/qc-llamadas": ["crm"],
+  /* Los follow ups son de quien vende: ve las llamadas Y las ventas (el setter y Marketing, no). */
+  "/follow-ups": ["ventas"],
 };
 
 /* De qué área es cada pantalla, por el comienzo de la ruta. "equipo" es
@@ -410,6 +414,8 @@ const RUTAS: [string, AreaId | "equipo" | "comun"][] = [
   ["/mis-llamadas", "crm"],
   /* QC de llamadas (07/12): de quien dirige la venta (y, por RUTAS_PIDEN_TAMBIEN, también ve el CRM). */
   ["/qc-llamadas", "ventas"],
+  /* Follow ups (22/12): a quién le toca seguimiento hoy, con el mensaje. El closer ve lo suyo; quien dirige, lo de todos. */
+  ["/follow-ups", "crm"],
   /* Mi panel: lo de cada uno. Lo ve quien ve las llamadas (closer, setter, director y los dueños) y, por RUTAS_TAMBIEN,
      quien ve Alumnos (Customer Success: su panel es el del servicio). */
   ["/mi-panel", "crm"],
@@ -457,6 +463,7 @@ export function nivelDeRuta(a: MiAcceso | null | undefined, ruta: string): 0 | 1
   if (/^\/documentacion(\/|\?|$)/.test(ruta) && a?.wikiAbierta !== true) return 0;
   /* QC de llamadas, igual: en prueba, sólo para quien está en la lista (la base tampoco le da las filas). */
   if (/^\/qc-llamadas(\/|\?|$)/.test(ruta) && a?.qcAbierto !== true) return 0;
+  if (/^\/follow-ups(\/|\?|$)/.test(ruta) && a?.followUpsAbierto !== true) return 0;
   const area = areaDeRuta(ruta);
   if (area === null) return 2;
   /* Equipo y honorarios: entera, sólo los dueños; quien tiene «Liquidación» entra a la liquidación (la página decide qué solapas). */

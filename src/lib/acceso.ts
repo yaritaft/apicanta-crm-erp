@@ -44,8 +44,8 @@ function pedirAcceso(email: string): Promise<MiAcceso | null> {
   if (ya) return ya;
   const p = (async () => {
     if (!nube) return ACCESO_DUENO;
-    const [r, w, q] = await Promise.all([nube.rpc("mi_acceso"), nube.rpc("wiki_abierta"), nube.rpc("qc_abierto")]);
-    if (!r.error) { const a = acceso(r.data); return a && { ...a, wikiAbierta: !w.error && w.data === true, qcAbierto: !q.error && q.data === true }; }
+    const [r, w, q, f] = await Promise.all([nube.rpc("mi_acceso"), nube.rpc("wiki_abierta"), nube.rpc("qc_abierto"), nube.rpc("follow_ups_abierto")]);
+    if (!r.error) { const a = acceso(r.data); return a && { ...a, wikiAbierta: !w.error && w.data === true, qcAbierto: !q.error && q.data === true, followUpsAbierto: !f.error && f.data === true }; }
     /* Una base sin supabase/tipos-cuenta.sql: los dos niveles de antes. */
     const n = await nube.rpc("nivel_acceso");
     if (n.error) return null;
@@ -110,7 +110,7 @@ export function useAcceso(): { acceso: MiAcceso | null; esDueno: boolean; cargan
   const local = useMemo<MiAcceso>(() => {
     const t = como ? tipos.find((x) => x.id === como) : undefined;
     if (!t || t.id === "dueno") return ACCESO_DUENO;
-    return { tipo: t.id, nombre: t.nombre, areas: t.areas, soloLoSuyo: t.soloLoSuyo, veTodosLosLeads: t.soloLoSuyo && Boolean(t.veTodosLosLeads) };
+    return { tipo: t.id, nombre: t.nombre, areas: t.areas, soloLoSuyo: t.soloLoSuyo, veTodosLosLeads: t.soloLoSuyo && Boolean(t.veTodosLosLeads), followUpsAbierto: true };
   }, [como, tipos]);
 
   if (!hayNube) return { acceso: local, esDueno: local.tipo === "dueno", cargando: false };

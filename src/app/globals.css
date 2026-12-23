@@ -5215,3 +5215,96 @@ html, body { overscroll-behavior-x: none; }
   .drawer.drawer--qc, .drawer.drawer--amplio { width: 100vw; }
   .drawer__amplio { display: none !important; }
 }
+
+/* ---------- Follow ups (22/12): la lista de hoy, el panel de cada persona y el criterio. ---------- */
+.fu-page { display: flex; flex-direction: column; gap: var(--space-5); min-width: 0; }
+.fu-page > .page-head { margin-bottom: 0; }
+.fu-closer { min-width: 200px; }
+.fu-nowrap { white-space: nowrap; }
+.fu-ok { color: var(--success); font-weight: 600; }
+.fu-canal { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: var(--ink-muted); white-space: nowrap; }
+.fu-grupo { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; align-items: stretch; }
+.fu-grupo > .hk-btn { align-self: flex-start; }
+.fu-grupo__titulo { font-family: var(--font-display); font-size: 17px; line-height: 24px; font-weight: 600; color: var(--ink); }
+.fu-grupo__titulo--rojo { color: var(--danger); }
+.fu-lista { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-100); overflow: hidden; }
+.fu-item { display: grid; grid-template-columns: 124px minmax(0, 1fr) auto; gap: var(--space-4); align-items: start; padding: var(--space-4); border-bottom: 1px solid var(--border); }
+.fu-item:last-child { border-bottom: 0; }
+.fu-item--proximo, .fu-item--sin { padding-block: 10px; align-items: center; }
+.fu-item__cuando { display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+.fu-item--vencido .fu-item__cuando .t-strong { color: var(--danger); }
+.fu-item__cuerpo { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.fu-item__quien { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; }
+.fu-item__quien .link { overflow-wrap: anywhere; }
+.fu-item__mensaje { font-size: 14px; line-height: 21px; color: var(--ink-muted); white-space: pre-line; max-width: 72ch; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.fu-item__acciones { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; max-width: 400px; }
+.fu-escribiendo { display: inline-flex; align-items: center; gap: 6px; }
+
+.drawer.drawer--fu { width: min(640px, 100vw); }
+.fu-panel { display: flex; flex-direction: column; gap: var(--space-5); min-width: 0; }
+.fu-panel__barra { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.fu-bloque { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.fu-situacion { display: flex; flex-direction: column; gap: 6px; }
+.fu-frase { display: flex; gap: 8px; margin: 0; padding: 10px 12px; border-radius: var(--radius-md); background: var(--surface-200); font-size: 14px; line-height: 21px; color: var(--ink); }
+.fu-frase svg { flex: none; margin-top: 3px; color: var(--ink-subtle); }
+.fu-frase .qc-min { margin-left: 6px; }
+.fu-datos { display: grid; gap: 8px; margin: 0; }
+.fu-datos > div { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 12px; font-size: 14px; line-height: 20px; }
+.fu-datos dt { color: var(--ink-subtle); }
+.fu-datos dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
+.fu-aviso { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border-radius: var(--radius-md); background: var(--surface-200); font-size: 14px; line-height: 20px; color: var(--ink); }
+.fu-aviso--ambar { background: var(--warning-soft); }
+.fu-pasos { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: var(--radius-md); overflow: hidden; }
+.fu-paso { border-bottom: 1px solid var(--border); }
+.fu-paso:last-child { border-bottom: 0; }
+.fu-paso__cab, .fu-sit__cab { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 14px; background: none; border: 0; font: inherit; color: var(--ink); text-align: left; cursor: pointer; }
+.fu-paso__cab:hover, .fu-sit__cab:hover { background: var(--surface-200); }
+.fu-paso__cab:focus-visible, .fu-sit__cab:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
+.fu-paso__marca { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 50%; font-size: 12px; font-weight: 600; background: var(--surface-300); color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+.fu-paso--toca .fu-paso__marca { background: var(--brand-soft); color: var(--brand); }
+.fu-paso--hecho .fu-paso__marca { background: var(--success-soft); color: var(--success); }
+.fu-paso__que { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 14px; line-height: 20px; }
+.fu-paso__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.fu-paso--hecho .t-strong, .fu-paso--salteado .t-strong { color: var(--ink-muted); font-weight: 500; }
+.fu-paso__flecha { flex: none; color: var(--ink-subtle); transition: transform .15s ease; }
+.fu-paso__flecha--abierta { transform: rotate(180deg); }
+.fu-paso__cuerpo { display: flex; flex-direction: column; gap: 10px; padding: 0 14px 14px 50px; }
+.fu-paso__cuerpo > .hk-btn { align-self: flex-start; }
+.fu-paso__texto { white-space: pre-line; font-size: 14px; line-height: 21px; color: var(--ink); overflow-wrap: anywhere; }
+.fu-paso__pie { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.fu-paso__fecha { margin-left: auto; min-width: 190px; }
+.fu-respuesta { font-size: 14px; line-height: 20px; padding: 8px 10px; border-radius: var(--radius-md); background: var(--success-soft); color: var(--ink); overflow-wrap: anywhere; }
+.fu-acciones, .fu-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.fu-form { display: flex; flex-direction: column; gap: var(--space-3); padding: 14px; border: 1px solid var(--border); border-radius: var(--radius-md); }
+.fu-form > .hk-btn { align-self: flex-start; }
+
+.fu-criterio { display: flex; flex-direction: column; gap: var(--space-6); max-width: 920px; padding-bottom: var(--space-6); }
+.fu-situaciones { border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-100); overflow: hidden; }
+.fu-sit { border-bottom: 1px solid var(--border); }
+.fu-sit:last-child { border-bottom: 0; }
+.fu-sit__cab > .t-strong { flex: 1; min-width: 0; }
+.fu-sit__cuerpo { display: flex; flex-direction: column; gap: var(--space-4); padding: 4px 14px 16px; }
+.fu-sit__cuerpo > .hk-btn { align-self: flex-start; }
+.fu-reglas-pasos { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-4); }
+.fu-regla-paso { display: flex; flex-direction: column; gap: 4px; padding-left: 14px; border-left: 2px solid var(--border); }
+.fu-regla-paso--edita { gap: 10px; }
+.fu-regla-paso__cab { display: grid; grid-template-columns: 150px 150px auto; justify-content: start; align-items: center; gap: 8px; }
+.fu-reglas { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; line-height: 21px; color: var(--ink); }
+.fu-texto { white-space: pre-line; font-size: 14px; line-height: 21px; color: var(--ink-muted); }
+.fu-dos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-5); }
+.fu-horas { display: flex; align-items: center; gap: 8px; }
+.fu-switch { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.fu-guardar { position: sticky; bottom: 12px; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-100); box-shadow: var(--shadow-lg, 0 8px 24px rgb(0 0 0 / .14)); }
+.fu-guardar > .t-sm { flex: 1; min-width: 160px; }
+
+@media (max-width: 900px) {
+  .fu-item, .fu-item--proximo, .fu-item--sin { grid-template-columns: minmax(0, 1fr); gap: 8px; align-items: start; }
+  .fu-item__cuando { flex-direction: row; align-items: center; gap: 10px; }
+  .fu-item__acciones { justify-content: flex-start; max-width: none; }
+  .fu-dos { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 560px) {
+  .fu-paso__cuerpo { padding-left: 14px; }
+  .fu-paso__fecha { margin-left: 0; width: 100%; }
+  .fu-regla-paso__cab { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
+}

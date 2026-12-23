@@ -334,10 +334,10 @@ test("el inicio de cualquier tipo que ve algo es una pantalla de su menú, con y
 
 test("los tipos de fábrica siguen con su menú de siempre (más Proyectos y tareas, que es de todos y va al final)", () => {
   const menus: Record<string, string[]> = {
-    closer: ["/mis-llamadas", "/mi-panel", "/crm", "/agenda", "/ventas", "/cerrar-el-dia", "/cargar-venta"],
+    closer: ["/mis-llamadas", "/follow-ups", "/mi-panel", "/crm", "/agenda", "/ventas", "/cerrar-el-dia", "/cargar-venta"],
     setter: ["/mi-panel", "/leads", "/crm", "/agenda", "/tareas"],
     /* «QC de llamadas» (07/12): el tablero del análisis de todos los closers, para quien dirige la venta. */
-    director: ["/panel", "/mi-panel", "/leads", "/crm", "/qc-llamadas", "/agenda", "/ventas", "/clientes", "/webinars", "/formularios", "/grupos-whatsapp", "/tareas"],
+    director: ["/panel", "/mi-panel", "/leads", "/crm", "/follow-ups", "/qc-llamadas", "/agenda", "/ventas", "/clientes", "/webinars", "/formularios", "/grupos-whatsapp", "/tareas"],
     /* Administración llega a Ajustes por Finanzas (20/11): ve sólo el Catálogo, para las cuentas recaudadoras. */
     admin: ["/panel", "/ventas", "/clientes", "/finanzas", "/finanzas/saldos", "/finanzas/flujo", "/finanzas/end-of-day", "/finanzas/resultados", "/finanzas/transacciones", "/finanzas/ventas-y-cash", "/ajustes", "/tareas"],
     /* El CRM y la Agenda para mirar (Agustín, 26/10); sin «Mi panel», que es de quien trabaja las llamadas. */
@@ -349,7 +349,7 @@ test("los tipos de fábrica siguen con su menú de siempre (más Proyectos y tar
   for (const [id, esperado] of Object.entries(menus)) {
     const t = TIPOS_POR_DEFECTO.find((x) => x.id === id)!;
     /* Con el QC abierto (cuando se vacíe qc_previa); en prueba, ver la de abajo. */
-    const a = { ...acceso(t.areas, t.soloLoSuyo), qcAbierto: true };
+    const a = { ...acceso(t.areas, t.soloLoSuyo), qcAbierto: true, followUpsAbierto: true };
     assert.deepEqual(rutas(a), esperado, id);
     assert.equal(inicioPara(a), inicios[id], id);
   }
@@ -363,6 +363,15 @@ test("QC de llamadas en prueba (08/12): sin qc_abierto() no aparece para nadie, 
   assert.equal(nivelDeRuta(ACCESO_DUENO, "/qc-llamadas"), 2);
   /* Lo que no es el QC no cambia. */
   assert.equal(nivelDeRuta({ ...ACCESO_DUENO, qcAbierto: false }, "/crm"), 2);
+});
+
+test("Follow ups en prueba (22/12): sin follow_ups_abierto() no aparece; abierto, lo ven los que venden y no el setter ni Marketing", () => {
+  const tipo = (id: string) => { const t = TIPOS_POR_DEFECTO.find((x) => x.id === id)!; return acceso(t.areas, t.soloLoSuyo); };
+  assert.equal(nivelDeRuta({ ...ACCESO_DUENO, followUpsAbierto: false }, "/follow-ups?plan=x"), 0);
+  assert.equal(nivelDeRuta(ACCESO_DUENO, "/follow-ups"), 2);
+  assert.ok(!rutas(tipo("closer")).includes("/follow-ups"));
+  for (const id of ["closer", "director"]) assert.ok(nivelDeRuta({ ...tipo(id), followUpsAbierto: true }, "/follow-ups") >= 1, id);
+  for (const id of ["setter", "marketing", "customer_success", "admin"]) assert.equal(nivelDeRuta({ ...tipo(id), followUpsAbierto: true }, "/follow-ups"), 0, id);
 });
 
 /* ---------- 3. La nota del cierre del día ---------- */

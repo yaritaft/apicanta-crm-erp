@@ -458,6 +458,14 @@ export function Shell({ children }: { children: React.ReactNode }) {
                 accion={<Link href={inicio}><Button variante="ghost">Ir a mi inicio</Button></Link>}
               />
             </Card>
+          ) : nivelRuta === 0 && /^\/follow-ups(\/|$)/.test(ruta) && acceso.followUpsAbierto !== true ? (
+            <Card>
+              <Empty
+                icono={<Lock size={22} />} titulo="Follow ups está en prueba"
+                texto="Todavía no está abierto para el equipo. Cuando esté listo va a aparecer en el menú."
+                accion={<Link href={inicio}><Button variante="ghost">Ir a mi inicio</Button></Link>}
+              />
+            </Card>
           ) : nivelRuta === 0 ? (
             <Card>
               <Empty

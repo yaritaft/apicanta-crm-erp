@@ -24,6 +24,7 @@ import { crearArchivoFathom } from "./archivo-fathom.mjs";
 import { crearCerebro } from "./cerebro.mjs";
 import { crearCambios } from "./cambios.mjs";
 import { crearQcAnalisis } from "./qc-analisis.mjs";
+import { crearFollowUps } from "./follow-ups.mjs";
 import { adjuntarAudios, borrarArchivosDeTarea } from "./erp-tareas.mjs";
 import { crearNotasDeVoz } from "./notas-de-voz.mjs";
 import { bloquesDeTarea, textoPlano, vistaEditar, leerVistaEditar, bloquesBorrar } from "./mensajes.mjs";
@@ -72,6 +73,7 @@ const qc = crearQcSlack({ api, log });
 const cerebro = crearCerebro({ log, canales });
 const cambiosDocs = crearCambios({ log });
 const qcAnalisis = crearQcAnalisis({ log, cerebro });
+const followUps = crearFollowUps({ log });
 const notasDeVoz = crearNotasDeVoz({ log });
 /* Las habilidades que le enseñan (manual.mjs): corren como quien se las enseñó y le llegan como borrador (o directo). */
 const manualVivo = iniciarManual({ log,
@@ -450,6 +452,7 @@ archivo.arrancar();
 cerebro.arrancar();
 cambiosDocs.arrancar();
 qcAnalisis.arrancar();
+followUps.arrancar();
 notasDeVoz.arrancar();
 
 process.on("SIGTERM", () => process.exit(0));

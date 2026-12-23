@@ -47,17 +47,17 @@ function tipoAlAzar(r: Azar, i: number): TipoCuenta {
    quien ve Ventas y el CRM: dueños, equipo y director. */
 const MENU_ESPERADO: Record<string, { menu: string[]; inicio: string }> = {
   dueno: {
-    menu: ["/panel", "/mi-panel", "/leads", "/crm", "/qc-llamadas", "/agenda", "/ventas", "/clientes", "/webinars", "/formularios", "/grupos-whatsapp", "/marketing", "/marketing?nivel=conciliacion", "/alumnos", "/alumnos?seccion=pipeline", "/reportes",
+    menu: ["/panel", "/mi-panel", "/leads", "/crm", "/follow-ups", "/qc-llamadas", "/agenda", "/ventas", "/clientes", "/webinars", "/formularios", "/grupos-whatsapp", "/marketing", "/marketing?nivel=conciliacion", "/alumnos", "/alumnos?seccion=pipeline", "/reportes",
       "/simulacros", "/consultas", "/mensajes-automaticos", "/alumnos?seccion=hoy", "/alumnos?seccion=clientes", "/finanzas", "/finanzas/saldos", "/finanzas/flujo", "/finanzas/end-of-day", "/finanzas/resultados", "/finanzas/transacciones", "/finanzas/ventas-y-cash", "/equipo", "/ajustes", "/tareas"],
     inicio: "/panel",
   },
   equipo: {
-    menu: ["/panel", "/mi-panel", "/leads", "/crm", "/qc-llamadas", "/agenda", "/ventas", "/clientes", "/webinars", "/formularios", "/grupos-whatsapp", "/marketing", "/marketing?nivel=conciliacion", "/alumnos", "/alumnos?seccion=pipeline", "/reportes",
+    menu: ["/panel", "/mi-panel", "/leads", "/crm", "/follow-ups", "/qc-llamadas", "/agenda", "/ventas", "/clientes", "/webinars", "/formularios", "/grupos-whatsapp", "/marketing", "/marketing?nivel=conciliacion", "/alumnos", "/alumnos?seccion=pipeline", "/reportes",
       "/simulacros", "/consultas", "/mensajes-automaticos", "/alumnos?seccion=hoy", "/alumnos?seccion=clientes", "/finanzas", "/finanzas/saldos", "/finanzas/flujo", "/finanzas/end-of-day", "/finanzas/resultados", "/finanzas/transacciones", "/finanzas/ventas-y-cash", "/ajustes", "/tareas"],
     inicio: "/panel",
   },
-  director: { menu: ["/panel", "/mi-panel", "/leads", "/crm", "/qc-llamadas", "/agenda", "/ventas", "/clientes", "/webinars", "/formularios", "/grupos-whatsapp", "/tareas"], inicio: "/panel" },
-  closer: { menu: ["/mis-llamadas", "/mi-panel", "/crm", "/agenda", "/ventas", "/cerrar-el-dia", "/cargar-venta"], inicio: "/mis-llamadas" },
+  director: { menu: ["/panel", "/mi-panel", "/leads", "/crm", "/follow-ups", "/qc-llamadas", "/agenda", "/ventas", "/clientes", "/webinars", "/formularios", "/grupos-whatsapp", "/tareas"], inicio: "/panel" },
+  closer: { menu: ["/mis-llamadas", "/follow-ups", "/mi-panel", "/crm", "/agenda", "/ventas", "/cerrar-el-dia", "/cargar-venta"], inicio: "/mis-llamadas" },
   setter: { menu: ["/mi-panel", "/leads", "/crm", "/agenda", "/tareas"], inicio: "/mi-panel" },
   admin: { menu: ["/panel", "/ventas", "/clientes", "/finanzas", "/finanzas/saldos", "/finanzas/flujo", "/finanzas/end-of-day", "/finanzas/resultados", "/finanzas/transacciones", "/finanzas/ventas-y-cash", "/ajustes", "/tareas"], inicio: "/panel" },
   marketing: { menu: ["/panel", "/leads", "/crm", "/agenda", "/webinars", "/formularios", "/grupos-whatsapp", "/marketing", "/marketing?nivel=conciliacion", "/tareas"], inicio: "/panel" },
@@ -70,7 +70,7 @@ const MENU_ESPERADO: Record<string, { menu: string[]; inicio: string }> = {
 test("el menú y el inicio de cada tipo de la app son los que dicen sus descripciones", () => {
   for (const t of TIPOS_POR_DEFECTO) {
     /* Con el QC de llamadas abierto (en prueba desde el 08/12: lo prueba pruebas/fix-closer.test.ts). */
-    const a = t.id === "dueno" ? ACCESO_DUENO : { ...acceso(t), qcAbierto: true };
+    const a = t.id === "dueno" ? ACCESO_DUENO : { ...acceso(t), qcAbierto: true, followUpsAbierto: true };
     const esperado = MENU_ESPERADO[t.id];
     assert.ok(esperado, `falta el esperado de ${t.id}`);
     /* Documentación la ve todo el que ve algo y va al final (07/12): se prueba en pruebas/wiki.test.ts. */

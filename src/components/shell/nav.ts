@@ -2,7 +2,7 @@ import {
   LayoutDashboard, Users, Sheet, CalendarDays, Video, Megaphone,
   GraduationCap, ClipboardList, Wallet, Settings, HandCoins, ArrowDownUp, Banknote, Landmark, UserCheck,
   ClipboardCheck, PhoneCall, ListChecks, FileInput, UserRound, CalendarCheck, TrendingUp, ArrowLeftRight, GitMerge, MessagesSquare, ChartLine,
-  CircleDollarSign,
+  CircleDollarSign, MessageCircleReply,
 } from "lucide-react";
 import { BookOpen, ListTodo, MessageCircleQuestion, Mic, ScanSearch, Send, SquareKanban } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
@@ -41,6 +41,7 @@ export const NAV: GrupoNav[] = [
     items: [
       { href: "/leads", texto: "Leads", icono: Users, ayuda: "Toda la gente interesada" },
       { href: "/crm", texto: "CRM", icono: Sheet, ayuda: "Cada llamada con todo lo de la persona: se filtra y se corrige como un Excel" },
+      { href: "/follow-ups", texto: "Follow ups", icono: MessageCircleReply, ayuda: "A quién seguir hoy después de una llamada que no cerró, con el mensaje listo" },
       { href: "/qc-llamadas", texto: "QC de llamadas", icono: ScanSearch, ayuda: "Cada llamada de venta analizada contra el guion" },
       { href: "/agenda", texto: "Agenda", icono: CalendarDays, ayuda: "Las llamadas por día: entran solas desde Calendly" },
       { href: "/ventas", texto: "Ventas", icono: HandCoins, ayuda: "Cada venta con sus cuotas y cobros" },
@@ -118,6 +119,7 @@ export const NAV_CLOSER: GrupoNav[] = [
     titulo: "Tu día",
     items: [
       { href: "/mis-llamadas", texto: "Mis llamadas", icono: PhoneCall, ayuda: "Tus llamadas de hoy: cargá cómo terminó cada una" },
+      { href: "/follow-ups", texto: "Follow ups", icono: MessageCircleReply, ayuda: "A quién seguir hoy después de una llamada que no cerró, con el mensaje listo" },
       { href: "/mi-panel", texto: "Mi panel", icono: UserRound, ayuda: "Tus comisiones, tus cuotas por cobrar y tus próximas llamadas" },
       { href: "/crm", texto: "CRM", icono: Sheet, ayuda: "Todas tus llamadas, de cualquier día: se filtran y se corrigen como un Excel" },
       /* Dante (20/11): «los closers podemos tener acceso al panel de agenda? Es más práctico para ver a los leads que tuvimos». Ya se abría por

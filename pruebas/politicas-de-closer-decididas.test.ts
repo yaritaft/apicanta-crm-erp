@@ -41,6 +41,9 @@ const CERRADAS_A_PROPOSITO: Record<string, string> = {
   whatsapp_grupos: "grupos de WhatsApp: no es del closer",
   whatsapp_lector: "grupos de WhatsApp: no es del closer",
   whatsapp_miembros: "grupos de WhatsApp: no es del closer",
+  follow_ups: "el seguimiento es de quien atendió: que vea los leads de todos no es para escribirles a los de otro closer (22/12)",
+  follow_up_toques: "cuelga del follow up",
+  follow_up_criterio: "el criterio lo cambia quien dirige la venta",
 };
 
 /** Funciones cuyo cuerpo usa solo_lo_suyo() a secas a propósito (plata, o la función de ayuda misma). */
