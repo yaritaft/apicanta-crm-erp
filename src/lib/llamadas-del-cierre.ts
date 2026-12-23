@@ -36,9 +36,12 @@ const porHora = (a: { inicia: string }, b: { inicia: string }) => Date.parse(a.i
 export const resellContestado = (f: Pick<FilaResell, "resell">): boolean =>
   estadosDeResell(f.resell.estado).length > 0 && queFaltaDeLaLlamada(f.resell).every((x) => x.clave === "resultado");
 
-/** Los resells y testimonios que tomó un closer. */
-export const resellsDelCloser = (resells: readonly FilaResell[], closer: string, equipo: EstadoApp["equipo"]): FilaResell[] =>
-  resells.filter((f) => esDelCloser({ anfitrion: f.resell.closer }, closer, equipo));
+/** En lugar de un closer: el equipo entero. */
+export const TODOS = Symbol("todos los closers");
+
+/** Los resells y testimonios que tomó un closer (o todos). */
+export const resellsDelCloser = (resells: readonly FilaResell[], closer: string | typeof TODOS, equipo: EstadoApp["equipo"]): FilaResell[] =>
+  resells.filter((f) => closer === TODOS || esDelCloser({ anfitrion: f.resell.closer }, closer, equipo));
 
 const sinCargarDelDia = (f: FilaResell, ahora: number) => resellAbierto(f.resell, ahora) && !resellContestado(f);
 
@@ -85,7 +88,7 @@ export function cierreDelCloser(
 }
 
 /** Los resells de un closer, como los cuenta el resumen de su día (lib/cuenta-closer.ts, resumenDelDia). */
-export const resellsParaResumen = (resells: readonly FilaResell[], closer: string, equipo: EstadoApp["equipo"], hoy: string, ahora: number) =>
+export const resellsParaResumen = (resells: readonly FilaResell[], closer: string | typeof TODOS, equipo: EstadoApp["equipo"], hoy: string, ahora: number) =>
   resellsDelCloser(resells, closer, equipo).map((f) => ({
     dia: f.dia, cancelada: f.resell.cancelada, sinCargar: f.dia === hoy ? sinCargarDelDia(f, ahora) : resellAbierto(f.resell, ahora),
   }));

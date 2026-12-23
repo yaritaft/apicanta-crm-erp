@@ -11,7 +11,7 @@ import { useUsuarioActual } from "@/lib/usuario";
 import { avisoDeCuenta, resumenDelDia } from "@/lib/cuenta-closer";
 import { esDelCloser } from "@/lib/eod";
 import { filasResells, resellAbierto } from "@/lib/clientes-cs";
-import { resellsDelCloser, resellsParaResumen } from "@/lib/llamadas-del-cierre";
+import { resellsDelCloser, resellsParaResumen, TODOS } from "@/lib/llamadas-del-cierre";
 import { useEscribirURL } from "@/lib/useParamsURL";
 import type { FilaTabla } from "@/lib/crm-tabla";
 import "./closers.css";
@@ -44,10 +44,11 @@ export function AvisoMisLlamadas({ filas, hoy }: {
   const mias = recortada ? filas : yo.miembro ? filas.filter((f) => esDelCloser(f.sesion, yo.miembro!.nombre, e.equipo)) : filas;
   /* Sus resells y testimonios también son llamadas del día (Dante, 23/12): con cinco sin cerrar, acá decía «Todo al día». */
   const resells = useMemo(() => (puedeEditar(acceso, "resells") ? filasResells(e) : []), [acceso, e]);
-  const miNombre = yo.miembro?.nombre ?? "";
+  /* Como las de venta: quien no está en el equipo (la cuenta de un dueño) ve las de todos. */
+  const deQuien = yo.miembro?.nombre ?? TODOS;
   const ahora = Date.now();
-  const dia = resumenDelDia(mias, hoy, miNombre ? resellsParaResumen(resells, miNombre, e.equipo, hoy, ahora) : []);
-  const resellsAbiertos = miNombre ? resellsDelCloser(resells, miNombre, e.equipo).filter((f) => resellAbierto(f.resell, ahora)).length : 0;
+  const dia = resumenDelDia(mias, hoy, resellsParaResumen(resells, deQuien, e.equipo, hoy, ahora));
+  const resellsAbiertos = resellsDelCloser(resells, deQuien, e.equipo).filter((f) => resellAbierto(f.resell, ahora)).length;
 
   const aviso = avisoDeCuenta({
     soloLoSuyo, email: yo.email, miembro: yo.miembro, llamadasVisibles: recortada ? e.sesiones.length : mias.length,

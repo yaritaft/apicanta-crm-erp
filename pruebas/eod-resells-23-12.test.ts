@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { cierreDelCloser, cuantasTieneElDia, resellContestado, resellsParaResumen } from "@/lib/llamadas-del-cierre";
+import { cierreDelCloser, cuantasTieneElDia, resellContestado, resellsParaResumen, TODOS } from "@/lib/llamadas-del-cierre";
 import { faltaEnResell, preguntasDelResell, resellCerrado, respuestaDelResell, respuestaParaElCierre, sinLoIncompleto, testimonioCerrado } from "@/lib/cierre-resell";
 import { filasResells, resellAbierto, resellNormal } from "@/lib/clientes-cs";
 import { ETIQUETA_CLASE, claseDeLlamada, type ClaseDeLlamada } from "@/lib/clase-de-llamada";
@@ -69,6 +69,16 @@ test("«Mis llamadas», Mi panel y el menú cuentan lo mismo que el cierre, y s�
   const d = resumenDelDia([], HOY, resellsParaResumen(filasResells(e), "Dante Closer", equipo as never, HOY, AHORA));
   assert.deepEqual(d, { hoy: 1, sinCargarHoy: c.delDia.length, sinCargarAntes: c.pendientes.length });
   assert.equal(cuantasTieneElDia(e, "Dante Closer", HOY), 2, "su llamada de venta y su resell; no las del equipo");
+});
+
+test("quien mira a todo el equipo (la cuenta de un dueño) ve sumados los resells de todos, como las llamadas de venta", () => {
+  const e = estado([], [...cinco, resell({ id: "aj", closer: "Valentín Closer" })]);
+  const de = (closer: string | typeof TODOS) => {
+    const r = resumenDelDia([], HOY, resellsParaResumen(filasResells(e), closer, equipo as never, HOY, AHORA));
+    return r.sinCargarHoy + r.sinCargarAntes;
+  };
+  assert.equal(de(TODOS), de("Dante Closer") + de("Valentín Closer"));
+  assert.ok(de("Valentín Closer") > 0);
 });
 
 test("qué se pregunta: igual que «Cerrar la llamada»; una compra pide su venta, o que la cargue otro", () => {
