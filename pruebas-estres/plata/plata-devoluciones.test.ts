@@ -2,7 +2,7 @@ import { azar, art, cerca, congelar, devolucion, donde, mediodiaArg, miembro, pa
 import { escenarioVenta, devolucionesValidas } from "./plata-escenarios";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { calcularPyL, comisionesDelMes } from "@/lib/finanzas";
+import { calcularPyL, comisionesDelMes, movimientosDeComision } from "@/lib/finanzas";
 import {
   devolvibleDeVenta, mesDeLiquidacion, problemaDeDevolucion, reversasDeComision, reversasDelMes,
 } from "@/lib/devoluciones";
@@ -28,7 +28,7 @@ function sumasPorPersona(e: EstadoApp) {
   const sumar = (m: Map<string, number>, k: string, n: number) => m.set(k, (m.get(k) ?? 0) + n);
   const filasConDev: string[] = [];
   for (const m of mesesDe) {
-    for (const f of comisionesDelMes(e, m)) {
+    for (const f of movimientosDeComision(e, m)) {
       if (f.devolucionId) {
         filasConDev.push(f.devolucionId);
         sumar(revertido, `closer:${f.closerId ?? "sin"}`, -f.comisionCloser);

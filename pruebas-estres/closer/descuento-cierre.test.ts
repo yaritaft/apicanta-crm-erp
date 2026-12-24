@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { descuentoDesde, diaSinCierreDe, hoyDeNegocio, reglaDeCierre, strikesDe, ventasSinCierre } from "@/lib/cierre-del-dia";
-import { calcularPyL, comisionesDelMes, comisionesPorCloser } from "@/lib/finanzas";
+import { calcularPyL, comisionesDelMes, comisionesPorCloser, movimientosDeComision } from "@/lib/finanzas";
 import { calcularLiquidacion, liquidacionVacia, rangoDePeriodo } from "@/lib/honorarios";
 import { reversasDeComision } from "@/lib/devoluciones";
 import { metricasDeWebinar } from "@/lib/webinar";
@@ -127,7 +127,7 @@ test("PRENDIDO: lo que se descuenta es exactamente la comisión del closer de es
     const sin = sinCierreOraculo(on);
     for (const m of rangos) {
       /* Las filas de devolución se prueban aparte: con el descuento, la del closer que no cobró esa venta desaparece (no hay nada que revertirle). */
-      const a = comisionesDelMes(off, m).filter((c) => !c.devolucionId), b = comisionesDelMes(on, m).filter((c) => !c.devolucionId);
+      const a = movimientosDeComision(off, m).filter((c) => !c.devolucionId), b = movimientosDeComision(on, m).filter((c) => !c.devolucionId);
       assert.equal(a.length, b.length, "las mismas filas");
       for (let i = 0; i < a.length; i++) {
         const x = a[i], y = b[i];

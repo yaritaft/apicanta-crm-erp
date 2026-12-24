@@ -89,15 +89,94 @@ export function estadoSegunLoCubierto(c: Pick<Cuota, "estado" | "monto">, cubier
   return cubierto >= c.monto - 0.01 ? "pagada" : "pendiente";
 }
 
+/* ---------- Lo devuelto que no es un cobro ----------
+   La regla de arriba es para saber cuánto falta cobrar. Esta es su par para
+   mostrar cuánto se COBRÓ de una venta: si la plata salió y volvió a entrar,
+   los cobros la tienen contada dos veces y la devolución aparte; en el
+   detalle de comisiones una venta de 1.000 decía 1.900 (Finanzas, 23/12).
+
+   No alcanza con la marca: una venta vieja, o una cargada por otro camino,
+   no la tiene. Los números lo dicen solos: si la venta (o una cuota) quedó
+   cobrada DE MÁS por al menos lo devuelto, esa devolución sólo sacó lo que
+   sobraba. En una devolución de verdad no sobra nada y no entra. */
+
+type BaseDeCobros = Pick<EstadoApp, "ventas" | "cuotas" | "pagos"> & { devoluciones?: readonly Devolucion[] };
+
+/** Las devoluciones confirmadas cuyo monto no es un cobro de la venta: se volvió a pagar (marcada o no), o era plata de más. Se restan de «lo
+ *  cobrado» en vez de mostrarse aparte. La caja y el P&L no la usan: ahí las dos salidas y las dos entradas existieron. */
+export function devolucionesDeCobrosDeMas(e: BaseDeCobros): Set<ID> {
+  const out = new Set<ID>();
+  const porVenta = new Map<ID, Devolucion[]>();
+  for (const d of e.devoluciones ?? []) {
+    if (!confirmada(d) || !d.ventaId) continue;
+    const xs = porVenta.get(d.ventaId);
+    if (xs) xs.push(d); else porVenta.set(d.ventaId, [d]);
+  }
+  if (porVenta.size === 0) return out;
+
+  const cuotasDe = new Map<ID, Cuota[]>();
+  const conDevolucion = new Set<ID>();
+  for (const c of e.cuotas) {
+    if (!porVenta.has(c.ventaId)) continue;
+    const xs = cuotasDe.get(c.ventaId);
+    if (xs) xs.push(c); else cuotasDe.set(c.ventaId, [c]);
+    conDevolucion.add(c.id);
+  }
+  const pagado = new Map<ID, number>();
+  for (const p of e.pagos) if (conDevolucion.has(p.cuotaId)) pagado.set(p.cuotaId, (pagado.get(p.cuotaId) ?? 0) + p.monto);
+
+  for (const v of e.ventas) {
+    const devs = porVenta.get(v.id);
+    if (!devs) continue;
+    let total = 0, sobraEnCuotas = 0;
+    for (const c of cuotasDe.get(v.id) ?? []) {
+      const x = pagado.get(c.id) ?? 0;
+      total += x;
+      sobraEnCuotas += Math.max(0, x - c.monto);
+    }
+    let sobra = r2(Math.max(sobraEnCuotas, total - v.precioAcordado, 0));
+    /* Primero las marcadas (ya sabemos que se volvieron a pagar) y después las demás, en orden. */
+    const enOrden = [...devs].sort((a, b) => Number(Boolean(vuelveAPagarDe(b))) - Number(Boolean(vuelveAPagarDe(a))) || Date.parse(a.fecha) - Date.parse(b.fecha) || a.id.localeCompare(b.id));
+    for (const d of enOrden) {
+      if (!vuelveAPagarDe(d) && sobra < d.monto - 0.01) continue;
+      out.add(d.id);
+      sobra = r2(sobra - d.monto);
+    }
+  }
+  return out;
+}
+
+/** Lo que dicen las pantallas junto a un «cobrado» al que ya se le restó lo devuelto. Con el monto ya escrito en la moneda de la pantalla. */
+export const notaDeLoDevuelto = (monto: string, enLinea = false) => `${enLinea ? "ya" : "Ya"} sin ${monto} que se devolvieron`;
+
+/** Los cobros que esas devoluciones devolvieron, cuando la pasarela dijo cuál fue: para señalarlos en las listas cobro por cobro. */
+export function cobrosDevueltos(e: BaseDeCobros & { movimientos?: readonly Movimiento[] }, devoluciones: ReadonlySet<ID>): Set<ID> {
+  const out = new Set<ID>();
+  for (const d of e.devoluciones ?? []) {
+    if (!devoluciones.has(d.id)) continue;
+    const refs = referenciasDevueltas(d);
+    if (refs.length === 0) continue;
+    const movs = new Set((e.movimientos ?? []).filter((m) => (!d.proveedor || m.proveedor === d.proveedor) && refs.includes(m.referencia)).map((m) => m.id));
+    const p = e.pagos.find((x) => (x.movimientoId && movs.has(x.movimientoId)) || (x.referencia && refs.includes(x.referencia)));
+    if (p) out.add(p.id);
+  }
+  return out;
+}
+
 /* ---------- Qué cuota se vuelve a deber ---------- */
 
 type Base = Pick<EstadoApp, "ventas" | "cuotas" | "pagos" | "movimientos"> & { devoluciones?: Devolucion[] };
 
-/* El cobro que se devolvió, si la pasarela lo dijo (Whop y Stripe mandan la referencia del pago). */
-function cobroDevuelto(e: Base, d: Devolucion): Movimiento | undefined {
-  const refs = Array.isArray(d.extra?.referenciasCobro)
+/* Las referencias del cobro que se devolvió, si la pasarela las dijo (Whop y Stripe las mandan). */
+function referenciasDevueltas(d: Pick<Devolucion, "extra">): string[] {
+  return Array.isArray(d.extra?.referenciasCobro)
     ? (d.extra.referenciasCobro as unknown[]).filter((x): x is string => typeof x === "string" && x.length > 0)
     : [];
+}
+
+/* El cobro que se devolvió, como lo trajo la pasarela. */
+function cobroDevuelto(e: Base, d: Devolucion): Movimiento | undefined {
+  const refs = referenciasDevueltas(d);
   if (refs.length === 0) return undefined;
   return (e.movimientos ?? []).find((m) => (!d.proveedor || m.proveedor === d.proveedor) && refs.includes(m.referencia));
 }

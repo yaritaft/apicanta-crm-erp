@@ -29,6 +29,7 @@ import { propuestasPendientes } from "@/lib/reembolsos";
 import { cuantosFaltan } from "@/lib/gastos-recurrentes";
 import { acciones, useEstado } from "@/lib/store";
 import { fechaLarga, money, num, tasaTexto } from "@/lib/format";
+import { notaDeLoDevuelto } from "@/lib/vuelve-a-pagar";
 import { rangoDeFechas } from "@/lib/metricas";
 import { diaDeNegocio } from "@/lib/dia-negocio";
 import { atrasoDeCuota } from "@/lib/tolerancia-de-pago";
@@ -440,7 +441,7 @@ export function DetalleVista({ embebido = false, seccion: seccionFija, rangoFijo
                     return (
                       <span style={{ display: "block", minWidth: 0 }}>
                         <span style={{ display: "block" }}>{v?.contactoNombre ?? "—"}</span>
-                        <span className="t-sm t-subtle" style={{ display: "block", fontWeight: 400 }}>{c.closerNombre}{c.heredadaDe ? ` (cuotas heredadas de ${c.heredadaDe})` : ""} · {e.productos.find((x) => x.id === c.productoId)?.nombre ?? "—"}</span>
+                        <span className="t-sm t-subtle" style={{ display: "block", fontWeight: 400 }}>{c.closerNombre}{c.heredadaDe ? ` (cuotas heredadas de ${c.heredadaDe})` : ""} · {e.productos.find((x) => x.id === c.productoId)?.nombre ?? "—"}{c.devueltoRestado ? ` · ${notaDeLoDevuelto(M(c.devueltoRestado), true)}` : ""}</span>
                       </span>
                     );
                   },

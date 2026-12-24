@@ -7,6 +7,7 @@ import type {
 import type { RangoMes } from "./metricas";
 import { calcularPyL, closerDeCuota, cobraEnFecha, costosDelMes, pagosDelMes, parteMarketing, tasaDeComision, ventasDelMes } from "./finanzas";
 import { comisionaLoCobrado, comprobanteRechazado } from "./comision";
+import { cobrosDevueltos, devolucionesDeCobrosDeMas } from "./vuelve-a-pagar";
 import { esPeriodo, finDelDia, moverPeriodo, nombrePeriodo, periodoDe, rangoDePeriodo } from "./periodos";
 import { aMonedaBase, categoriaDe, normalizar } from "./gastos";
 import { totalMarcados } from "./pagos-equipo";
@@ -590,6 +591,8 @@ interface Contexto {
   /* Las ventas de un día sin cierre cargado ese mismo día: vacío con el
      interruptor apagado (lib/cierre-del-dia.ts). */
   sinCierre: ReadonlySet<ID>;
+  /* Los cobros que la pasarela devolvió y se volvieron a hacer (lib/vuelve-a-pagar.ts): se señalan en las listas cobro por cobro. */
+  devueltos: ReadonlySet<ID>;
   /* «Cuota 2 de 3» de cada cuota, para la lista completa de cobros. */
   cuotaTexto: Map<ID, string>;
   /* Hasta qué día cuenta lo que se mide (cobros, ventas, llamadas, profit): el último instante de ese día. Null:
@@ -613,7 +616,7 @@ function armarContexto(e: EstadoApp, rango: RangoMes, tc: number, corte: Date | 
   }
   return {
     e, rango, base: e.ajustes.monedaBase, tc, ventaDeCuota, closerDeCuota: closerDe,
-    equipo: new Map(e.equipo.map((m) => [m.id, m] as const)), ventas, sinCierre: ventasSinCierre(e), cuotaTexto, corte,
+    equipo: new Map(e.equipo.map((m) => [m.id, m] as const)), ventas, sinCierre: ventasSinCierre(e), devueltos: cobrosDevueltos(e, devolucionesDeCobrosDeMas(e)), cuotaTexto, corte,
   };
 }
 
@@ -839,6 +842,7 @@ type DescuentoProfit = { nombre: string; monto: number };
 
 /* Los nombres que lleva la lista de cobros y de ventas del desglose. */
 const nombresDeLista = (cx: Contexto) => ({
+  nota: (p: Pago) => (cx.devueltos.has(p.id) ? "Este cobro se devolvió" : undefined),
   servicio: (id?: ID) => (id ? cx.e.productos.find((p) => p.id === id)?.nombre : undefined),
   procesador: (id?: ID) => (id ? cx.e.procesadores.find((p) => p.id === id)?.nombre : undefined),
   cuota: (id?: ID) => (id ? cx.cuotaTexto.get(id) : undefined),

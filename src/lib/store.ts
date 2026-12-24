@@ -4352,7 +4352,8 @@ export const acciones = {
     const cuota = elegida.cuota;
     const venta = e.ventas.find((v) => v.id === d.ventaId);
     const por = nombreDeQuien(e, quienSoy(e));
-    const nueva: Devolucion = { ...d, extra: { ...(d.extra ?? {}), [MARCA_VUELVE_A_PAGAR]: { cuotaId: cuota.id, en: ahora(), por } } };
+    /* Al closer se le descuenta lo devuelto: el pago nuevo le comisiona, y sin el descuento cobraría dos veces por la misma plata. */
+    const nueva: Devolucion = { ...d, noDescontarAlCloser: false, extra: { ...(d.extra ?? {}), [MARCA_VUELVE_A_PAGAR]: { cuotaId: cuota.id, en: ahora(), por } } };
     const devoluciones = (e.devoluciones ?? []).map((x) => (x.id === d.id ? nueva : x));
     const estado = estadoSegunLoCubierto(cuota, cubiertoDeCuota(cuota.id, e.pagos, devoluciones));
     const cuotaNueva: Cuota | undefined = estado !== cuota.estado ? { ...cuota, estado } : undefined;
@@ -4360,7 +4361,7 @@ export const acciones = {
     const quien = venta?.contactoNombre ?? "el cliente";
     const { lista, nuevo } = registrar(
       e, "transaccion", venta?.id ?? d.id, quien, "actualizo",
-      `La devolución de ${Math.round(d.monto).toLocaleString("es-AR")} ${d.moneda} de ${quien} fue para volver a pagar: ${nombreCuota} se vuelve a deber y el pago nuevo se ata ahí.`,
+      `La devolución de ${Math.round(d.monto).toLocaleString("es-AR")} ${d.moneda} de ${quien} fue para volver a pagar: ${nombreCuota} se vuelve a deber y el pago nuevo se ata ahí.${d.noDescontarAlCloser ? " Al closer se le descuenta lo devuelto: cobra por el pago nuevo." : ""}`,
     );
     guardar({
       ...e, devoluciones, actividad: lista,

@@ -12,6 +12,7 @@ import { personaDe } from "@/lib/persona";
 import { diaDeNegocio } from "@/lib/dia-negocio";
 import { hoyDeNegocio } from "@/lib/cierre-del-dia";
 import { closerDeCuota } from "@/lib/comision";
+import { notaDeLoDevuelto } from "@/lib/vuelve-a-pagar";
 import { esIncobrable, motivoIncobrable } from "@/lib/cuota-incobrable";
 import type { MiPanel as Datos } from "@/lib/mi-panel";
 import type { EstadoApp } from "@/lib/types";
@@ -51,6 +52,7 @@ export function DetalleComisiones({ datos, e, comoOtro, esDueno, onCerrar }: { d
                   <span style={{ minWidth: 0 }}>
                     <button type="button" className="link" onClick={() => venta && (onCerrar(), abrirFicha(venta.id, "ventas", { venta: venta.id }))}>{venta?.contactoNombre ?? "—"}</button>
                     {c.heredadaDe && <span className="t-sm t-subtle"> · cuota heredada de {c.heredadaDe}</span>}
+                    {c.devueltoRestado ? <span className="t-sm t-subtle" style={{ display: "block" }}>{notaDeLoDevuelto(money(c.devueltoRestado, "USD", 2))}</span> : null}
                   </span>
                   <span className="t-muted">{productoDe(c.productoId)}</span>
                   <span className="mp-det__der">{money(c.cobradoEnMes, "USD", 2)}</span>

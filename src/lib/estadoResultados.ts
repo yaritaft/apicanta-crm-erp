@@ -1,4 +1,5 @@
 import { fechaLarga, pct, tasaTexto } from "./format";
+import { notaDeLoDevuelto } from "./vuelve-a-pagar";
 import {
   comisionesDelDirector, comisionesPorCloser, costosDelMes, devolucionesDelMes, esComisionDeDirectorCargada, feesPorProcesador, gastosPorCategoriaDetalle,
   ingresosPorCliente, type IngresoCliente, type PyL,
@@ -152,7 +153,7 @@ export function armarEstadoResultados(
           ? `Se revierte lo que se le comisionó (${tasaTexto(c.tasaCloser)} de ${M(-c.netoProcesador, 2)} neto de procesador, la parte devuelta el ${fechaLarga(devolucion(c.devolucionId)?.fecha)})${servicioDe(c.productoId)}`
           : c.sinComision
           ? `${M(c.cobradoEnMes, 2)} cobrado · sin comisión`
-          : `${tasaTexto(c.tasaCloser)} de ${M(c.netoProcesador, 2)} neto de procesador (${M(c.cobradoEnMes, 2)} cobrado)${servicioDe(c.productoId)}${c.heredadaDe ? ` · cuotas heredadas de ${c.heredadaDe}` : ""}${c.descuentoCierre ? ` · no se paga: día sin cierre cargado ese mismo día (−${M(c.descuentoCierre, 2)})` : ""}${c.porRechazo ? ` · sin ${c.porRechazo.cobros === 1 ? "1 cobro" : `${c.porRechazo.cobros} cobros`} con el comprobante rechazado (${M(c.porRechazo.comision, 2)} que se pagan al corregirlo)` : ""}`,
+          : `${tasaTexto(c.tasaCloser)} de ${M(c.netoProcesador, 2)} neto de procesador (${M(c.cobradoEnMes, 2)} cobrado)${c.devueltoRestado ? ` · ${notaDeLoDevuelto(M(c.devueltoRestado, 2), true)}` : ""}${servicioDe(c.productoId)}${c.heredadaDe ? ` · cuotas heredadas de ${c.heredadaDe}` : ""}${c.descuentoCierre ? ` · no se paga: día sin cierre cargado ese mismo día (−${M(c.descuentoCierre, 2)})` : ""}${c.porRechazo ? ` · sin ${c.porRechazo.cobros === 1 ? "1 cobro" : `${c.porRechazo.cobros} cobros`} con el comprobante rechazado (${M(c.porRechazo.comision, 2)} que se pagan al corregirlo)` : ""}`,
         cc: -c.comisionCloser, rev: -c.comisionCloser, href: hrefVenta(c.ventaId),
       })),
     })),
@@ -177,7 +178,7 @@ export function armarEstadoResultados(
         titulo: c.devolucionId ? `Devolución de ${ventaDe(c.ventaId)?.contactoNombre ?? "una venta"}` : ventaDe(c.ventaId)?.contactoNombre ?? "Venta",
         sub: c.devolucionId
           ? `${d?.nombre ?? "Director"} · se revierte lo que se le comisionó (${tasaTexto(c.tasaDirector)} de lo cobrado neto de procesador, la parte devuelta el ${fechaLarga(devolucion(c.devolucionId)?.fecha)})${servicioDe(c.productoId)}`
-          : `${d?.nombre ?? "Director"} · ${tasaTexto(c.tasaDirector)} de ${M(c.netoProcesador, 2)} neto de procesador${servicioDe(c.productoId)}`,
+          : `${d?.nombre ?? "Director"} · ${tasaTexto(c.tasaDirector)} de ${M(c.netoProcesador, 2)} neto de procesador${c.devueltoRestado ? ` · ${notaDeLoDevuelto(M(c.devueltoRestado, 2), true)}` : ""}${servicioDe(c.productoId)}`,
         cc: -c.comisionDirector, rev: -c.comisionDirector, href: hrefVenta(c.ventaId),
       };
     })],

@@ -203,6 +203,7 @@ function ListaDeLoQueEntro({ lista }: { lista: ListaDesglose }) {
             {[x.servicio, cobros ? x.procesador : undefined, x.cuota, completa && x.ventaFecha ? `venta del ${fecha(x.ventaFecha)}` : undefined].filter(Boolean).join(" · ")}
           </span>
         )}
+        {x.nota && <span className="liq-lista__sub">{x.nota}</span>}
         {x.motivo && <span className="liq-lista__cambio" data-sale={x.monto < 0 ? true : undefined}>{x.motivo}</span>}
       </td>
       {conQuien && <td className="liq-lista__txt">{x.closer ?? "—"}</td>}

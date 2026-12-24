@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { calcularLiquidacion, liquidacionVacia } from "@/lib/honorarios";
 import { evaluarPasos, resultadoDelDesglose } from "@/lib/desglose";
-import { calcularPyL, comisionesDelMes, cashCollected, pagosDelMes } from "@/lib/finanzas";
+import { calcularPyL, comisionesDelMes, movimientosDeComision, cashCollected, pagosDelMes, type ComisionVenta } from "@/lib/finanzas";
 import { devolucionesDelMes, reversasDeComision } from "@/lib/devoluciones";
 import { rangoDePeriodo } from "@/lib/periodos";
 import type { Devolucion, EstadoApp, Liquidacion, Pago, ResultadoLiquidacion, Venta } from "@/lib/types";
@@ -111,7 +111,7 @@ const cerrar = (e: EstadoApp, periodo: string): Liquidacion => {
 };
 
 test("200 escenarios al azar: la liquidación y Finanzas dicen lo mismo de las devoluciones, y todo cierra", () => {
-  let renglones = 0, conDevolucion = 0, conDeuda = 0, conArrastre = 0, escenariosConDev = 0, netas = 0;
+  let renglones = 0, conDevolucion = 0, conDeuda = 0, conArrastre = 0, escenariosConDev = 0, netas = 0, juntadas = 0;
   for (let semilla = 1; semilla <= 200; semilla++) {
     const e0 = escenario(semilla);
     const donde = `semilla ${semilla}`;
@@ -161,7 +161,27 @@ test("200 escenarios al azar: la liquidación y Finanzas dicen lo mismo de las d
     }
     const enFinanzas = new Map<string, number>();
     for (const periodo of MESES) {
-      for (const f of comisionesDelMes(e, rangoDePeriodo(periodo))) {
+      /* Lo que se muestra junta cobros repetidos en la fila de la venta: la comisión de cada persona, ni un centavo distinta. */
+      const crudas = movimientosDeComision(e, rangoDePeriodo(periodo)), vistas = comisionesDelMes(e, rangoDePeriodo(periodo));
+      const porPersona = (fs: ComisionVenta[]) => {
+        const s = new Map<string, number>();
+        const sumar = (k: string, n: number) => s.set(k, (s.get(k) ?? 0) + n);
+        for (const f of fs) { sumar(`closer ${f.closerId}`, f.comisionCloser); sumar(`director ${f.directorId}`, f.comisionDirector); }
+        return s;
+      };
+      const a = porPersona(crudas), b = porPersona(vistas);
+      for (const k of new Set([...a.keys(), ...b.keys()])) {
+        assert.ok(Math.abs((a.get(k) ?? 0) - (b.get(k) ?? 0)) < 1e-6, `${donde} · ${periodo} · ${k}: ${a.get(k)} contra ${b.get(k)}`);
+      }
+      /* Y cada fila de venta es la de siempre menos lo que dice haber restado; las de devolución que quedan aparte, tal cual. */
+      for (const f of vistas) {
+        const cruda = crudas.find((x) => x.id === f.id);
+        assert.ok(cruda, `${donde} · ${periodo} · fila de más: ${f.id}`);
+        assert.ok(Math.abs(f.cobradoEnMes + (f.devueltoRestado ?? 0) - cruda.cobradoEnMes) <= 0.02, `${donde} · ${periodo} · ${f.id}: ${f.cobradoEnMes} + ${f.devueltoRestado ?? 0} no es ${cruda.cobradoEnMes}`);
+        if (f.devueltoRestado) juntadas++;
+      }
+      assert.equal(vistas.filter((x) => !x.devolucionId).length, crudas.filter((x) => !x.devolucionId).length, `${donde} · ${periodo}: no se pierde ninguna venta`);
+      for (const f of crudas) {
         if (f.devolucionId) enFinanzas.set(f.devolucionId, r2((enFinanzas.get(f.devolucionId) ?? 0) + f.comisionCloser + f.comisionDirector));
       }
     }
@@ -223,9 +243,10 @@ test("200 escenarios al azar: la liquidación y Finanzas dicen lo mismo de las d
   /* Que el azar haya tocado de todo: si esto falla, el generador dejó de estresar algo. */
   assert.ok(renglones > 1000, `renglones ${renglones}`);
   assert.ok(escenariosConDev > 120, `escenarios con devoluciones ${escenariosConDev}`);
+  assert.ok(juntadas > 0, "ningún escenario juntó un cobro repetido: el control de arriba no estaría probando nada");
   assert.ok(conDevolucion > 100, `líneas de devolución ${conDevolucion}`);
   assert.ok(conDeuda > 5, `con deuda ${conDeuda}`);
   assert.ok(conArrastre > 10, `con arrastre ${conArrastre}`);
   assert.ok(netas > 100, `meses con plata devuelta ${netas}`);
-  console.log(`  (renglones ${renglones}, de devolución ${conDevolucion}, de deuda ${conArrastre}, personas con deuda ${conDeuda}, meses con devoluciones ${netas})`);
+  console.log(`  (renglones ${renglones}, de devolución ${conDevolucion}, de deuda ${conArrastre}, personas con deuda ${conDeuda}, meses con devoluciones ${netas}, renglones juntados ${juntadas})`);
 });

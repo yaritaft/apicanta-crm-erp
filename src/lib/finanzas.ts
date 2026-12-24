@@ -14,7 +14,7 @@ import { rangoDePeriodo } from "./periodos";
 export { cobraDirector, cobraEnFecha, closerDeCuota, tasaDeComision, tasaDeSetterEnVenta };
 export { devolucionesDelMes, totalDevuelto };
 import { descuentaPorCierre, ventasSinCierre } from "./cierre-del-dia";
-import { devueltoParaVolverAPagar, cubiertoPorCuota } from "./vuelve-a-pagar";
+import { devueltoParaVolverAPagar, cubiertoPorCuota, devolucionesDeCobrosDeMas } from "./vuelve-a-pagar";
 
 /* ==================================================================
    El P&L de Yari, calculado igual que en su planilla.
@@ -142,23 +142,32 @@ export interface ComisionVenta {
   /* Si esta fila es lo que se revierte por una devolución: sus montos van en
      negativo (lo comisionado que se descuenta). */
   devolucionId?: string;
+  /* Lo devuelto que ya está restado de «cobrado», neto, comisión de esta fila: un cobro que se devolvió y se volvió a pagar (o de más) no es
+     un cobro aparte (lib/vuelve-a-pagar.ts, devolucionesDeCobrosDeMas). */
+  devueltoRestado?: number;
 }
 
 /* Lo que se revierte de una devolución, como filas de comisión en negativo
    (una por closer, con la parte del director en la primera). Las mismas
-   cuentas de lib/devoluciones.ts que usa la liquidación. */
-function filasDeReversa(r: Reversa): ComisionVenta[] {
+   cuentas de lib/devoluciones.ts que usa la liquidación. Con `todas`, también
+   las que no revierten comisión: igual cambian lo cobrado de la venta. */
+function filasDeReversa(r: Reversa, todas = false): ComisionVenta[] {
   const closers = r.partes.filter((x) => x.rol === "closer");
   const director = r.partes.find((x) => x.rol === "director");
   const filas: ComisionVenta[] = [];
+  /* Lo cobrado y lo neto que se devolvieron: lo de la devolución, repartido entre los closers según lo que cobró cada uno. No lo cobrado
+     hasta ese día por `r.parte`: con una segunda devolución esa cuenta daba más de lo devuelto. */
+  const cobradoDeTodos = closers.reduce((a, c) => a + c.cobrado, 0);
+  const suParte = (cobrado: number) => (cobradoDeTodos > 0 ? cobrado / cobradoDeTodos : 1 / Math.max(closers.length, 1));
+  const delNeto = r.cobradoVenta > 0 ? r.devuelto / r.cobradoVenta : 0;
   closers.forEach((c, i) => {
     const conDirector = i === 0 && director;
     const reversaDirector = conDirector ? director.reversa : 0;
-    if (c.reversa === 0 && reversaDirector === 0) return;
+    if (!todas && c.reversa === 0 && reversaDirector === 0) return;
     filas.push({
       id: `dev:${r.devolucion.id}:${c.miembroId ?? "sin"}`,
       ventaId: r.venta.id, productoId: r.venta.productoId,
-      cobradoEnMes: -(c.cobrado * r.parte), netoProcesador: -(c.neto * r.parte),
+      cobradoEnMes: -(r.devuelto * suParte(c.cobrado)), netoProcesador: -(c.neto * delNeto),
       closerId: c.miembroId, closerNombre: c.nombre,
       tasaCloser: c.tasa, comisionCloser: -c.reversa,
       directorId: conDirector ? director.miembroId : r.venta.directorId,
@@ -171,7 +180,7 @@ function filasDeReversa(r: Reversa): ComisionVenta[] {
   if (closers.length === 0 && director && director.reversa !== 0) {
     filas.push({
       id: `dev:${r.devolucion.id}:dir`, ventaId: r.venta.id, productoId: r.venta.productoId,
-      cobradoEnMes: -(director.cobrado * r.parte), netoProcesador: -(director.neto * r.parte),
+      cobradoEnMes: -r.devuelto, netoProcesador: -(director.neto * delNeto),
       closerNombre: "Sin asignar", tasaCloser: 0, comisionCloser: 0,
       directorId: director.miembroId, tasaDirector: director.tasa, comisionDirector: -director.reversa,
       sinComision: false, devolucionId: r.devolucion.id,
@@ -180,7 +189,9 @@ function filasDeReversa(r: Reversa): ComisionVenta[] {
   return filas;
 }
 
-export function comisionesDelMes(e: EstadoApp, m: RangoMes): ComisionVenta[] {
+/** Cada venta por lo cobrado en el período y cada devolución aparte, en
+ *  negativo: la cuenta como pasó. Para mostrarla está comisionesDelMes. */
+export function movimientosDeComision(e: EstadoApp, m: RangoMes): ComisionVenta[] {
   const out: ComisionVenta[] = [];
 
   /* Los pagos del período agrupados por venta, de una pasada. Buscarlos venta
@@ -274,6 +285,44 @@ export function comisionesDelMes(e: EstadoApp, m: RangoMes): ComisionVenta[] {
   for (const r of reversasDelMes(e, m)) out.push(...filasDeReversa(r));
   return out;
 }
+
+/** La comisión venta por venta, tal como se le muestra a cualquiera: un cobro
+ *  que se devolvió y se volvió a pagar (o que estaba de más) no es una venta
+ *  aparte, así que se resta en la fila de la venta y ésta dice lo que de
+ *  verdad se cobró. Una devolución de verdad sigue apareciendo aparte, en
+ *  negativo. Los totales son los de movimientosDeComision, ni un centavo más:
+ *  toda pantalla usa ésta; la otra es para controlar cada devolución. */
+export function comisionesDelMes(e: EstadoApp, m: RangoMes): ComisionVenta[] {
+  const filas = movimientosDeComision(e, m);
+  if (!filas.some((x) => x.devolucionId)) return filas;
+  const deMas = devolucionesDeCobrosDeMas(e);
+  const repetidas = reversasDelMes(e, m).filter((r) => deMas.has(r.devolucion.id));
+  if (repetidas.length === 0) return filas;
+  const out = filas.filter((x) => !x.devolucionId || !deMas.has(x.devolucionId));
+  for (const r of repetidas) {
+    /* Con todas las partes, también las que no revierten comisión: igual cambian lo cobrado de la venta. */
+    for (const fila of filasDeReversa(r, true)) {
+      const i = out.findIndex((x) => !x.devolucionId && x.ventaId === fila.ventaId && x.closerId === fila.closerId);
+      if (i >= 0) out[i] = restarDeLaVenta(out[i], fila);
+      /* Sin fila de la venta en el período (el cobro fue de otro mes), la devolución se ve aparte, como siempre. */
+      else if (fila.comisionCloser !== 0 || fila.comisionDirector !== 0) out.push(fila);
+    }
+  }
+  return out;
+}
+
+/* Lo que queda de restar dos números iguales es cero, no 0,0000000001. */
+const sinRuido = (n: number) => (Math.abs(n) < 1e-9 ? 0 : n);
+
+/* La fila de la venta menos la de la devolución (que viene en negativo). */
+const restarDeLaVenta = (venta: ComisionVenta, dev: ComisionVenta): ComisionVenta => ({
+  ...venta,
+  devueltoRestado: Math.round(((venta.devueltoRestado ?? 0) - dev.cobradoEnMes) * 100) / 100,
+  cobradoEnMes: sinRuido(venta.cobradoEnMes + dev.cobradoEnMes),
+  netoProcesador: sinRuido(venta.netoProcesador + dev.netoProcesador),
+  comisionCloser: sinRuido(venta.comisionCloser + dev.comisionCloser),
+  comisionDirector: sinRuido(venta.comisionDirector + dev.comisionDirector),
+});
 
 export function totalComisiones(cs: ComisionVenta[]) {
   return {

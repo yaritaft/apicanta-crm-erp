@@ -4,6 +4,7 @@ import type { ComisionVenta, CuotaVencida } from "./finanzas";
 import { filasMeta } from "./metricas";
 import { evaluarAgenda } from "./calificacion";
 import { fecha, money, num, relativo } from "./format";
+import { notaDeLoDevuelto } from "./vuelve-a-pagar";
 import { CANCELADA, CON_CIERRE, estadoVisible, HECHA, NO_SE_PRESENTO, POR_VENIR, REPROGRAMO, SIN_CARGAR, SIN_CIERRE } from "./estados";
 
 /* ==================================================================
@@ -179,7 +180,7 @@ export function deComisiones(c: Contexto, comisiones: ComisionVenta[], quien: "c
         id: `${x.id}_${quien}`, titulo: nombre(x), valor: plata(c, monto(x)),
         detalle: x.devolucionId
           ? `Devolución de ${c.ix.ventaPorId.get(x.ventaId)?.contactoNombre ?? "—"}: se revierte lo que se le comisionó`
-          : `Venta de ${c.ix.ventaPorId.get(x.ventaId)?.contactoNombre ?? "—"} · cobrado ${plata(c, x.cobradoEnMes)}`,
+          : `Venta de ${c.ix.ventaPorId.get(x.ventaId)?.contactoNombre ?? "—"} · cobrado ${plata(c, x.cobradoEnMes)}${x.devueltoRestado ? ` · ${notaDeLoDevuelto(plata(c, x.devueltoRestado), true)}` : ""}`,
         ficha: { id: x.ventaId, vista: "ventas" as const, venta: x.ventaId },
         ...(x.devolucionId ? { marca: { texto: "Devolución", variante: "danger" as const } } : {}),
       })),

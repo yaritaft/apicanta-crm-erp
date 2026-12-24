@@ -150,7 +150,8 @@ function Formulario({ pedido }: { pedido: PedidoDevolucion }) {
   const [vuelveAPagar, setVuelveAPagarElegido] = useState(false);
   const setVuelveAPagar = (v: boolean) => {
     setVuelveAPagarElegido(v);
-    if (v) { setBajaElegida(false); setQuitarAccesos(false); setMarcarLlamada(false); }
+    /* Si vuelve a pagar, al closer se le descuenta lo devuelto: va a cobrar por el pago nuevo, y sin el descuento cobraría dos veces. */
+    if (v) { setBajaElegida(false); setQuitarAccesos(false); setMarcarLlamada(false); setNoDescontar(false); }
   };
   const [motivo, setMotivo] = useState(base?.motivo ?? "");
   const [notas, setNotas] = useState(base?.notas ?? "");
@@ -619,7 +620,7 @@ function Formulario({ pedido }: { pedido: PedidoDevolucion }) {
                   <div className="t-strong">Va a volver a pagar lo mismo</div>
                   <div className="t-sm t-subtle">
                     Pidió la devolución para pagar de otra forma (otra tarjeta, otro medio). {nombreQueVuelve[0].toUpperCase()}{nombreQueVuelve.slice(1)} vuelve
-                    a quedar por cobrar y el pago nuevo se ata ahí. No se da de baja ni se le sacan los accesos.
+                    a quedar por cobrar y el pago nuevo se ata ahí. No se da de baja ni se le sacan los accesos. Al closer se le descuenta lo devuelto y cobra por el pago nuevo.
                   </div>
                 </div>
                 <Switch checked={vuelveAPagar} onChange={setVuelveAPagar} etiqueta="Va a volver a pagar" />

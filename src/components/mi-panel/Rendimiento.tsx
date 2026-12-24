@@ -5,6 +5,7 @@ import { Modal } from "@/components/ui/Modal";
 import { Badge } from "@/components/ui/ui";
 import { useAbrirFicha } from "@/components/ficha/abrir";
 import { fecha, fechaHora, money, num } from "@/lib/format";
+import { notaDeLoDevuelto } from "@/lib/vuelve-a-pagar";
 import { CANCELADA, CON_CIERRE, HECHA, NO_SE_PRESENTO, REPROGRAMO, SIN_CIERRE } from "@/lib/estados";
 import type { FilaTabla } from "@/lib/crm-tabla";
 import type { ComisionVenta } from "@/lib/finanzas";
@@ -82,7 +83,8 @@ function renglones(cual: Cual, datos: Datos, e: EstadoApp): Renglon[] {
   if (cual === "ventas") return datos.ventasDelRango.map(deVenta);
   return datos.comisiones.filter((c: ComisionVenta) => c.closerId === datos.miembro.id).map((c) => {
     const v = e.ventas.find((x) => x.id === c.ventaId);
-    return { clave: c.id, cuando: "", nombre: v?.contactoNombre ?? "—", ficha: c.ventaId, detalle: productoDe(c.productoId), monto: money(c.cobradoEnMes, "USD", 2) };
+    const detalle = c.devueltoRestado ? `${productoDe(c.productoId)} · ${notaDeLoDevuelto(money(c.devueltoRestado, "USD", 2), true)}` : productoDe(c.productoId);
+    return { clave: c.id, cuando: "", nombre: v?.contactoNombre ?? "—", ficha: c.ventaId, detalle, monto: money(c.cobradoEnMes, "USD", 2) };
   });
 }
 
