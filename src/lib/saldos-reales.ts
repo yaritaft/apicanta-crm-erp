@@ -170,7 +170,8 @@ export function controlarSaldos(e: EstadoApp, reales: readonly SaldoReal[], ahor
 
 /** Por qué lo disponible no es lo asentado: «Ya descuenta US$ 70.000 que están saliendo y suma US$ 925 que están entrando: el banco todavía no los
     asentó». Sin diferencia, nada. */
-export function textoDeLoDisponible(f: Pick<FilaDeControl, "real" | "disponible" | "moneda" | "pendientes">): string | undefined {
+/* `empieza`: donde la frase queda al lado de lo asentado (el Control de saldos) hay que decir de cuál de los dos números habla. */
+export function textoDeLoDisponible(f: Pick<FilaDeControl, "real" | "disponible" | "moneda" | "pendientes">, empieza: "Ya" | "Lo disponible ya" = "Ya"): string | undefined {
   if (f.disponible === undefined) return undefined;
   const M = (n: number) => money(n, f.moneda, n < 100 ? 2 : 0);
   const falta = Math.round((f.real - f.disponible) * 100) / 100;
@@ -179,7 +180,7 @@ export function textoDeLoDisponible(f: Pick<FilaDeControl, "real" | "disponible"
   const partes = Math.abs(falta - (salidas - entradas)) < TOLERANCIA_DE_SALDO
     ? [salidas >= 0.005 ? `descuenta ${M(salidas)} que están saliendo` : "", entradas >= 0.005 ? `suma ${M(entradas)} que están entrando` : ""].filter(Boolean)
     : [falta > 0 ? `descuenta ${M(falta)} que están saliendo` : `suma ${M(-falta)} que están entrando`];
-  return `Ya ${partes.join(" y ")}: el banco todavía no los asentó.`;
+  return `${empieza} ${partes.join(" y ")}: el banco todavía no los asentó.`;
 }
 
 /* ---------- ¿Lo que el banco tiene en camino explica la diferencia? ---------- */

@@ -409,7 +409,7 @@ function ControlDeSaldosCard({ e, lectura, onArquear }: { e: EstadoApp; lectura:
                 <span role="cell" className="t-strong">{f.nombre}<span className="t-sm t-subtle"> · {f.fuente}</span></span>
                 <span role="cell" className="cs-num t-num" title={f.nota}>
                   {money(f.real, f.moneda)}
-                  {f.disponible !== undefined && <span className="cs-disponible" title={textoDeLoDisponible(f)}>{money(f.disponible, f.moneda)} disponible</span>}
+                  {f.disponible !== undefined && <span className="cs-disponible" title={textoDeLoDisponible(f, "Lo disponible ya")}>{money(f.disponible, f.moneda)} disponible</span>}
                 </span>
                 <span role="cell" className="cs-num t-num t-muted">{f.esperado !== undefined ? money(f.esperado, f.moneda) : "—"}</span>
                 <span role="cell" className="cs-num t-num cs-dif">
@@ -423,7 +423,7 @@ function ControlDeSaldosCard({ e, lectura, onArquear }: { e: EstadoApp; lectura:
                 </span>
                 {/* Si lo que está en camino ya explica la diferencia, la frase lo dice con sus montos: la nota (que repite lo mismo) queda en el globito del saldo. */}
                 <span role="cell" className="t-sm t-muted">
-                  {quePasa(f)}{f.lectura !== "da-con-pendientes" ? ` ${f.nota ?? textoDeLoDisponible(f) ?? ""}` : ""}
+                  {quePasa(f)}{f.lectura !== "da-con-pendientes" ? ` ${f.nota ?? textoDeLoDisponible(f, "Lo disponible ya") ?? ""}` : ""}
                   {cuentaConMovimientos(f.cuentaId) && (
                     <> <button type="button" className="link" onClick={() => setVerCuenta(f.cuentaId)}>Ver qué pasó en la cuenta</button></>
                   )}

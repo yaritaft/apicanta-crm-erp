@@ -424,6 +424,7 @@ test("de punta a punta: la pantalla de Saldos muestra lo mismo que el banco, y c
     assert.equal(c.saldo, 8187.7);
     assert.equal(v.porOrigen.real, 8187.7);
     assert.equal(c.control!.lectura, "da", "lo asentado sigue dando con el arqueo de anoche");
+    assert.match(textoDeLoDisponible(c.control!, "Lo disponible ya")!, /^Lo disponible ya descuenta US\$\s*70\.000/);
     assert.match(textoDeLoDisponible(c.control!)!, /^Ya descuenta US\$\s*70\.000 que están saliendo y suma US\$\s*925 que están entrando: el banco todavía no los asentó\.$/);
     assert.equal(v.contraLaCaja!.sinAsentar, -69074.8);
     assert.ok(Math.abs(v.contraLaCaja!.resto) < 0.01, "la cuenta contra la Caja sigue cerrando");
