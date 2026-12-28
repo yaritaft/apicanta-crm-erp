@@ -3,9 +3,11 @@ import assert from "node:assert/strict";
 import { armarFilas, parsearPegado } from "@/lib/gastos-masivos";
 import { refDeBofa } from "@/lib/gastos-bofa";
 import { cruzarConLaApp } from "@/lib/movimientos-del-banco";
-import { filasBofaDePlaid, gastosAutomaticos, idDeGastoDeBanco, movimientosDelBancoDePlaid, type PlaidCuenta, type PlaidTransaccion } from "@/lib/plaid";
+import { filasBofaDePlaid, gastosAutomaticos, idDeGastoDeBanco, movimientosDelBancoDePlaid, saldoDeLasCuentas, type PlaidCuenta, type PlaidTransaccion } from "@/lib/plaid";
 import { cargarGastosDelBanco, conexion, crearLinkToken, desconectar, guardarConexion, movimientosDeBofa, saldoDeBofa, sinElPermiso, transaccionesDe } from "@/lib/plaid-servidor";
 import { construirSemilla } from "@/lib/seed";
+import { textoDeLoDisponible } from "@/lib/saldos-reales";
+import { saldosPorCuenta } from "@/lib/saldos-vista";
 import type { EstadoApp, Gasto, Traspaso } from "@/lib/types";
 
 /* ==================================================================
@@ -354,6 +356,7 @@ test("el saldo real: lo que hay en la cuenta (en vivo), con lo que se debe de la
       const s = (await saldoDeBofa(db))!;
       assert.deepEqual([s.cuentaId, s.saldo, s.moneda], ["proc_bofa", 1000.5, "USD"]);
       assert.equal(s.pendientes?.tarjeta, 250.25);
+      assert.equal(s.disponible, 990.5);
       assert.equal(s.nota, undefined);
       assert.match(s.fuente, /Bank of America/);
     } finally { enVivo.restaurar(); }
@@ -364,9 +367,76 @@ test("el saldo real: lo que hay en la cuenta (en vivo), con lo que se debe de la
     try {
       const s = (await saldoDeBofa(db))!;
       assert.equal(s.saldo, 1000.5);
-      assert.equal(s.pendientes, undefined);
-      assert.match(s.nota ?? "", /unas horas/);
+      assert.equal(s.disponible, 990.5);
+      assert.equal(s.guardado, true, "no se hace pasar por el de ahora");
+      assert.match(s.nota ?? "", /no contestó.*unas horas/);
     } finally { guardado.restaurar(); }
+    /* Si Plaid dice cuándo leyó el banco por última vez, esa es la hora del saldo, no la de ahora. */
+    const conHora = fingirPlaid({
+      "accounts/balance/get": () => ({ status: 500, json: { error_code: "INTERNAL_SERVER_ERROR", error_message: "x" } }),
+      "accounts/get": () => ({ json: { accounts: [CUENTAS[0]] } }),
+      "item/get": () => ({ json: { status: { transactions: { last_successful_update: "2026-11-01T09:30:00Z" } } } }),
+    });
+    try {
+      const s = (await saldoDeBofa(db))!;
+      assert.deepEqual([s.guardado, s.al], [true, "2026-11-01T09:30:00.000Z"]);
+    } finally { conHora.restaurar(); }
+  });
+});
+
+/* ---------- Lo disponible (Yari, 28/12): retiró US$ 70.000, el banco le mostraba 8.187,70 y la app 77.262,50 ---------- */
+
+const cuentaCon = (current: number | null, available: number | null): PlaidCuenta => ({ ...CUENTAS[0], balances: { current, available, iso_currency_code: "USD" } });
+const RETIRO = () => tx("2026-12-28", 70000, "WIRE TRANSFER HOLD ON 12/28 FOR WIRE #XXXXX0000", { pending: true });
+const DE_STRIPE = () => tx("2026-12-28", -925.2, "ACH CREDIT STRIPE TRANSFER ON 12/28", { pending: true });
+
+test("lo disponible descuenta lo que ya salió aunque el banco no lo haya asentado, y dice qué falta asentar", () => {
+  const viejo = tx("2026-12-24", -1242.5, STRIPE);
+  assert.deepEqual(saldoDeLasCuentas([cuentaCon(77262.5, 8187.7)], [RETIRO(), DE_STRIPE(), viejo]), {
+    saldo: 77262.5, disponible: 8187.7, pendientes: { salidas: 70000, nSalidas: 1, entradas: 925.2, nEntradas: 1 },
+  });
+  /* Un banco que no cuenta la entrada hasta que se acredita. */
+  assert.equal(saldoDeLasCuentas([cuentaCon(77262.5, 7262.5)], [RETIRO(), DE_STRIPE()]).disponible, 7262.5);
+  /* Plaid todavía no trajo el movimiento: el saldo del banco ya lo descuenta y manda la diferencia. */
+  assert.deepEqual(saldoDeLasCuentas([cuentaCon(77262.5, 7262.5)], []), { saldo: 77262.5, disponible: 7262.5, pendientes: { salidas: 70000, nSalidas: 0, entradas: 0, nEntradas: 0 } });
+  /* El banco ya lo asentó pero Plaid sigue mostrando el movimiento como pendiente: no se descuenta dos veces. */
+  assert.deepEqual(saldoDeLasCuentas([cuentaCon(8187.7, 8187.7)], [RETIRO(), DE_STRIPE()]), { saldo: 8187.7, disponible: 8187.7 });
+  /* El banco no informa lo disponible: sale de los movimientos pendientes. */
+  assert.equal(saldoDeLasCuentas([cuentaCon(77262.5, null)], [RETIRO(), DE_STRIPE()]).disponible, 8187.7);
+  /* Lo pendiente de la tarjeta de crédito no sale de la cuenta. */
+  assert.equal(saldoDeLasCuentas([cuentaCon(500, null)], [tx("2026-12-28", 40, "NOTION", { pending: true, account_id: "acc_card" })]).disponible, 500);
+});
+
+test("de punta a punta: la pantalla de Saldos muestra lo mismo que el banco, y cargar el retiro no prende la alarma", async () => {
+  await conClaves("production", async () => {
+    const { db } = baseFalsa({ conexion_bancaria: [FILA_DE_CONEXION()] });
+    const plaid = fingirPlaid({
+      "accounts/balance/get": () => ({ json: { accounts: [cuentaCon(77262.5, 8187.7)] } }),
+      "transactions/get": () => ({ json: { transactions: [RETIRO(), DE_STRIPE()], accounts: [cuentaCon(1, 1)], total_transactions: 2 } }),
+    });
+    let s;
+    try { s = (await saldoDeBofa(db))!; } finally { plaid.restaurar(); }
+    assert.equal(s.guardado, undefined);
+    const AHORA = "2026-12-28T17:00:00.000Z";
+    const e: EstadoApp = { ...base(), pagos: [], movimientos: [], traspasos: [], arqueos: [{ id: "arq", fecha: "2026-12-28T02:59:59.999Z", total: 77262.5, saldos: [{ procesadorId: "proc_bofa", monto: 77262.5, moneda: "USD", montoBase: 77262.5 }] }] as unknown as EstadoApp["arqueos"] };
+    const v = saldosPorCuenta(e, [s], AHORA);
+    const c = v.cuentas.find((x) => x.cuentaId === "proc_bofa")!;
+    assert.equal(c.saldo, 8187.7);
+    assert.equal(v.porOrigen.real, 8187.7);
+    assert.equal(c.control!.lectura, "da", "lo asentado sigue dando con el arqueo de anoche");
+    assert.match(textoDeLoDisponible(c.control!)!, /^Ya descuenta US\$\s*70\.000 que están saliendo y suma US\$\s*925 que están entrando: el banco todavía no los asentó\.$/);
+    assert.equal(v.contraLaCaja!.sinAsentar, -69074.8);
+    assert.ok(Math.abs(v.contraLaCaja!.resto) < 0.01, "la cuenta contra la Caja sigue cerrando");
+    /* Yari carga el retiro: la app espera 7.262,50 y el banco todavía no lo asentó. */
+    const retiro = { id: "g_retiro", fecha: "2026-12-28T15:00:00.000Z", grupo: "retiro", categoria: "Retiro de beneficios", concepto: "Retiro de beneficios", monto: 70000, moneda: "USD", estado: "pagado", extra: { cuentaId: "proc_bofa" } } as unknown as Gasto;
+    const con = saldosPorCuenta({ ...e, gastos: [retiro] }, [s], AHORA).cuentas.find((x) => x.cuentaId === "proc_bofa")!;
+    assert.deepEqual([con.saldo, con.control!.lectura], [8187.7, "da-con-pendientes"]);
+    /* Y cuando el banco lo asiente, la carga automática lo reconoce: no entra otra vez como gasto. */
+    const asentado = tx("2026-12-29", 70000, "WIRE TYPE:WIRE OUT DATE:261229 TIME:0900 ET TRN:2026122900000001 BNF:ALGUIEN ID:000 BNF BK:UN BANCO");
+    assert.equal(gastosAutomaticos([asentado], CUENTAS, { ...e, gastos: [retiro] }, { desde: "2026-12-01", ahora: new Date("2026-12-29T18:00:00Z") }).gastos.length, 0);
+/* Si nadie lo cargó, tampoco entra solo: iba a entrar como «Comisiones bancarias» de US$ 70.000. La comisión de la transferencia sí es un gasto. */
+    const fee = tx("2026-12-29", 30, "Wire Transfer Fee");
+    assert.deepEqual(gastosAutomaticos([asentado, fee], CUENTAS, e, { desde: "2026-12-01", ahora: new Date("2026-12-29T18:00:00Z") }).gastos.map((g) => g.monto), [30]);
   });
 });
 

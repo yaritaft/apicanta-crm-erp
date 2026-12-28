@@ -20,7 +20,14 @@ import { money } from "./format";
 
 export interface SaldoReal {
   cuentaId: ID;
+  /* Lo que el banco ya asentó (el saldo contable). Es lo que se compara con lo que la app esperaba. */
   saldo: number;
+  /* Lo que de verdad se puede usar hoy: descuenta lo que ya salió aunque el banco no lo haya asentado. Es el número que se ve al entrar al
+     banco y el que se muestra como «cuánto hay». Yari (28/12): retiró US$ 70.000, el banco le mostraba 8.187,70 y la app 77.262,50. Falta si
+     la cuenta no lo informa: ahí lo disponible es el saldo. */
+  disponible?: number;
+  /* El banco no contestó y es el último saldo que quedó guardado, no el de ahora: `al` es de cuándo es. */
+  guardado?: boolean;
   moneda: Moneda;
   /* El momento al que corresponde (ISO). */
   al: string;
@@ -106,6 +113,10 @@ export interface FilaDeControl {
   nombre: string;
   moneda: Moneda;
   real: number;
+  /* Lo que se puede usar hoy, si no es lo mismo que `real` (hay movimientos que el banco todavía no asentó). */
+  disponible?: number;
+  /* No es el saldo de ahora: el banco no contestó. */
+  guardado?: boolean;
   esperado?: number;
   /* Lo que hay menos lo que la app esperaba. */
   diferencia?: number;
@@ -143,6 +154,8 @@ export function controlarSaldos(e: EstadoApp, reales: readonly SaldoReal[], ahor
     return {
       cuentaId: r.cuentaId, nombre: p?.nombre ?? r.cuentaId, moneda: r.moneda, real: r.saldo, esperado, diferencia: dif,
       lectura, al: r.al, fuente: r.fuente, nota: r.nota,
+      ...(r.disponible !== undefined && Math.abs(r.disponible - r.saldo) >= 0.005 ? { disponible: r.disponible } : {}),
+      ...(r.guardado ? { guardado: true } : {}),
       ...(r.pendientes ? { pendientes: r.pendientes } : {}),
       ...(explicadoPor ? { explicadoPor } : {}),
     };
@@ -153,6 +166,20 @@ export function controlarSaldos(e: EstadoApp, reales: readonly SaldoReal[], ahor
     sinCuenta: previo ? gastosSinCuenta(e, previo.fecha, ahoraIso) : { n: 0, total: 0 },
     desde: previo?.fecha,
   };
+}
+
+/** Por qué lo disponible no es lo asentado: «Ya descuenta US$ 70.000 que están saliendo y suma US$ 925 que están entrando: el banco todavía no los
+    asentó». Sin diferencia, nada. */
+export function textoDeLoDisponible(f: Pick<FilaDeControl, "real" | "disponible" | "moneda" | "pendientes">): string | undefined {
+  if (f.disponible === undefined) return undefined;
+  const M = (n: number) => money(n, f.moneda, n < 100 ? 2 : 0);
+  const falta = Math.round((f.real - f.disponible) * 100) / 100;
+  const { salidas = 0, entradas = 0 } = f.pendientes ?? {};
+  /* Las entradas se nombran sólo si el banco ya las contó en lo disponible (no todos lo hacen). */
+  const partes = Math.abs(falta - (salidas - entradas)) < TOLERANCIA_DE_SALDO
+    ? [salidas >= 0.005 ? `descuenta ${M(salidas)} que están saliendo` : "", entradas >= 0.005 ? `suma ${M(entradas)} que están entrando` : ""].filter(Boolean)
+    : [falta > 0 ? `descuenta ${M(falta)} que están saliendo` : `suma ${M(-falta)} que están entrando`];
+  return `Ya ${partes.join(" y ")}: el banco todavía no los asentó.`;
 }
 
 /* ---------- ¿Lo que el banco tiene en camino explica la diferencia? ---------- */

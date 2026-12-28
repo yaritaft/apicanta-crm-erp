@@ -14,7 +14,7 @@ import { fechaLarga, money } from "@/lib/format";
 import { moverPeriodo, nombrePeriodo, periodoDe, rangoDePeriodo } from "@/lib/periodos";
 import { flujoDelPeriodo, saldosPorCuenta, type SaldoDeCuenta, type VistaDeSaldos } from "@/lib/saldos-vista";
 import { MovimientosDeLaCuenta } from "@/components/finanzas/MovimientosDeLaCuenta";
-import { cuentaConMovimientos } from "@/lib/saldos-reales";
+import { cuentaConMovimientos, textoDeLoDisponible } from "@/lib/saldos-reales";
 import { useEstado } from "@/lib/store";
 import { nube } from "@/lib/supabase";
 import { useSaldosReales, type LecturaDeSaldos } from "@/lib/useSaldosReales";
@@ -31,6 +31,12 @@ import "./saldos-vista.css";
    ================================================================== */
 
 const horaAr = (iso: string) => new Date(iso).toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "America/Argentina/Buenos_Aires" });
+/* La hora, y el día si no es de hoy. */
+const horaConDia = (iso: string) => {
+  const dia = (d: Date) => d.toLocaleDateString("es-AR", { day: "2-digit", month: "2-digit", timeZone: "America/Argentina/Buenos_Aires" });
+  const suDia = dia(new Date(iso));
+  return suDia === dia(new Date()) ? horaAr(iso) : `${suDia} ${horaAr(iso)}`;
+};
 const mes = (periodo: string) => { const n = nombrePeriodo(periodo).split(" ")[0]; return n.charAt(0).toUpperCase() + n.slice(1); };
 
 /* La pantalla propia del menú (/finanzas/saldos): lo mismo que va arriba de la Caja, sin el arqueo. Para contar o mover plata entre
@@ -86,8 +92,8 @@ export function SaldosVista({ e, lectura, rangoFijo }: {
             Plata en las cuentas hoy
             <InfoMetrica
               titulo="Plata en las cuentas hoy" periodo={vista.desde ? `esperado desde el arqueo del ${fechaLarga(vista.desde)}` : undefined}
-              ayuda="La suma de lo que hay en cada cuenta. De Trust, Mercury y Stripe es el saldo real, leído del banco. De las demás es lo que la app espera que haya: lo del último arqueo más lo cobrado, más o menos los pases entre cuentas, menos lo que salió de ahí."
-              formula={"Σ de cada cuenta, en dólares\nCuentas que se leen solas: lo que hay de verdad (el mismo número del Control de saldos)\nLas demás: el saldo del último arqueo + lo cobrado + los pases − lo que salió de esa cuenta\n(la columna «Tendría que haber» del arqueo)\nLas cuentas en pesos van al tipo de cambio de Ajustes."}
+              ayuda="La suma de lo que hay en cada cuenta. De Trust, Mercury, Stripe y Bank of America es lo disponible hoy, leído del banco: lo que ya salió no cuenta aunque el banco todavía no lo haya asentado. De las demás es lo que la app espera que haya: lo del último arqueo más lo cobrado, más o menos los pases entre cuentas, menos lo que salió de ahí."
+              formula={"Σ de cada cuenta, en dólares\nCuentas que se leen solas: lo disponible (lo que se ve al entrar al banco)\nLas demás: el saldo del último arqueo + lo cobrado + los pases − lo que salió de esa cuenta\n(la columna «Tendría que haber» del arqueo)\nLas cuentas en pesos van al tipo de cambio de Ajustes."}
               componentes={() => [
                 ...vista.cuentas.filter((c) => c.saldoBase !== undefined).map((c) => ({ concepto: `${c.nombre} · ${ORIGEN[c.origen].texto.toLowerCase()}`, valor: M(c.saldoBase!, 2), signo: "+" as const })),
                 { concepto: "Total", valor: M(vista.total, 2), signo: "=" as const },
@@ -146,10 +152,11 @@ function Fila({ c, vista, mayor, M, base, onVerPorQue }: { c: SaldoDeCuenta; vis
   const noDa = c.control?.lectura === "sobra" || c.control?.lectura === "falta";
   const ancho = c.saldoBase !== undefined && mayor > 0 ? Math.max(c.saldoBase, 0) / mayor * 100 : 0;
   /* El esperado no lleva etiqueta (su grupo ya lo dice): sólo lo leído y lo que hay que mirar. */
-  const o = noDa ? { texto: "No da", variante: "warning" as const } : c.origen === "esperado" ? null : ORIGEN[c.origen];
+  const guardado = Boolean(c.control?.guardado);
+  const o = guardado ? { texto: `Guardado ${horaConDia(c.control!.al)}`, variante: "warning" as const } : noDa ? { texto: "No da", variante: "warning" as const } : c.origen === "esperado" ? null : ORIGEN[c.origen];
   const monto = c.saldoBase !== undefined ? M(c.saldoBase) : c.saldo !== undefined ? money(c.saldo, c.moneda, 0) : "—";
   const { texto: nota, alerta } = detalle(c, vista, M, base);
-  const calculo = c.origen === "real" ? `Leído de ${c.control?.fuente ?? "la cuenta"} a las ${c.control ? horaAr(c.control.al) : ""}`
+  const calculo = c.origen === "real" ? `Leído de ${c.control?.fuente ?? "la cuenta"} a las ${c.control ? horaAr(c.control.al) : ""}${c.control?.disponible !== undefined ? ` · asentado ${money(c.control.real, c.moneda, 2)} · disponible ${money(c.control.disponible, c.moneda, 2)}` : ""}`
     : c.saldo === undefined ? undefined
       : `${c.partida !== undefined ? `Arqueo ${money(c.partida, c.moneda, 2)}` : "Sin saldo de partida"} · cobró ${money(c.entro ?? 0, c.moneda, 2)} · pases ${money(c.pases ?? 0, c.moneda, 2)} · salió ${money(c.salio ?? 0, c.moneda, 2)}${c.sinVenta ? ` · cobros sin venta ${money(c.sinVenta, base, 2)}` : ""}${c.incluye ? `. De lo del arqueo y lo cobrado, ${money(c.incluye.monto, c.moneda, 2)} entraron por ${c.incluye.nombre}` : ""}`;
   return (
@@ -157,8 +164,8 @@ function Fila({ c, vista, mayor, M, base, onVerPorQue }: { c: SaldoDeCuenta; vis
       <span className="sd-cuenta__nombre">
         <span className="sd-cuenta__texto" title={c.nombre}>{c.nombre}</span>
         {o && (
-          <Badge variante={o.variante} icono={c.origen === "real" ? (noDa ? <AlertTriangle size={11} aria-hidden /> : <Check size={11} aria-hidden />) : undefined}>
-            {c.origen === "real" && c.control && !noDa ? horaAr(c.control.al) : o.texto}
+          <Badge variante={o.variante} icono={c.origen === "real" ? (noDa || guardado ? <AlertTriangle size={11} aria-hidden /> : <Check size={11} aria-hidden />) : undefined}>
+            {c.origen === "real" && c.control && !noDa && !guardado ? horaAr(c.control.al) : o.texto}
           </Badge>
         )}
       </span>
@@ -176,19 +183,26 @@ function detalle(c: SaldoDeCuenta, vista: VistaDeSaldos, M: (n: number, d?: numb
   if (c.origen === "parcial") return { texto: `Sólo lo que se movió desde el ${fechaLarga(vista.desde)}: contala en un arqueo para saber lo que ya tenía.`, alerta: true };
   if (c.origen === "real" && c.control) {
     const f = c.control;
-    /* Una diferencia chica se ve con sus centavos: «US$ 9» escondería los 8,50 que faltan cargar. */
-    const dif = Math.abs(f.diferencia ?? 0);
-    const cuanto = money(dif, f.moneda, dif < 100 ? 2 : 0);
-    if (f.lectura === "sobra" || f.lectura === "falta") return { texto: `No da: ${f.lectura === "sobra" ? "sobran" : "faltan"} ${cuanto} contra lo que la app esperaba (${money(f.esperado ?? 0, f.moneda, 0)}).`, alerta: true };
-    if (f.lectura === "da-con-pendientes") return { texto: `Da, con ${cuanto} que el banco todavía no asentó.` };
-    if (f.lectura === "sin-punto-de-partida") return { texto: "Todavía no hay un arqueo de esta cuenta para compararla." };
-    return {};
+    const deControl = lecturaDelControl(f);
+    const texto = [f.guardado ? f.nota : undefined, textoDeLoDisponible(f), deControl.texto].filter(Boolean).join(" ");
+    return { texto: texto || undefined, alerta: deControl.alerta || f.guardado };
   }
   const partes: string[] = [];
   if (c.moneda !== base && c.saldo !== undefined) partes.push(`${money(c.saldo, c.moneda, 0)} al cambio de ${money(vista.tipoCambio, c.moneda, 0)}`);
   if (c.incluye) partes.push(`con ${c.incluye.nombre === "Dlocal" ? "dLocal" : c.incluye.nombre} adentro`);
   if (c.sinVenta) partes.push(`incluye ${M(c.sinVenta)} de cobros que todavía no tienen su venta`);
   return { texto: partes.join(" · ") || undefined };
+}
+
+/* Si lo asentado en el banco da con lo que la app esperaba. */
+function lecturaDelControl(f: NonNullable<SaldoDeCuenta["control"]>): { texto?: string; alerta?: boolean } {
+  /* Una diferencia chica se ve con sus centavos: «US$ 9» escondería los 8,50 que faltan cargar. */
+  const dif = Math.abs(f.diferencia ?? 0);
+  const cuanto = money(dif, f.moneda, dif < 100 ? 2 : 0);
+  if (f.lectura === "sobra" || f.lectura === "falta") return { texto: `No da: ${f.lectura === "sobra" ? "sobran" : "faltan"} ${cuanto} contra lo que la app esperaba (${money(f.esperado ?? 0, f.moneda, 0)}).`, alerta: true };
+  if (f.lectura === "da-con-pendientes") return { texto: f.disponible !== undefined ? "Da con lo que la app esperaba." : `Da, con ${cuanto} que el banco todavía no asentó.` };
+  if (f.lectura === "sin-punto-de-partida") return { texto: "Todavía no hay un arqueo de esta cuenta para compararla." };
+  return {};
 }
 
 /* ---------- Avisos ---------- */
@@ -217,6 +231,7 @@ function ContraLaCaja({ c, M }: { c: NonNullable<VistaDeSaldos["contraLaCaja"]>;
   const lineas: [string, number, string][] = [
     ["Gastos que no dicen de qué cuenta salieron", c.sinCuenta, "La Caja los descontó; ninguna cuenta"],
     ["Cobros sin su venta", c.sinVenta, "Están en la cuenta; la Caja no los cuenta como cobrados hasta que se concilien"],
+    ["Lo que los bancos todavía no asentaron", c.sinAsentar, "Ya salió (o entró) y está descontado de lo disponible, pero el banco todavía no lo asentó"],
     ["Lo que marcan los bancos", c.bancosMarcan, "Hay de verdad contra lo que la app esperaba (la diferencia del Control de saldos)"],
   ];
   const hayResto = Math.abs(c.resto) >= 1;

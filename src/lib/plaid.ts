@@ -2,6 +2,7 @@ import type { EstadoApp, Gasto, ID } from "./types";
 import { limpiarDescripcionBofa, refDeBofa, tipoDelBancoDeBofa, type FilaBofa } from "./gastos-bofa";
 import { armarFilasDeBofa, gastosDeFilas } from "./gastos-masivos";
 import type { MovimientoDelBanco } from "./movimientos-del-banco";
+import { TOLERANCIA_DE_SALDO, type PendientesDeBanco } from "./saldos-reales";
 
 /* ==================================================================
    Lo que trae Plaid del Bank of America, dicho como lo dice el resto de la app.
@@ -120,6 +121,45 @@ export function movimientosDelBancoDePlaid(ts: readonly PlaidTransaccion[], cuen
   }).sort((a, b) => b.fecha.localeCompare(a.fecha));
 }
 
+/* ---------- Cuánto hay ---------- */
+
+export interface SaldoDePlaid {
+  /* Lo asentado (`current`). */
+  saldo: number;
+  /* Lo que se puede usar hoy (`available`): lo que muestra el banco al entrar. */
+  disponible: number;
+  /* Lo que el banco todavía no asentó. */
+  pendientes?: Omit<PendientesDeBanco, "tarjeta">;
+}
+
+/** Cuánto hay en las cuentas de plata. Plaid da dos números y no son lo mismo: `current` es lo asentado y NO descuenta lo pendiente; `available` sí. Con
+ *  un retiro retenido, `current` sigue mostrando la plata que ya no está hasta que el banco lo asienta (28/12: US$ 70.000).
+ *  Los saldos se piden en vivo pero los movimientos Plaid los actualiza pocas veces por día: lo pendiente se detalla con los movimientos sólo si cierran con
+ *  los saldos; si no cierran, manda la diferencia entre los dos saldos. */
+export function saldoDeLasCuentas(cuentas: readonly PlaidCuenta[], ts: readonly PlaidTransaccion[]): SaldoDePlaid {
+  const num = (x: number | null | undefined): number | null => (typeof x === "number" && Number.isFinite(x) ? x : null);
+  const ids = new Set(cuentas.map((c) => c.account_id));
+  const saldo = r2(cuentas.reduce((s, c) => s + (num(c.balances?.current) ?? num(c.balances?.available) ?? 0), 0));
+  const enCamino = filasBofaDePlaid(ts.filter((t) => t.pending && ids.has(t.account_id)), cuentas, { pendientes: true }).map((x) => x.fila.monto);
+  const sale = enCamino.filter((m) => m < 0), entra = enCamino.filter((m) => m > 0);
+  const salidas = r2(-sale.reduce((s, m) => s + m, 0)), entradas = r2(entra.reduce((s, m) => s + m, 0));
+  const detalle = { salidas, nSalidas: sale.length, entradas, nEntradas: entra.length };
+
+  /* Si el banco no informa lo disponible, se saca de los movimientos pendientes. */
+  const informado = cuentas.every((c) => num(c.balances?.available) !== null || num(c.balances?.current) === null);
+  if (!informado) return { saldo, disponible: r2(saldo - salidas + entradas), ...(enCamino.length ? { pendientes: detalle } : {}) };
+
+  const disponible = r2(cuentas.reduce((s, c) => s + (num(c.balances?.available) ?? 0), 0));
+  const falta = r2(saldo - disponible);
+  if (Math.abs(falta) < 0.005) return { saldo, disponible };
+  /* Hay bancos que no cuentan las entradas en lo disponible hasta que se acreditan. */
+  const cierra = enCamino.length > 0 && (Math.abs(falta - (salidas - entradas)) < TOLERANCIA_DE_SALDO || Math.abs(falta - salidas) < TOLERANCIA_DE_SALDO);
+  return {
+    saldo, disponible,
+    pendientes: cierra ? detalle : { salidas: Math.max(falta, 0), nSalidas: 0, entradas: Math.max(-falta, 0), nEntradas: 0 },
+  };
+}
+
 /* ---------- Cargar los gastos solos ---------- */
 
 export interface GastosAutomaticos {
@@ -136,13 +176,19 @@ export interface GastosAutomaticos {
 /** El id del gasto sale de la referencia del banco: la misma transacción siempre da el mismo gasto, y el cron puede pasar cien veces. */
 export const idDeGastoDeBanco = (bancoRef: string): ID => `gas_${bancoRef.replace(/[^a-zA-Z0-9]+/g, "_")}`.slice(0, 120);
 
+/* Una transferencia que sale a un tercero (el texto con que Bank of America la asienta: «WIRE TYPE:WIRE OUT DATE:…», «WIRE TYPE:INTL OUT…»). No es la
+   comisión por hacerla («Wire Transfer Fee»), que sí es un gasto. */
+const TRANSFERENCIA_QUE_SALE = /\bwire type:\s*[a-z ]*\bout\b/i;
+
 /** Los gastos que hay que cargar de lo que trajo Plaid, con las mismas reglas y la misma categoría que cuando se pega el CSV. Sólo lo asentado y desde
- *  `desde` (aaaa-mm-dd): lo anterior se carga a mano o con el CSV. */
+ *  `desde` (aaaa-mm-dd): lo anterior se carga a mano o con el CSV. Una transferencia a un tercero no se carga sola: puede ser un retiro, un pase a la
+ *  Financiera o un gasto, y el banco no lo dice (el retiro de US$ 70.000 del 28/12 iba a entrar como «Comisiones bancarias»). Hasta que alguien la
+ *  cargue, el Control de saldos marca que falta. */
 export function gastosAutomaticos(
   ts: readonly PlaidTransaccion[], cuentas: readonly PlaidCuenta[], e: EstadoApp, opciones: { desde: string; ahora?: Date },
 ): GastosAutomaticos {
   const ahora = opciones.ahora ?? new Date();
-  const filas = filasBofaDePlaid(ts, cuentas).filter((x) => x.fila.fecha >= opciones.desde);
+  const filas = filasBofaDePlaid(ts, cuentas).filter((x) => x.fila.fecha >= opciones.desde && !(x.fila.monto < 0 && TRANSFERENCIA_QUE_SALE.test(x.fila.descripcion)));
   if (filas.length === 0) return { gastos: [], paraRevisar: 0, afuera: 0, yaCargados: 0 };
   const masivas = armarFilasDeBofa(filas.map((x) => x.fila), { e, hoy: ahora });
   const lote = `bofa-plaid-${ahora.toISOString().slice(0, 13)}`;

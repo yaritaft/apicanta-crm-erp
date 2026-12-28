@@ -1488,7 +1488,7 @@ export async function saldoDeMercury(): Promise<SaldoReal | null> {
     sinPendientes,
   ].filter(Boolean).join(" ");
   return {
-    cuentaId: "proc_mercury", saldo: dinero(actual), moneda: "USD", al: new Date().toISOString(), fuente: FUENTES_DE_SALDO.proc_mercury,
+    cuentaId: "proc_mercury", saldo: dinero(actual), disponible: dinero(disponible), moneda: "USD", al: new Date().toISOString(), fuente: FUENTES_DE_SALDO.proc_mercury,
     ...(notas ? { nota: notas } : {}),
     ...(pendientes && (pendientes.nSalidas || pendientes.nEntradas || pendientes.tarjeta) ? { pendientes } : {}),
   };

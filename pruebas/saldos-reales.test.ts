@@ -370,6 +370,7 @@ const rutasDeMercury = (u: string) => {
 test("saldoDeMercury lee los movimientos pending de las cuentas de plata: suma salidas y entradas por separado, sin lo anulado ni lo interno", async () => {
   const m = await conRespuestas({ MERCURY_API_TOKEN: "abc" }, rutasDeMercury, () => saldoDeMercury());
   assert.equal(m.r!.saldo, 117792);
+  assert.equal(m.r!.disponible, 116525, "lo que se ve al entrar al banco: sin lo que ya salió");
   assert.deepEqual(m.r!.pendientes, { salidas: 1267, nSalidas: 1, entradas: 40, nEntradas: 1, tarjeta: 2072 });
   assert.match(m.r!.nota ?? "", /US\$\s*1\.267,00 en salidas todavía no debitadas \(1 movimiento pending\)/);
   assert.match(m.r!.nota ?? "", /US\$\s*40,00 en entradas todavía no acreditadas/);

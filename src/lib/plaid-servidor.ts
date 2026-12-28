@@ -3,7 +3,7 @@ import { nubeServidor } from "./servidor";
 import { FUENTES_DE_SALDO, type SaldoReal } from "./saldos-reales";
 import type { MovimientoDelBanco } from "./movimientos-del-banco";
 import type { EstadoApp } from "./types";
-import { cuentaDelBanco, gastosAutomaticos, movimientosDelBancoDePlaid, type CuentaDelBanco, type PlaidCuenta, type PlaidTransaccion } from "./plaid";
+import { cuentaDelBanco, gastosAutomaticos, movimientosDelBancoDePlaid, saldoDeLasCuentas, type CuentaDelBanco, type PlaidCuenta, type PlaidTransaccion } from "./plaid";
 
 /* ==================================================================
    Plaid, del lado del servidor: la conexión con el Bank of America.
@@ -206,32 +206,54 @@ export async function movimientosDeBofa(desde: Date, db: Db | null = nubeServido
   }
 }
 
-/** Lo que hay hoy en la cuenta (las cuentas corrientes y de ahorro; lo que se debe de la tarjeta, aparte). El saldo se pide en vivo al banco; si no se
- *  puede, el que Plaid tiene guardado, que puede tener unas horas. */
+/* Cuántos días para atrás se buscan los movimientos que el banco todavía no asentó. */
+const DIAS_PARA_PENDIENTES = 14;
+
+/** De cuándo es el saldo que Plaid tiene guardado: la última vez que pudo leer el banco. */
+async function ultimaVezQuePlaidLeyo(accessToken: string): Promise<string | null> {
+  try {
+    const r = await plaid<{ status?: { transactions?: { last_successful_update?: string | null } | null } | null }>("item/get", { access_token: accessToken });
+    const t = Date.parse(r.status?.transactions?.last_successful_update ?? "");
+    return Number.isFinite(t) ? new Date(t).toISOString() : null;
+  } catch { return null; }
+}
+
+/** Lo que hay hoy en la cuenta (las cuentas corrientes y de ahorro; lo que se debe de la tarjeta, aparte): lo asentado y lo disponible, con lo que el
+ *  banco todavía no asentó. El saldo se pide en vivo al banco; si no se puede, va el que Plaid tiene guardado, marcado como guardado y con la hora
+ *  de cuando se leyó: nunca se hace pasar por el de ahora. */
 export async function saldoDeBofa(db: Db | null = nubeServidor()): Promise<SaldoReal | null> {
   const c = plaidConfigurado() ? await conexion(db) : null;
   if (!c) return null;
+  /* Los pendientes son el detalle: si no se pueden leer, el saldo y lo disponible se saben igual. */
+  const movimientos = transaccionesDe(c, new Date(Date.now() - DIAS_PARA_PENDIENTES * DIA), db).then((r) => r.transacciones).catch(() => [] as PlaidTransaccion[]);
   let cuentas: PlaidCuenta[];
-  let enVivo = true;
+  let al: string | null = new Date().toISOString();
+  let guardado = false;
   try {
     cuentas = (await plaid<{ accounts?: PlaidCuenta[] }>("accounts/balance/get", { access_token: c.accessToken })).accounts ?? [];
+    al = new Date().toISOString();
   } catch (err) {
     if (err instanceof ErrorDePlaid && err.codigo === "ITEM_LOGIN_REQUIRED") {
       if (db) await anotar(db, { pideReautorizar: true, ultimoError: err.message });
       throw err;
     }
-    enVivo = false;
-    cuentas = (await plaid<{ accounts?: PlaidCuenta[] }>("accounts/get", { access_token: c.accessToken })).accounts ?? [];
+    console.error("Bank of America: no se pudo leer el saldo en vivo, va el guardado.", err instanceof ErrorDePlaid ? err.codigo : err);
+    guardado = true;
+    const [r, cuando] = await Promise.all([
+      plaid<{ accounts?: PlaidCuenta[] }>("accounts/get", { access_token: c.accessToken }), ultimaVezQuePlaidLeyo(c.accessToken),
+    ]);
+    cuentas = r.accounts ?? [];
+    al = cuando;
   }
   const dolares = cuentas.filter((a) => !a.balances?.iso_currency_code || a.balances.iso_currency_code === "USD");
   const plata = dolares.filter((a) => (a.type ?? "").toLowerCase() === "depository");
   if (plata.length === 0) return null;
-  const saldo = Math.round(plata.reduce((s, a) => s + Number(a.balances?.current ?? 0), 0) * 100) / 100;
+  const { saldo, disponible, pendientes } = saldoDeLasCuentas(plata, await movimientos);
   const deuda = Math.round(dolares.filter((a) => (a.type ?? "").toLowerCase() === "credit").reduce((s, a) => s + Math.max(0, Number(a.balances?.current ?? 0)), 0) * 100) / 100;
   return {
-    cuentaId: "proc_bofa", saldo, moneda: "USD", al: new Date().toISOString(), fuente: FUENTES_DE_SALDO.proc_bofa,
-    ...(enVivo ? {} : { nota: "Es el saldo que tiene guardado Plaid: puede tener unas horas." }),
-    ...(deuda > 0 ? { pendientes: { salidas: 0, nSalidas: 0, entradas: 0, nEntradas: 0, tarjeta: deuda } } : {}),
+    cuentaId: "proc_bofa", saldo, disponible, moneda: "USD", al: al ?? new Date().toISOString(), fuente: FUENTES_DE_SALDO.proc_bofa,
+    ...(guardado ? { guardado: true, nota: al ? "El banco no contestó: es el último saldo que se pudo leer." : "El banco no contestó: es el último saldo que se pudo leer y puede tener unas horas." } : {}),
+    ...(pendientes || deuda > 0 ? { pendientes: { ...(pendientes ?? { salidas: 0, nSalidas: 0, entradas: 0, nEntradas: 0 }), ...(deuda > 0 ? { tarjeta: deuda } : {}) } } : {}),
   };
 }
 

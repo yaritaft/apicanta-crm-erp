@@ -146,6 +146,9 @@ function inicial(): EstadoApp {
   return hayNube ? { ...estadoVacio(), actividad: [] } : construirSemilla();
 }
 
+/* Si al abrir había una copia guardada: con ella hay algo de verdad para dibujar mientras llega la base. */
+let habiaCopia = false;
+
 function leerLocal(): EstadoApp {
   if (typeof window === "undefined") return inicial();
   try {
@@ -154,6 +157,7 @@ function leerLocal(): EstadoApp {
     const base = inicial();
     if (!crudo) return base;
     const parsed = JSON.parse(crudo) as EstadoApp;
+    habiaCopia = true;
     const copia = hayNube ? { ...parsed, ...soloEnLaNube() } : parsed;
     /* Las copias de antes traían los sueldos: se reescriben sin ellos. */
     if (hayNube && (parsed.honorarios?.length || parsed.liquidaciones?.length)) {
@@ -695,6 +699,20 @@ export function mismosMovimientos(a: readonly Movimiento[], b: readonly Movimien
 let ultimaCarga = 0;
 /** Cuándo se trajo todo de la base por última vez (ms; 0 si todavía no): el «actualizado hace…» del Dashboard en vivo. */
 export const ultimaCargaDeLaNube = (): number => ultimaCarga;
+
+/** Si ya hay datos de verdad para mostrar. «trayendo»: se abrió sin una copia y la base todavía no contestó: el estado está VACÍO, y una pantalla que
+ *  lo lee dice cosas que no son («todavía no hay ningún arqueo», «entró US$ 0»: lo que vio Yari el 28/12). «fallo»: la base no contestó. Una vez que
+ *  hubo datos, una recarga de fondo no vuelve a «trayendo». */
+export type DatosDeLaApp = "si" | "trayendo" | "fallo";
+export function datosDeLaApp(): DatosDeLaApp {
+  if (!hayNube) return "si";
+  snapshot();
+  if (habiaCopia || ultimaCarga > 0 || sync === "listo" || sync === "guardando") return "si";
+  return sync === "error" ? "fallo" : "trayendo";
+}
+export function useDatosDeLaApp(): DatosDeLaApp {
+  return useSyncExternalStore(suscribir, datosDeLaApp, () => (hayNube ? "trayendo" : "si"));
+}
 
 /** Vuelve a traer todo si lo que hay en esta pestaña tiene más de `masDe` ms y no queda nada por guardar (Aldana, 27/11: contó el arqueo en una
  *  pestaña abierta desde antes de corregir un cobro de Stripe a Whop, y Stripe le daba US$ 2.427 de más). La app trae todo al entrar y después sólo

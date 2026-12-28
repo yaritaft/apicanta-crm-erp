@@ -12,7 +12,8 @@ import { gastosSinCuenta, saldosEsperados } from "./traspasos";
    se inventa acá: cada número sale de lo que ya calculan el Control de saldos y el arqueo.
 
      · Las cuentas que se leen solas (USDT Trust, Mercury, Stripe): el saldo REAL, el mismo de la tabla «Control de saldos»
-       (`controlarSaldos`), con su lectura (da / no da).
+       (`controlarSaldos`), con su lectura (da / no da). Se muestra y se suma lo DISPONIBLE: lo que ya salió pero el banco no asentó no está
+       más (Yari, 28/12: un retiro de US$ 70.000 seguía contando como plata en la cuenta). La lectura compara lo asentado, como siempre.
      · Las demás: lo que la app espera que haya, partiendo del último arqueo: la columna «Tendría que haber» del arqueo
        (`saldosEsperados` más los cobros que ya entraron a la cuenta y todavía no tienen su venta).
      · Una cuenta que no estaba en el último arqueo no tiene de dónde partir: se muestra lo que se movió desde entonces («parcial») y se
@@ -64,6 +65,8 @@ export interface ContraLaCaja {
   sinVenta: number;
   /* Lo que los bancos que se leen solos marcan de más (o de menos) contra lo que la app esperaba: la misma diferencia del Control de saldos. */
   bancosMarcan: number;
+  /* Lo que ya salió (negativo) o entró y los bancos todavía no asentaron: está en lo disponible y no en lo que marcan. */
+  sinAsentar: number;
   /* Lo que queda sin explicar con lo anterior (tipo de cambio, redondeos). */
   resto: number;
 }
@@ -103,7 +106,7 @@ export function saldosPorCuenta(e: EstadoApp, reales: readonly SaldoReal[], ahor
 
   /* Las que se leen solas, aunque no estén cargadas como cuenta. */
   for (const fila of control.filas) {
-    todas.push({ cuentaId: fila.cuentaId, nombre: fila.nombre, moneda: fila.moneda, origen: "real", saldo: fila.real, ...aBase(fila.real, fila.moneda), control: fila });
+    todas.push({ cuentaId: fila.cuentaId, nombre: fila.nombre, moneda: fila.moneda, origen: "real", saldo: fila.disponible ?? fila.real, ...aBase(fila.disponible ?? fila.real, fila.moneda), control: fila });
   }
   const leidas = new Set(control.filas.map((f) => f.cuentaId));
 
@@ -150,11 +153,12 @@ export function saldosPorCuenta(e: EstadoApp, reales: readonly SaldoReal[], ahor
     const sinCuenta = gastosSinCuenta(e, previo.fecha, ahoraIso).total;
     const conVenta = r2(todas.reduce((a, c) => a + (c.origen === "real" ? 0 : (c.sinVenta ?? 0)), 0));
     const bancosMarcan = r2(control.filas.reduce((a, f) => a + (f.diferencia !== undefined ? aBase(f.diferencia, f.moneda).saldoBase ?? 0 : 0), 0));
+    const sinAsentar = r2(control.filas.reduce((a, f) => a + (f.disponible !== undefined ? aBase(f.disponible - f.real, f.moneda).saldoBase ?? 0 : 0), 0));
     const diferencia = r2(total - mov.enCuentas);
     contraLaCaja = {
       cajaEnCuentas: mov.enCuentas, sumaDeCuentas: total, diferencia,
-      sinCuenta, sinVenta: conVenta, bancosMarcan,
-      resto: r2(diferencia - sinCuenta - conVenta - bancosMarcan),
+      sinCuenta, sinVenta: conVenta, bancosMarcan, sinAsentar,
+      resto: r2(diferencia - sinCuenta - conVenta - bancosMarcan - sinAsentar),
     };
   }
 

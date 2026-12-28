@@ -22,7 +22,7 @@ import { arqueoVivo, cuentasDelArqueo, detalleDelArqueo, esperadoDelArqueo } fro
 import { pistaDe, resumenDePorQue, toleranciaDe } from "@/lib/por-que-no-da";
 import { PorQueNoDa } from "@/components/finanzas/PorQueNoDa";
 import { cambioDeLlegada, conLlegadasDichas, estabaEnCamino, pasesParaPreguntar, pistasDeLlegada, rutaDe, saldosEsperados } from "@/lib/traspasos";
-import { controlarSaldos, cuentaConMovimientos, quePasa, saldoParaElArqueo, textoDeLoPendiente, TOLERANCIA_DE_SALDO, type ControlDeSaldos } from "@/lib/saldos-reales";
+import { controlarSaldos, cuentaConMovimientos, quePasa, saldoParaElArqueo, textoDeLoDisponible, textoDeLoPendiente, TOLERANCIA_DE_SALDO, type ControlDeSaldos } from "@/lib/saldos-reales";
 import { traerMovimientosDelBanco, traerSaldosReales } from "@/lib/saldos-cliente";
 import { cruzarConLaApp, llegadasQueVioElBanco, type MovimientoCruzado } from "@/lib/movimientos-del-banco";
 import { useSaldosReales, type LecturaDeSaldos } from "@/lib/useSaldosReales";
@@ -382,7 +382,7 @@ function ControlDeSaldosCard({ e, lectura, onArquear }: { e: EstadoApp; lectura:
       <div style={{ padding: "var(--space-4) var(--space-4) 0" }}>
         <CardHead
           titulo="Control de saldos"
-          sub={`Lo que hay de verdad en las cuentas que se leen solas (USDT Trust, Mercury, Stripe), contra lo que la app esperaba.${hora ? ` Leído a las ${hora}.` : ""}`}
+          sub={`Lo que hay de verdad en las cuentas que se leen solas (USDT Trust, Mercury, Stripe, Bank of America), contra lo que la app esperaba.${hora ? ` Leído a las ${hora}.` : ""}`}
           acciones={<Button sm variante="secondary" icono={<RefreshCw size={15} />} cargando={estado.cargando} onClick={() => void leer()}>Volver a mirar</Button>}
         />
       </div>
@@ -407,7 +407,10 @@ function ControlDeSaldosCard({ e, lectura, onArquear }: { e: EstadoApp; lectura:
             {control.filas.map((f) => (
               <div className="cs-fila" role="row" key={f.cuentaId} data-lectura={f.lectura}>
                 <span role="cell" className="t-strong">{f.nombre}<span className="t-sm t-subtle"> · {f.fuente}</span></span>
-                <span role="cell" className="cs-num t-num" title={f.nota}>{money(f.real, f.moneda)}</span>
+                <span role="cell" className="cs-num t-num" title={f.nota}>
+                  {money(f.real, f.moneda)}
+                  {f.disponible !== undefined && <span className="cs-disponible" title={textoDeLoDisponible(f)}>{money(f.disponible, f.moneda)} disponible</span>}
+                </span>
                 <span role="cell" className="cs-num t-num t-muted">{f.esperado !== undefined ? money(f.esperado, f.moneda) : "—"}</span>
                 <span role="cell" className="cs-num t-num cs-dif">
                   {f.lectura === "da" ? <Check size={16} aria-label="Da" />
@@ -420,7 +423,7 @@ function ControlDeSaldosCard({ e, lectura, onArquear }: { e: EstadoApp; lectura:
                 </span>
                 {/* Si lo que está en camino ya explica la diferencia, la frase lo dice con sus montos: la nota (que repite lo mismo) queda en el globito del saldo. */}
                 <span role="cell" className="t-sm t-muted">
-                  {quePasa(f)}{f.nota && f.lectura !== "da-con-pendientes" ? ` ${f.nota}` : ""}
+                  {quePasa(f)}{f.lectura !== "da-con-pendientes" ? ` ${f.nota ?? textoDeLoDisponible(f) ?? ""}` : ""}
                   {cuentaConMovimientos(f.cuentaId) && (
                     <> <button type="button" className="link" onClick={() => setVerCuenta(f.cuentaId)}>Ver qué pasó en la cuenta</button></>
                   )}
@@ -606,6 +609,9 @@ function NuevoArqueo({ e, onCerrar, onListo, traerAlAbrir = false }: { e: Estado
         const p = paraArqueo.get(x.cuentaId)!;
         if (p.ajuste) nuevos.push(`${nombre(x.cuentaId)} marca ${money(p.delBanco, x.moneda, 2)} pero tiene ${textoDeLoPendiente(p.ajuste, x.moneda)}: puse ${money(p.monto, x.moneda, 2)}, lo que va a quedar cuando el banco lo asiente. Así el próximo arqueo no marca una falta que no es. Si querés el saldo del banco tal cual, escribilo encima.`);
         else if (x.pendientes?.nSalidas && (p.diferencia ?? 0) >= TOLERANCIA_DE_SALDO) nuevos.push(`${nombre(x.cuentaId)} tiene ${money(x.pendientes.salidas, x.moneda, 2)} en salidas que el banco todavía no debitó, pero no explican toda la diferencia: no se descontó nada del saldo.`);
+        else if (x.pendientes && x.pendientes.salidas >= TOLERANCIA_DE_SALDO && p.diferencia !== undefined && Math.abs(p.diferencia) < TOLERANCIA_DE_SALDO) {
+          nuevos.push(`De ${nombre(x.cuentaId)} están saliendo ${money(x.pendientes.salidas, x.moneda, 2)} que el banco todavía no asentó y que en la app no están cargados: por eso el banco te muestra menos que esto. Cargalo (retiro, gasto o movimiento entre cuentas) y volvé a traer los saldos.`);
+        }
       }
       if (!esHoy && r.saldos.some((x) => x.cuentaId === "proc_mercury")) nuevos.push("De un día pasado no se sabe cuánto debía la tarjeta de Mercury, así que no se descontó: el próximo control puede dar de menos por eso. Un arqueo de hoy lo deja justo.");
       if (r.soloHoy.length) nuevos.push(`${r.soloHoy.map(nombre).join(", ")} sólo se leen de hoy: este arqueo es de otro día, contalos vos.`);
