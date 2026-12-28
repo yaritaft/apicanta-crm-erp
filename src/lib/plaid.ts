@@ -1,7 +1,8 @@
 import type { EstadoApp, Gasto, ID } from "./types";
 import { limpiarDescripcionBofa, refDeBofa, tipoDelBancoDeBofa, type FilaBofa } from "./gastos-bofa";
 import { armarFilasDeBofa, gastosDeFilas } from "./gastos-masivos";
-import type { MovimientoDelBanco } from "./movimientos-del-banco";
+import { gastoDelMovimiento, type MovimientoDelBanco } from "./movimientos-del-banco";
+import { hayQuePreguntar } from "./salidas-del-banco";
 import { TOLERANCIA_DE_SALDO, type PendientesDeBanco } from "./saldos-reales";
 
 /* ==================================================================
@@ -109,7 +110,8 @@ export function movimientosDelBancoDePlaid(ts: readonly PlaidTransaccion[], cuen
     const comercio = texto(t.merchant_name);
     return {
       ref: refDeBofa(fila),
-      refApp: [t.transaction_id],
+      /* Lo asentado trae el id que tenía cuando estaba pendiente: con los dos se reconoce lo que se cargó antes de asentarse. */
+      refApp: [t.transaction_id, texto(t.pending_transaction_id)].filter(Boolean),
       cuentaId,
       fecha: `${fila.fecha}T15:00:00.000Z`,
       monto: fila.monto,
@@ -176,19 +178,21 @@ export interface GastosAutomaticos {
 /** El id del gasto sale de la referencia del banco: la misma transacción siempre da el mismo gasto, y el cron puede pasar cien veces. */
 export const idDeGastoDeBanco = (bancoRef: string): ID => `gas_${bancoRef.replace(/[^a-zA-Z0-9]+/g, "_")}`.slice(0, 120);
 
-/* Una transferencia que sale a un tercero (el texto con que Bank of America la asienta: «WIRE TYPE:WIRE OUT DATE:…», «WIRE TYPE:INTL OUT…»). No es la
-   comisión por hacerla («Wire Transfer Fee»), que sí es un gasto. */
-const TRANSFERENCIA_QUE_SALE = /\bwire type:\s*[a-z ]*\bout\b/i;
-
 /** Los gastos que hay que cargar de lo que trajo Plaid, con las mismas reglas y la misma categoría que cuando se pega el CSV. Sólo lo asentado y desde
- *  `desde` (aaaa-mm-dd): lo anterior se carga a mano o con el CSV. Una transferencia a un tercero no se carga sola: puede ser un retiro, un pase a la
- *  Financiera o un gasto, y el banco no lo dice (el retiro de US$ 70.000 del 28/12 iba a entrar como «Comisiones bancarias»). Hasta que alguien la
- *  cargue, el Control de saldos marca que falta. */
+ *  `desde` (aaaa-mm-dd): lo anterior se carga a mano o con el CSV. Una transferencia a un tercero o una salida grande no se carga sola: puede ser un
+ *  retiro, un pase a la Financiera o un gasto, y el banco no lo dice (el retiro de US$ 70.000 del 28/12 iba a entrar como «Comisiones bancarias»). Se
+ *  pregunta (lib/salidas-del-banco.ts). Lo que alguien ya cargó cuando el banco no lo había asentado tampoco entra otra vez. */
 export function gastosAutomaticos(
   ts: readonly PlaidTransaccion[], cuentas: readonly PlaidCuenta[], e: EstadoApp, opciones: { desde: string; ahora?: Date },
 ): GastosAutomaticos {
   const ahora = opciones.ahora ?? new Date();
-  const filas = filasBofaDePlaid(ts, cuentas).filter((x) => x.fila.fecha >= opciones.desde && !(x.fila.monto < 0 && TRANSFERENCIA_QUE_SALE.test(x.fila.descripcion)));
+  const movs = movimientosDelBancoDePlaid(ts, cuentas);
+  const noVan = new Set(movs.filter((m) => {
+    if (hayQuePreguntar(m, e)) return true;
+    const g = gastoDelMovimiento(e, m, movs);
+    return Boolean(g) && g!.extra?.bancoRef !== m.ref;
+  }).map((m) => m.ref));
+  const filas = filasBofaDePlaid(ts, cuentas).filter((x) => x.fila.fecha >= opciones.desde && !noVan.has(refDeBofa(x.fila)));
   if (filas.length === 0) return { gastos: [], paraRevisar: 0, afuera: 0, yaCargados: 0 };
   const masivas = armarFilasDeBofa(filas.map((x) => x.fila), { e, hoy: ahora });
   const lote = `bofa-plaid-${ahora.toISOString().slice(0, 13)}`;

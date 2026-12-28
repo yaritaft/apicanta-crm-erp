@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { nivelDelPedido } from "@/lib/permisos-servidor";
 import { acomodarCobrosDePases, descartarAnuladosMercury, guardarMovimientos, guardarPuntas, guardarReembolsos, hayServidor, nubeServidor, referenciasCompletas } from "@/lib/servidor";
 import { resumenVacio } from "@/lib/mercury";
-import { cargarGastosDelBanco, type ResultadoDeLaCarga } from "@/lib/plaid-servidor";
+import { avisarSalidasDelBanco, cargarGastosDelBanco, type ResultadoDeLaCarga, type ResultadoDeLasSalidas } from "@/lib/plaid-servidor";
 import { hayClaves, listar, procesadorDe, PROVEEDORES, retirosDeStripe, type MovimientoApi } from "@/lib/pasarelas-api";
 import { anotarRevision, cobroMasNuevo } from "@/lib/cobros-al-dia-servidor";
 import type { ReembolsoCrudo } from "@/lib/reembolsos";
@@ -213,9 +213,13 @@ export async function GET(peticion: Request) {
   /* Bank of America (por Plaid): cada hora, los gastos nuevos de la cuenta se cargan solos con las mismas reglas que el CSV (lib/plaid-servidor.ts).
      Sólo el cron: si no está conectada o la carga automática está apagada, no hace nada. Un error de acá no tumba el resto. */
   let banco: ResultadoDeLaCarga | undefined;
+  let salidas: ResultadoDeLasSalidas | null = null;
   if (esCron && hayServidor && !soloPases) {
     banco = await cargarGastosDelBanco();
     if (banco.estado === "error") errores.push({ proveedor: "bofa", mensaje: banco.mensaje ?? "No se pudo leer Bank of America." });
+    /* Lo que salió y nadie explicó (un retiro, un pase, un gasto): se les pregunta a los dueños en la campanita (lib/salidas-del-banco.ts). Va después de la
+       carga y de guardar los pases de esta pasada, así no se pregunta lo que otra cuenta acaba de ver llegar. */
+    salidas = await avisarSalidasDelBanco();
   }
 
   return NextResponse.json({
@@ -223,6 +227,7 @@ export async function GET(peticion: Request) {
     errores,
     diagnosticos,
     banco,
+    salidas,
     guardados,
     completados,
     pases,

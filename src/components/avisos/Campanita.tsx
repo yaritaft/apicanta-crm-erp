@@ -13,6 +13,7 @@ import { useEstado } from "@/lib/store";
 import { personaDe } from "@/lib/persona";
 import { fotoDe, mapaDeFotos } from "@/lib/fotos-perfil";
 import { TIPO_AVISO_LECTOR } from "@/lib/whatsapp-vigia";
+import { TIPO_AVISO_SALIDA } from "@/lib/salidas-del-banco";
 import { alCambiarAvisos, dondeEs, hace, hojaDelAviso, marcarEnLista, mesDeAvisoOrigen, sinLeer, sumarAviso, TIPO_AVISO_ORIGEN, TIPOS_AVISO_AGENDA_RESELL, type Aviso } from "@/lib/avisos";
 import { leerAvisos, marcarLeidos, marcarTodosLeidos } from "./avisos-nube";
 import "./avisos.css";
@@ -124,6 +125,8 @@ export function Campanita() {
     if (a.tipo === "testimonio-pendiente" || a.tipo === "resell-pendiente") { router.push("/mi-panel"); return; }
     /* Un software dado de baja que volvió a cobrar: se revisa en Finanzas → Software. */
     if (a.tipo === "software") { router.push("/finanzas/detalle?seccion=software"); return; }
+    /* Salió plata del banco y nadie dijo qué fue (lib/salidas-del-banco.ts): se contesta ahí mismo, con un toque. */
+    if (a.tipo === TIPO_AVISO_SALIDA) { router.push(`/finanzas/caja?salida=${encodeURIComponent(a.id)}`); return; }
     if (a.tipo === "outboarding-deuda") { router.push("/finanzas/detalle?seccion=cobros"); return; }
     if (a.tipo === "wisboo") { router.push("/alumnos?seccion=wisboo"); return; }
     /* Un mensaje automático de Telegram que no salió (lib/telegram-programados-servidor.ts). */

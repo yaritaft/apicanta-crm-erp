@@ -7,6 +7,7 @@ import { CabeceraVista } from "@/components/finanzas/vistas/CabeceraVista";
 import { CopiarLink } from "@/components/ui/Filtros";
 import { AlertaTope } from "@/components/finanzas/AlertaTope";
 import { CargadosDespues } from "@/components/finanzas/CargadosDespues";
+import { SalidasSinExplicar } from "@/components/finanzas/SalidasSinExplicar";
 import { Badge, Button, Card } from "@/components/ui/ui";
 import { InfoMetrica } from "@/components/ui/InfoMetrica";
 import { Cascada, Plegable, Segmentado, type PasoCascada } from "@/components/finanzas/visual/visual";
@@ -84,6 +85,8 @@ export function SaldosVista({ e, lectura, rangoFijo }: {
     <>
       {/* El tope de la Financiera (Aldana, 19/11): siempre a la vista acá; en rojo si se pasa. */}
       <AlertaTope e={e} siempre conLink={false} />
+      {/* Salió plata de Bank of America y nadie dijo qué fue (Juan Cruz, 28/12, por el retiro de US$ 70.000): se contesta con un toque. */}
+      <SalidasSinExplicar e={e} />
       {/* Lo cargado después de contar su cuenta con fecha de antes: ningún saldo lo cuenta hasta que alguien decide (Aldana, 11/12: el pago a Daniel). */}
       <CargadosDespues e={e} ahoraIso={ahoraIso} />
       <section className="fz-hero" aria-label="Saldos por cuenta">

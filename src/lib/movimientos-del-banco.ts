@@ -184,7 +184,22 @@ export interface MovimientoCruzado extends MovimientoDelBanco {
 const DIA = 86400000;
 const DIAS_DE_MARGEN = 4;
 
-const gastoApunta = (g: Gasto, ref: string) => g.extra?.bancoRef === ref;
+/* Por la referencia, o por el id del banco: el de un movimiento de Bank of America cambia al asentarse, y el asentado trae el que tenía antes (`refApp`). */
+const gastoApunta = (g: Gasto, m: Pick<MovimientoDelBanco, "ref" | "refApp">) =>
+  g.extra?.bancoRef === m.ref || (typeof g.extra?.plaidId === "string" && m.refApp.includes(g.extra.plaidId));
+
+/** El gasto (o el retiro) que se cargó desde este mismo movimiento del banco. Si se cargó cuando todavía no estaba asentado y el banco no enlaza uno con el
+ *  otro, es el de esa cuenta por ese monto y en esos días cuyo movimiento ya no aparece (28/12: contestar «fue un retiro» con la transferencia retenida y que
+ *  al asentarse, con otro texto y otro id, la app volviera a pedirla). */
+export function gastoDelMovimiento(
+  e: Pick<EstadoApp, "gastos" | "procesadores">, m: MovimientoDelBanco, movs: readonly MovimientoDelBanco[], usados: ReadonlySet<ID> = new Set(),
+): Gasto | undefined {
+  const gastos = e.gastos ?? [];
+  const suyo = gastos.find((g) => gastoApunta(g, m));
+  if (suyo || m.pendiente) return suyo;
+  return gastos.find((g) => g.extra?.bancoPendiente === true && !usados.has(g.id) && Math.abs(g.monto + m.monto) <= CENTAVO && cerca(fechaDePago(g), m.fecha)
+    && cuentaDeGasto(g, e.procesadores) === m.cuentaId && !movs.some((x) => gastoApunta(g, x)));
+}
 
 /* Lo que puede ser una punta de un pase. Una compra, una comisión o un reembolso tienen su propio origen aunque el monto coincida. Mercury llama «cobro» a toda
    plata que entra de alguien que no reconoce: una llegada desde el Bank of America entra así. */
@@ -256,8 +271,11 @@ export function cruzarConLaApp(
     if (cobro) return { ...m, estadoApp: "cargado", donde: "Está como cobro en Conciliación." };
     if (m.refApp.some((r) => pases.has(`${proveedor}:${r}`)) || pases.has(m.ref)) return { ...m, estadoApp: "cargado", donde: "Está como movimiento entre cuentas." };
     /* Lo que ya se cargó como gasto desde este mismo movimiento (una disputa perdida, por ejemplo) está cargado, diga lo que diga la propuesta. */
-    const propioAntes = (e.gastos ?? []).find((g) => gastoApunta(g, m.ref));
-    if (propioAntes) return { ...m, estadoApp: "cargado", donde: `Está como ${propioAntes.monto < 0 ? "ingreso" : "gasto"}: ${propioAntes.concepto}.`, gastoId: propioAntes.id };
+    const propioAntes = gastoDelMovimiento(e, m, movs, usados);
+    if (propioAntes) {
+      usados.add(propioAntes.id);
+      return { ...m, estadoApp: "cargado", donde: `Está como ${propioAntes.monto < 0 ? "ingreso" : propioAntes.grupo === "retiro" ? "retiro" : "gasto"}: ${propioAntes.concepto}.`, gastoId: propioAntes.id };
+    }
     /* Aldana (27/10), como en la planilla de Finance: se cargan las compras de la tarjeta una por una, con su categoría; el pago son esas mismas compras
        juntas. Cargarlo además las cuenta dos veces. Uno que ya se cargó, o se repartió en compras, entró arriba como cargado. */
     if (m.tipo === "pago-tarjeta") return { ...m, estadoApp: "no-se-carga", donde: "Es el pago de la tarjeta: las compras se cargan una por una, cargarlo también las duplica." };
@@ -303,8 +321,6 @@ export function cruzarConLaApp(
       return { ...m, estadoApp: "cargado", donde: `Está como ${que}${comision}.` };
     }
     if (m.tipo === "contracargo") return { ...m, estadoApp: "falta", donde: "El contracargo todavía no está como devolución: aparece con «Sincronizar» para confirmarlo en Devoluciones." };
-    const propio = (e.gastos ?? []).find((g) => gastoApunta(g, m.ref));
-    if (propio) return { ...m, estadoApp: "cargado", donde: `Está como ${propio.monto < 0 ? "ingreso" : "gasto"}: ${propio.concepto}.`, gastoId: propio.id };
     /* Un pase cargado a mano no trae la referencia del banco. «Cargado» y no «Parece cargado»: ya bajó el saldo esperado de esta cuenta, así que no queda nada por
        cargar ni por confirmar, y en «Parecido» quedaría para siempre en Pendiente. Si el pase era de otro movimiento, ese otro sigue en «Falta»: la plata no se esconde. */
     if (PUEDE_SER_PASE.has(m.tipo)) {
@@ -424,7 +440,7 @@ export function comprasDeTarjetaQueFaltan(
 export function borradorDesdeElBanco(
   m: MovimientoDelBanco & Pick<Partial<MovimientoCruzado>, "cargableComoGasto">, nombreDeLaCuenta: string, comoIngreso: boolean,
 ): {
-  concepto: string; monto: string; fecha: string; cuenta: string; ingreso: boolean; bancoRef: string; proveedor: string; notas: string;
+  concepto: string; monto: string; fecha: string; cuenta: string; ingreso: boolean; bancoRef: string; proveedor: string; notas: string; bancoId?: string; bancoPendiente?: boolean;
   categoria?: string; grupo?: GrupoGasto; categoriaElegida?: boolean;
 } {
   /* La plata de una disputa que volvió no es un ingreso (arranca «sólo en la caja»), salvo que la disputa se hubiera cargado como devolución. */
@@ -435,6 +451,7 @@ export function borradorDesdeElBanco(
   return {
     concepto, monto: abs.toLocaleString("es-AR", { minimumFractionDigits: Number.isInteger(abs) ? 0 : 2, maximumFractionDigits: 2 }),
     fecha: m.fecha, cuenta: nombreDeLaCuenta, ingreso: comoIngreso, bancoRef: m.ref,
+    ...(m.ref.startsWith("bofa:") && m.refApp[0] ? { bancoId: m.refApp[0] } : {}), ...(m.pendiente && m.ref.startsWith("bofa:") ? { bancoPendiente: true } : {}),
     ...(vuelveDeDisputa ? { categoria: CATEGORIA_DISPUTA_GANADA, grupo: "caja" as const, categoriaElegida: true } : {}),
     proveedor: m.tipo === "cashback" || m.tipo === "pago-tarjeta" ? "Mercury" : m.tipo === "contracargo" ? "Stripe" : m.contraparte,
     notas: [

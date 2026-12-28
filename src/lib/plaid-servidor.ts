@@ -1,7 +1,9 @@
+import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { nubeServidor } from "./servidor";
 import { FUENTES_DE_SALDO, type SaldoReal } from "./saldos-reales";
-import type { MovimientoDelBanco } from "./movimientos-del-banco";
+import { cruzarConLaApp, type MovimientoDelBanco } from "./movimientos-del-banco";
+import { avisosDeSalidas, DIAS_DE_MEMORIA, llegadaSinConfirmar, salidasParaPreguntar, TIPO_AVISO_SALIDA } from "./salidas-del-banco";
 import type { EstadoApp } from "./types";
 import { cuentaDelBanco, gastosAutomaticos, movimientosDelBancoDePlaid, saldoDeLasCuentas, type CuentaDelBanco, type PlaidCuenta, type PlaidTransaccion } from "./plaid";
 
@@ -255,6 +257,61 @@ export async function saldoDeBofa(db: Db | null = nubeServidor()): Promise<Saldo
     ...(guardado ? { guardado: true, nota: al ? "El banco no contestó: es el último saldo que se pudo leer." : "El banco no contestó: es el último saldo que se pudo leer y puede tener unas horas." } : {}),
     ...(pendientes || deuda > 0 ? { pendientes: { ...(pendientes ?? { salidas: 0, nSalidas: 0, entradas: 0, nEntradas: 0 }), ...(deuda > 0 ? { tarjeta: deuda } : {}) } } : {}),
   };
+}
+
+/* ---------- Preguntar qué fue una salida ---------- */
+
+const hash = (s: string) => createHash("sha1").update(s).digest("hex").slice(0, 12);
+
+export interface ResultadoDeLasSalidas { sinExplicar: number; avisados: number; apagados: number; mensaje?: string }
+
+/** Lo que hace el cron cada hora: si salió plata y nadie dijo qué fue, les avisa a los dueños una sola vez; cuando se explica, apaga el aviso
+ *  (lib/salidas-del-banco.ts). Mira también lo que el banco todavía no asentó. Nunca tumba al cron. */
+export async function avisarSalidasDelBanco(db: Db | null = nubeServidor(), ahora: Date = new Date()): Promise<ResultadoDeLasSalidas | null> {
+  if (!db || !plaidConfigurado()) return null;
+  try {
+    const c = await conexion(db);
+    if (!c || c.pideReautorizar) return null;
+    const desde = new Date(ahora.getTime() - DIAS_DE_MEMORIA * DIA);
+    const { transacciones, cuentas } = await transaccionesDe(c, desde, db, ahora);
+    const desdeIso = new Date(desde.getTime() - 10 * DIA).toISOString();
+    const [gastos, traspasos, devoluciones, equipo, procesadores, avisos, duenos] = await Promise.all([
+      /* De los más nuevos a los más viejos: si la base corta la lista, quedan los que hacen falta. */
+      db.from("gastos").select("*").gte("fecha", desdeIso).order("fecha", { ascending: false }),
+      db.from("traspasos").select("*").gte("fecha", desdeIso).order("fecha", { ascending: false }),
+      db.from("devoluciones").select("*").gte("fecha", desdeIso).order("fecha", { ascending: false }),
+      db.from("equipo").select("*"),
+      db.from("procesadores").select("*"),
+      db.from("avisos").select("id, para, leidoEn").eq("tipo", TIPO_AVISO_SALIDA),
+      db.from("usuarios_permitidos").select("email").eq("rol", "dueno"),
+    ]);
+    /* Sin saber qué está cargado no se pregunta: sería pedir de nuevo lo que ya está. */
+    for (const r of [gastos, traspasos, devoluciones, equipo, procesadores, avisos, duenos]) if (r.error) throw new Error(r.error.message);
+    const e = {
+      gastos: gastos.data ?? [], traspasos: traspasos.data ?? [], devoluciones: devoluciones.data ?? [], equipo: equipo.data ?? [], procesadores: procesadores.data ?? [], movimientos: [],
+    } as unknown as EstadoApp;
+    const todos = movimientosDelBancoDePlaid(transacciones, cuentas);
+    /* Si la otra cuenta ya la vio llegar, ese pase ya está en Caja → «Por confirmar»: no se avisa dos veces de lo mismo. */
+    const preguntas = salidasParaPreguntar(e, cruzarConLaApp(e, todos), ahora).filter((p) => !llegadaSinConfirmar(e, p.m));
+    const { nuevos, apagar } = avisosDeSalidas({
+      preguntas, todos, hash, existentes: (avisos.data ?? []) as { id: string; para: string; leidoEn: string | null }[],
+      duenos: ((duenos.data ?? []) as { email?: string | null }[]).map((x) => x.email ?? ""),
+      cuenta: e.procesadores.find((p) => p.id === "proc_bofa")?.nombre ?? "Bank of America",
+    });
+    if (nuevos.length) {
+      const r = await db.from("avisos").upsert(nuevos, { onConflict: "id", ignoreDuplicates: true });
+      if (r.error) throw new Error(r.error.message);
+    }
+    if (apagar.length) {
+      const r = await db.from("avisos").update({ leidoEn: ahora.toISOString() }).in("id", apagar);
+      if (r.error) throw new Error(r.error.message);
+    }
+    return { sinExplicar: preguntas.length, avisados: nuevos.length, apagados: apagar.length };
+  } catch (err) {
+    const mensaje = err instanceof Error ? err.message : "Error desconocido.";
+    if (!(err instanceof ErrorDePlaid && err.codigo === "PRODUCT_NOT_READY")) console.error("Bank of America: no se pudo avisar de las salidas sin explicar.", mensaje);
+    return { sinExplicar: 0, avisados: 0, apagados: 0, mensaje };
+  }
 }
 
 /* ---------- Cargar los gastos solos ---------- */

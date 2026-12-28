@@ -12,6 +12,8 @@ import { acciones, useEstado } from "@/lib/store";
 import type { Gasto } from "@/lib/types";
 import { fechaLarga, money } from "@/lib/format";
 import { traerMovimientosDelBanco } from "@/lib/saldos-cliente";
+import { QueFueLaSalida } from "@/components/finanzas/QueFueLaSalida";
+import { sugerenciaPara } from "@/lib/salidas-del-banco";
 import {
   borradorDesdeElBanco, comprasDeTarjetaQueFaltan, cruzarConLaApp, llegadasQueVioElBanco, resumenDeLoQueFalta, TEXTO_DEL_TIPO, type EstadoEnLaApp, type MovimientoCruzado, type MovimientoDelBanco,
 } from "@/lib/movimientos-del-banco";
@@ -38,6 +40,9 @@ export function MovimientosDeLaCuenta({ cuentaId, desde, onCerrar }: { cuentaId:
   const [estado, setEstado] = useState<{ cargando: boolean; error?: string; movs: MovimientoDelBanco[]; avisos: string[]; conectada: boolean }>({ cargando: true, movs: [], avisos: [], conectada: true });
   const [filtro, setFiltro] = useState<"falta" | "todos">("falta");
   const [cargando, setCargando] = useState<{ mov: MovimientoDelBanco; comoIngreso: boolean } | null>(null);
+
+  /* Una salida de Bank of America: el banco no dice si fue un retiro, un pase o un gasto (lib/salidas-del-banco.ts). */
+  const [queFue, setQueFue] = useState<MovimientoCruzado | null>(null);
 
   const leer = useCallback(async () => {
     setEstado((x) => ({ ...x, cargando: true, error: undefined }));
@@ -120,6 +125,9 @@ export function MovimientosDeLaCuenta({ cuentaId, desde, onCerrar }: { cuentaId:
         );
         if (m.soloCaja) return <Button sm variante="secondary" onClick={() => setCargando({ mov: m, comoIngreso: true })}>Anotar sólo en la caja</Button>;
         if (m.tipo === "contracargo" && !m.cargableComoGasto) return null;
+        if (m.cuentaId === "proc_bofa" && m.monto < 0 && m.estadoApp === "falta" && (m.tipo === "salida" || m.tipo === "pase" || m.tipo === "otro")) {
+          return <Button sm variante="secondary" onClick={() => setQueFue(m)}>Decir qué fue</Button>;
+        }
         /* Bank of America no tiene «Sincronizar» para lo que le llega de otra cuenta: se carga a mano como movimiento entre cuentas. */
         if (m.tipo === "pase" && m.cuentaId === "proc_bofa") return <span className="t-sm t-subtle">Se carga en Caja → Movimiento entre cuentas</span>;
         if (m.sinVenta) return <Button sm variante="secondary" onClick={() => router.push("/conciliacion")}>Ir a Conciliación</Button>;
@@ -140,7 +148,7 @@ export function MovimientosDeLaCuenta({ cuentaId, desde, onCerrar }: { cuentaId:
       {/* Mientras se carga un movimiento el asistente (a pantalla completa, z-index 120) tiene que verse: la ventana va por debajo (130), así que se
           esconde. Su lista y su filtro viven acá, no en el Modal: al terminar vuelve tal cual, con lo recién cargado ya marcado. */}
       <Modal
-        abierto={cargando === null} onCerrar={onCerrar} xl titulo={`Qué pasó en ${nombre}`}
+        abierto={cargando === null && queFue === null} onCerrar={onCerrar} xl titulo={`Qué pasó en ${nombre}`}
         sub={`Lo que movió la cuenta desde el ${fechaLarga(desde)}, y cuánto de eso ya está en la app. Lo que falta es lo que hace que el saldo no dé.`}
         pie={<><Button variante="ghost" onClick={onCerrar}>Cerrar</Button><Button variante="secondary" icono={<RefreshCw size={15} />} cargando={estado.cargando} onClick={() => void leer()}>Volver a mirar</Button></>}
       >
@@ -189,6 +197,10 @@ export function MovimientosDeLaCuenta({ cuentaId, desde, onCerrar }: { cuentaId:
           </div>
         )}
       </Modal>
+      {queFue && (
+        <QueFueLaSalida e={e} m={queFue} sugerencia={sugerenciaPara(e, queFue, cruzados)} onCerrar={() => setQueFue(null)}
+          onListo={(texto) => { setQueFue(null); toast(texto); }} />
+      )}
       {cargando && (
         <AsistenteGasto
           inicial={borradorDesdeElBanco(cargando.mov, nombre, cargando.comoIngreso)}

@@ -97,6 +97,9 @@ export interface BorradorGasto {
   copiadoDe?: string;
   /* El movimiento del banco del que sale («mercury:<id>»): queda en el gasto para que la pantalla de la cuenta lo marque como cargado. */
   bancoRef?: string;
+  /* El id con que lo vio el banco y si todavía no lo había asentado: al asentarse cambia la referencia (lib/salidas-del-banco.ts). */
+  bancoId?: string;
+  bancoPendiente?: boolean;
 }
 
 const redondear = (n: number) => Math.round(n * 100) / 100;
@@ -510,6 +513,8 @@ export function datosDelGasto(
     if (id) propio.cuentaId = id; else delete propio.cuentaId;
   }
   if (b.bancoRef) propio.bancoRef = b.bancoRef;
+  if (b.bancoId) propio.plaidId = b.bancoId;
+  if (b.bancoPendiente) propio.bancoPendiente = true;
   if (b.embudoId) propio.embudoId = b.embudoId;
   if (prov.equipoId) propio.proveedorEquipoId = prov.equipoId;
   if (b.moneda !== c.base) {
