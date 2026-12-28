@@ -27,7 +27,7 @@ import { ListaDevoluciones } from "@/components/finanzas/ListaDevoluciones";
 import { llamadasEnDevolucionSinCargar } from "@/lib/devoluciones";
 import { propuestasPendientes } from "@/lib/reembolsos";
 import { cuantosFaltan } from "@/lib/gastos-recurrentes";
-import { acciones, useEstado } from "@/lib/store";
+import { acciones, useCopiaALaVista, useEstado } from "@/lib/store";
 import { fechaLarga, money, num, tasaTexto } from "@/lib/format";
 import { notaDeLoDevuelto } from "@/lib/vuelve-a-pagar";
 import { rangoDeFechas } from "@/lib/metricas";
@@ -93,7 +93,9 @@ export function DetalleVista({ embebido = false, seccion: seccionFija, rangoFijo
   const [verId, setVerId] = useState<string | null>(null);
   const [notasDe, setNotasDe] = useState<string | null>(null);
   /* Los gastos fijos que ya le tocaba pagar y nadie aprobó (lib/gastos-recurrentes). */
-  const fijosPorAprobar = useMemo(() => cuantosFaltan(e, new Date().toISOString()), [e.gastos, e.gastosRecurrentes, e.equipo, e.honorarios]); // eslint-disable-line react-hooks/exhaustive-deps
+  /* Con la copia del navegador no se cuentan: les falta saber qué paga la liquidación (los sueldos no van a la copia). */
+  const conCopia = useCopiaALaVista() !== null;
+  const fijosPorAprobar = useMemo(() => (conCopia ? 0 : cuantosFaltan(e, new Date().toISOString())), [conCopia, e.gastos, e.gastosRecurrentes, e.equipo, e.honorarios]); // eslint-disable-line react-hooks/exhaustive-deps
   const [borrar, setBorrar] = useState<Gasto | null>(null);
   /* Los cobros de software dado de baja que entraron después de la baja y nadie revisó (lib/software). */
   const softwareQueVolvio = useMemo(() => cobrosTrasLaBaja(e).length, [e.gastos, e.bajasSoftware]); // eslint-disable-line react-hooks/exhaustive-deps

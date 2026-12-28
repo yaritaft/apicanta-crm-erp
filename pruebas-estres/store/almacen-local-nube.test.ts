@@ -1,143 +1,358 @@
-/* Estrés del almacén, frente 3: la copia que el navegador guarda cuando hay nube (apicanta.erp.nube.v1).
+/* Estrés del almacén, frente 3: la copia que queda en el navegador cuando hay nube (src/lib/copia-local.ts).
 
-   Sirve para dibujar al instante al abrir mientras llega la base. Tiene que:
-   - no llevar lo que sólo ven los dueños (honorarios, liquidaciones) ni los anuncios de Meta (pesan más de la mitad);
-   - no pasarse del tope (si el estado no entra, mejor ninguna copia que una vieja);
-   - no romper la app si el navegador no deja escribir (cuota llena, modo privado);
+   Sirve para tener algo que mirar al abrir mientras llega la base. Tiene que:
+   - no llevar lo que sólo ven los dueños (honorarios, liquidaciones) ni claves de otros servicios;
+   - mostrarse sólo a quien la guardó, con los mismos permisos, y decir de cuándo es;
+   - no pasar nunca por el dato de ahora: se va al llegar la base y mientras está no se guarda nada;
    - borrarse al salir y no volver a escribirse hasta recargar;
-   - leerse completando lo que le falte (una copia de una versión anterior), sin tirar la app si está rota. */
+   - no romper la app si el navegador no deja escribir (sin lugar, modo privado). */
 import test from "node:test";
 import assert from "node:assert/strict";
 import { BaseFalsa, esperarCola, instalar } from "./_nube";
 import { instalarNavegador } from "./_navegador";
 import { conDemo, estadoDe } from "./_escenas";
-import { storeNuevo } from "./_fresco";
+import { storeNuevo, type Store } from "./_fresco";
+import { CopiaFalsa, entrar } from "./_copia";
+import { EDAD_MAXIMA } from "@/lib/copia-local";
+import { rechazoDe } from "@/lib/rechazos";
+import { ACCESO_DUENO, type MiAcceso } from "@/lib/permisos";
 import type { E } from "./_acciones";
 
-const almacen = instalarNavegador();
+const navegador = instalarNavegador();
 const base = new BaseFalsa();
 instalar(base);
-const CLAVE_NUBE = "apicanta.erp.nube.v1";
-const CLAVE_VIEJA = "apicanta.erp.v1";
-
-const S0 = await conDemo(base);
+await conDemo(base);
 const FOTO = base.foto();
-void S0;
-const copia = (): E | null => { const t = almacen.datos.get(CLAVE_NUBE); return t ? JSON.parse(t) : null; };
-const nuevo = async () => { base.restaurar(FOTO); almacen.clear(); const S = await storeNuevo(); await S.cargarDeLaNube(); return S; };
+const CLAVE_NUBE = "apicanta.erp.nube.v1", CLAVE_VIEJA = "apicanta.erp.v1";
+const CLOSER: MiAcceso = { tipo: "closer", nombre: "Closer", areas: { crm: "editar" } as MiAcceso["areas"], soloLoSuyo: true };
+let copia = new CopiaFalsa();
 
-test("la copia local no lleva honorarios ni liquidaciones ni los anuncios de Meta (aunque estén en memoria)", async () => {
-  const S = await nuevo();
-  const m = estadoDe(S).equipo[0];
-  S.acciones.guardarEsquema({ id: `hon_${m.id}`, miembroId: m.id, conceptos: [{ id: "c", tipo: "fijo", nombre: "Sueldo", moneda: "USD", monto: 5000 }], categoriaGasto: "Equipo", actualizadoEn: "" } as never, "yo");
-  S.acciones.agregarExtraLiquidacion("2026-10", { id: "ext_1", miembroId: m.id, concepto: "Adelanto", monto: -100, moneda: "USD" });
-  S.acciones.importarMeta({ campaigns: [{ id: "c1", nombre: "C", objetivo: "L", estado: "ACTIVE" }], adsets: [{ id: "s1", campaignId: "c1", nombre: "S", estado: "ACTIVE" }], ads: [{ id: "a1", adsetId: "s1", campaignId: "c1", nombre: "A", estado: "ACTIVE" }], insights: [{ adId: "a1", dia: "2026-10-01", inversion: 1, impresiones: 1, clicks: 1, leads: 1, alcance: 1, frecuencia: 1, ctr: 1, cpm: 1, cpc: 1, clicksEnlace: 1, ctrEnlace: 1, costoPorClickEnlace: 1, acciones: {} }] } as never);
-  await esperarCola(S.estadoSync);
-  assert.equal(estadoDe(S).honorarios.length, 1, "en memoria están");
-  const c = copia()!;
-  for (const k of ["honorarios", "liquidaciones", "campaigns", "adsets", "ads", "adInsights"]) assert.deepEqual(c[k], [], `la copia local lleva ${k}`);
-  assert.ok(!almacen.datos.get(CLAVE_NUBE)!.includes("Sueldo"), "el sueldo quedó escrito en el navegador");
-  assert.ok(!almacen.datos.has(CLAVE_VIEJA), "la clave de la copia de antes (sin nube) no se escribe");
-});
-
-test("lo demás de la copia coincide con lo que hay en memoria (nunca una copia atrasada de una acción)", async () => {
-  const S = await nuevo();
-  for (let i = 0; i < 6; i++) S.acciones.actualizar("leads", estadoDe(S).leads[i].id, { notas: `nota ${i} ñ` } as never, "x");
-  S.acciones.altaDeLead({ nombre: "Nuevo", email: "nuevo@ejemplo.test", fuente: "Webinar", etapaId: estadoDe(S).etapas[0].id, monto: 1, moneda: "USD", responsable: "x", etiquetas: [], creadoEn: "2026-10-07T00:00:00.000Z", actualizadoEn: "2026-10-07T00:00:00.000Z", extra: {} } as never, "Nuevo");
-  await esperarCola(S.estadoSync);
-  const e = estadoDe(S), c = copia()!;
-  for (const k of Object.keys(e).filter((x) => !["honorarios", "liquidaciones", "campaigns", "adsets", "ads", "adInsights"].includes(x))) assert.deepEqual(c[k], e[k], `la copia de ${k} no es la de memoria`);
-});
-
-test("un estado que no entra en el tope (4 MB) no deja ninguna copia: mejor sin copia que con una vieja", async () => {
-  const S = await nuevo();
-  assert.ok(copia(), "antes de pasarse hay copia");
-  const l = estadoDe(S).leads[0];
-  S.acciones.actualizar("leads", l.id, { notas: "x".repeat(4_200_000) } as never, "x");
-  assert.equal(almacen.datos.get(CLAVE_NUBE), undefined, "quedó una copia vieja en el navegador");
-  /* y al achicarse vuelve a haber copia */
-  S.acciones.actualizar("leads", l.id, { notas: "chica" } as never, "x");
-  assert.ok(copia());
-  await esperarCola(S.estadoSync);
-});
-
-test("si el navegador no deja escribir (cuota llena), la app sigue y no deja una copia a medias", async () => {
-  const S = await nuevo();
-  almacen.tope = 10;
-  const l = estadoDe(S).leads[1];
-  assert.doesNotThrow(() => S.acciones.actualizar("leads", l.id, { notas: "con la cuota llena" } as never, "x"));
-  await esperarCola(S.estadoSync);
-  assert.equal(estadoDe(S).leads.find((x: E) => x.id === l.id).notas, "con la cuota llena", "en memoria está");
-  assert.equal(base.tabla("leads").get(l.id)!.notas, "con la cuota llena", "y en la base");
-  assert.equal(almacen.datos.get(CLAVE_NUBE), undefined, "se borró la copia en vez de dejar una vieja");
-  almacen.tope = null;
-});
-
-test("en modo privado (localStorage que lanza en todo) la app abre, guarda y carga igual", async () => {
-  base.restaurar(FOTO);
-  almacen.clear();
-  almacen.roto = true;
-  try {
-    const S = await storeNuevo();
-    await S.cargarDeLaNube();
-    assert.equal(S.estadoSync(), "listo", S.errorSync());
-    assert.doesNotThrow(() => S.acciones.actualizar("leads", estadoDe(S).leads[0].id, { notas: "privado" } as never, "x"));
-    await esperarCola(S.estadoSync);
-    assert.doesNotThrow(() => S.olvidarCopiaLocal());
-    assert.equal(base.tabla("leads").get(estadoDe(S).leads[0].id)!.notas, "privado");
-  } finally { almacen.roto = false; }
-});
-
-test("al salir se borra la copia y no se vuelve a escribir hasta recargar la página", async () => {
-  const S = await nuevo();
-  assert.ok(copia());
-  S.olvidarCopiaLocal();
-  assert.equal(copia(), null);
-  S.acciones.actualizar("leads", estadoDe(S).leads[0].id, { notas: "otro usuario" } as never, "x");
-  await esperarCola(S.estadoSync);
-  assert.equal(copia(), null, "lo que vio esta sesión no tiene que quedar para el que entre después");
-  /* recargar la página = un store nuevo: vuelve a escribir */
-  const R = await storeNuevo();
-  await R.cargarDeLaNube();
-  R.acciones.ajustesSilencioso({ tourVisto: true } as never);
-  assert.ok(copia());
-});
-
-test("abrir con una copia de antes: se borra la clave vieja (sin nube), se completan las colecciones nuevas y los sueldos que traía se reescriben afuera", async () => {
-  base.restaurar(FOTO);
-  almacen.clear();
-  const demo = estadoDe(S0);
-  const vieja = JSON.parse(JSON.stringify(demo));
-  for (const k of ["devoluciones", "arqueos", "traspasos", "comentarios", "tiposCuenta", "etapasServicio"]) delete vieja[k];
-  vieja.honorarios = [{ id: "hon_x", miembroId: "eq_yari", conceptos: [{ id: "c", tipo: "fijo", nombre: "SUELDO SECRETO", moneda: "USD", monto: 9999 }], categoriaGasto: "x", actualizadoEn: "" }];
-  vieja.liquidaciones = [{ id: "liq_2026-09", periodo: "2026-09", estado: "abierta", entradas: {}, extras: [], pagos: {}, gastoIds: [], creadoEn: "2026-09-01" }];
-  almacen.datos.set(CLAVE_NUBE, JSON.stringify(vieja));
-  almacen.datos.set(CLAVE_VIEJA, JSON.stringify(demo));
+const limpio = () => { base.restaurar(FOTO); navegador.clear(); navegador.roto = false; copia = new CopiaFalsa(); entrar("u1"); };
+/** Abrir la app: un store nuevo, con la copia que haya. */
+const abrir = async (acceso: MiAcceso | null = ACCESO_DUENO): Promise<Store> => {
   const S = await storeNuevo();
-  const e = estadoDe(S);
-  assert.ok(!almacen.datos.has(CLAVE_VIEJA), "la copia vieja sin nube se borra: tenía la demo");
-  for (const k of ["devoluciones", "arqueos", "traspasos", "comentarios"]) assert.ok(Array.isArray(e[k]), `${k} no es una lista`);
-  assert.deepEqual([e.honorarios, e.liquidaciones], [[], []], "los sueldos de la copia vieja no se leen");
-  assert.ok(!almacen.datos.get(CLAVE_NUBE)!.includes("SUELDO SECRETO"), "y se reescribe la copia sin ellos");
-});
-
-test("una copia rota (JSON inválido) no tira la app: abre vacía y carga la base", async () => {
-  base.restaurar(FOTO);
-  almacen.clear();
-  almacen.datos.set(CLAVE_NUBE, "{no es json");
-  const S = await storeNuevo();
-  assert.equal(estadoDe(S).leads.length, 0, "con la nube arranca vacía: la demo se vería como si fueran personas del equipo");
+  S.usarAlmacenDeCopia(copia);
+  S.fijarAcceso(acceso);
+  return S;
+};
+/** Abrir, traer todo y dejar la copia escrita. */
+const conCopia = async (): Promise<Store> => {
+  limpio();
+  const S = await abrir();
   await S.cargarDeLaNube();
+  await S.guardarCopiaYa();
+  assert.ok(copia.copia, "quedó la copia");
+  return S;
+};
+const respiro = () => new Promise((r) => setTimeout(r, 5));
+/** Segunda apertura con la base frenada: lo que se ve mientras no contesta. */
+const segunda = async (acceso: MiAcceso | null = ACCESO_DUENO) => {
+  let soltar = () => {};
+  base.compuerta = new Promise<void>((r) => { soltar = r; });
+  const S = await abrir(acceso);
+  const carga = S.cargarDeLaNube();
+  await respiro();
+  return { S, llegaLaBase: async () => { soltar(); base.compuerta = null; await carga; } };
+};
+
+test("la segunda apertura muestra los datos antes de que conteste la base, y dice de cuándo son", async () => {
+  const antes = await conCopia();
+  const { S, llegaLaBase } = await segunda();
+  assert.equal(S.estadoSync(), "cargando");
+  assert.equal(S.datosDeLaApp(), "si");
+  assert.equal(S.copiaALaVista()?.traidoEn, antes.ultimaCargaDeLaNube(), "la hora es la de los datos, no la de ahora");
+  assert.equal(S.ultimaCargaDeLaNube(), 0, "la copia no cuenta como traída de la base");
+  assert.equal(estadoDe(S).leads.length, estadoDe(antes).leads.length);
+  await llegaLaBase();
+  assert.equal(S.copiaALaVista(), null, "con la base, la copia se va");
   assert.equal(S.estadoSync(), "listo", S.errorSync());
+});
+
+test("sin copia no se afirma nada: sigue «trayendo»", async () => {
+  limpio();
+  const { S, llegaLaBase } = await segunda();
+  assert.equal(S.datosDeLaApp(), "trayendo");
+  assert.equal(S.copiaALaVista(), null);
+  await llegaLaBase();
+  assert.equal(S.datosDeLaApp(), "si");
+});
+
+test("si la base falla, queda la copia con su hora y no se hace pasar por lo de ahora", async () => {
+  await conCopia();
+  base.falla = () => ({ status: 500, body: { message: "caída" } });
+  const S = await abrir();
+  await S.cargarDeLaNube();
+  await respiro();
+  assert.equal(S.estadoSync(), "error");
+  assert.ok(S.copiaALaVista());
+  assert.ok(estadoDe(S).leads.length > 0);
+  /* volver a probar */
+  base.falla = null;
+  S.reiniciarCarga();
+  await S.cargarDeLaNube();
+  assert.equal(S.copiaALaVista(), null);
+});
+
+test("si la base contesta primero, la copia que llega tarde no la pisa", async () => {
+  await conCopia();
+  const l = copia.copia!.datos.leads![0];
+  base.tabla("leads").get(l.id)!.notas = "lo de ahora";
+  let soltar = () => {};
+  copia.compuerta = new Promise<void>((r) => { soltar = r; });
+  const S = await abrir();
+  await S.cargarDeLaNube();
+  soltar();
+  await respiro();
+  assert.equal(S.copiaALaVista(), null);
+  assert.equal(estadoDe(S).leads.find((x: E) => x.id === l.id).notas, "lo de ahora");
+});
+
+test("mirando la copia no se guarda nada: la base queda como estaba, la pantalla vuelve y queda dicho que no entró", async () => {
+  await conCopia();
+  const l = copia.copia!.datos.leads![0];
+  base.tabla("leads").get(l.id)!.notas = "lo cambió otro";
+  const { S, llegaLaBase } = await segunda();
+  const avisos: string[] = [];
+  S.alNegarseEscritura((_t, motivo) => { avisos.push(motivo ?? ""); });
+  S.acciones.actualizar("leads", l.id, { notas: "sobre un dato viejo" } as never, "x");
+  await respiro();
+  assert.equal(estadoDe(S).leads.find((x: E) => x.id === l.id).notas ?? null, l.notas ?? null, "la pantalla vuelve a la copia");
+  assert.ok(avisos.includes(S.TODAVIA_TRAYENDO));
+  assert.equal(rechazoDe("leads", l.id), S.TODAVIA_TRAYENDO);
+  await llegaLaBase();
+  assert.equal(base.peticiones("update").length + base.peticiones("upsert").length, 0);
+  assert.equal(estadoDe(S).leads.find((x: E) => x.id === l.id).notas, "lo cambió otro");
+  /* con la base ya se puede */
+  S.acciones.actualizar("leads", l.id, { notas: "ahora sí" } as never, "x");
+  await esperarCola(S.estadoSync);
+  assert.equal(base.tabla("leads").get(l.id)!.notas, "ahora sí");
+});
+
+test("lo que se tocó mirando la copia no se escribe en la copia", async () => {
+  await conCopia();
+  const { S, llegaLaBase } = await segunda();
+  const n = copia.escrituras.length;
+  S.acciones.actualizar("leads", estadoDe(S).leads[0].id, { notas: "no" } as never, "x");
+  await S.guardarCopiaYa();
+  assert.equal(copia.escrituras.length, n);
+  await llegaLaBase();
+});
+
+test("no lleva sueldos, liquidaciones ni claves, y sí lo de Meta (sin eso el Dashboard daría ceros)", async () => {
+  limpio();
+  const S = await abrir();
+  await S.cargarDeLaNube();
+  const m = estadoDe(S).equipo[0];
+  S.acciones.guardarEsquema({ id: `hon_${m.id}`, miembroId: m.id, conceptos: [{ id: "c", tipo: "fijo", nombre: "SUELDO SECRETO", moneda: "USD", monto: 5000 }], categoriaGasto: "Equipo", actualizadoEn: "" } as never, "yo");
+  S.acciones.agregarExtraLiquidacion("2026-10", { id: "ext_1", miembroId: m.id, concepto: "ADELANTO SECRETO", monto: -100, moneda: "USD" });
+  S.acciones.ajustesSilencioso({ metaToken: "CLAVE SECRETA", calendlyToken: "CLAVE SECRETA" } as never);
+  S.acciones.importarMeta({ campaigns: [{ id: "c1", nombre: "C", objetivo: "L", estado: "ACTIVE" }], adsets: [], ads: [], insights: [] } as never);
+  await esperarCola(S.estadoSync);
+  await S.guardarCopiaYa();
+  assert.equal(estadoDe(S).honorarios.length, 1, "en memoria están");
+  const d = copia.copia!.datos;
+  assert.ok(!("honorarios" in d) && !("liquidaciones" in d));
+  const conSecreto = Object.entries(d).filter(([, v]) => JSON.stringify(v).includes("SECRET"));
+  assert.deepEqual(conSecreto.map(([k, v]) => [k, Array.isArray(v) ? v.filter((x) => JSON.stringify(x).includes("SECRET")) : "(objeto)"]), [], "quedó algo reservado escrito en el navegador");
+  assert.ok(d.campaigns!.some((c) => c.metaId === "c1"));
+  const R = await segunda();
+  assert.deepEqual([estadoDe(R.S).honorarios, estadoDe(R.S).liquidaciones], [[], []]);
+  await R.llegaLaBase();
+});
+
+test("lo demás de la copia es lo de memoria, y sólo se vuelve a escribir lo que cambió", async () => {
+  const S = await conCopia();
+  S.acciones.actualizar("leads", estadoDe(S).leads[0].id, { notas: "nota ñ" } as never, "x");
+  await esperarCola(S.estadoSync);
+  await S.guardarCopiaYa();
+  const ultima = copia.escrituras.at(-1)!;
+  assert.ok(ultima.includes("leads") && !ultima.includes("ventas") && !ultima.includes("adInsights"), ultima.join());
+  const e = estadoDe(S), d = copia.copia!.datos as E;
+  for (const k of Object.keys(e).filter((x) => !["honorarios", "liquidaciones", "ajustes"].includes(x))) assert.deepEqual(JSON.parse(JSON.stringify(d[k])), e[k], `la copia de ${k} no es la de memoria`);
+  const n = copia.escrituras.length;
+  await S.guardarCopiaYa();
+  assert.equal(copia.escrituras.length, n, "sin cambios no se escribe");
+});
+
+test("lo que la base todavía no aceptó no va a la copia", async () => {
+  const S = await conCopia();
+  base.falla = (p) => (p.tipo === "select" ? null : { status: 0 });
+  S.acciones.actualizar("leads", estadoDe(S).leads[0].id, { notas: "sin internet" } as never, "x");
+  await esperarCola(S.estadoSync).catch(() => {});
+  await S.guardarCopiaYa();
+  assert.ok(!JSON.stringify(copia.copia).includes("sin internet"));
+  /* vuelve internet: la cola se vacía (si no, el reloj de la copia seguiría esperándola) */
+  base.falla = null;
+  S.reintentarGuardado();
+  await esperarCola(S.estadoSync);
+});
+
+test("otra persona en la misma compu no ve la copia, y se borra", async () => {
+  await conCopia();
+  entrar("u2");
+  const { S, llegaLaBase } = await segunda();
+  assert.equal(S.copiaALaVista(), null);
+  assert.equal(estadoDe(S).leads.length, 0);
+  assert.equal(copia.copia, null);
+  await llegaLaBase();
+});
+
+test("si entra otra persona sin recargar, lo de la anterior sale de la pantalla antes de que conteste la base", async () => {
+  const S = await conCopia();
+  entrar("u2");
+  let soltar = () => {};
+  base.compuerta = new Promise<void>((r) => { soltar = r; });
+  S.reiniciarCarga();
+  const carga = S.cargarDeLaNube();
+  await respiro();
+  assert.equal(estadoDe(S).leads.length, 0);
+  assert.equal(S.datosDeLaApp(), "trayendo");
+  assert.equal(copia.copia, null);
+  soltar(); base.compuerta = null;
+  await carga;
   assert.ok(estadoDe(S).leads.length > 0);
 });
 
-test("la copia con las etapas vacías no pisa las de siempre (sin etapas no se puede dibujar el pipeline)", async () => {
-  base.restaurar(FOTO);
-  almacen.clear();
-  const demo = JSON.parse(JSON.stringify(estadoDe(S0)));
-  demo.etapas = [];
-  almacen.datos.set(CLAVE_NUBE, JSON.stringify(demo));
-  const S = await storeNuevo();
-  assert.ok(estadoDe(S).etapas.length > 0);
+test("a la misma persona con otros permisos no se le muestra lo que veía antes, y se borra", async () => {
+  await conCopia();
+  const { S, llegaLaBase } = await segunda(CLOSER);
+  assert.equal(S.copiaALaVista(), null);
+  assert.equal(estadoDe(S).ventas.length, 0);
+  assert.equal(copia.copia, null);
+  await llegaLaBase();
+});
+
+test("hasta saber qué puede ver, la copia espera", async () => {
+  await conCopia();
+  const { S, llegaLaBase } = await segunda(null);
+  assert.equal(S.copiaALaVista(), null);
+  assert.equal(S.datosDeLaApp(), "trayendo");
+  S.fijarAcceso(ACCESO_DUENO);
+  assert.ok(S.copiaALaVista());
+  await llegaLaBase();
+});
+
+test("le sacaron el acceso: la base dice que no entra, la pantalla queda vacía y la copia se borra", async () => {
+  await conCopia();
+  base.puedeEntrar = false;
+  const S = await abrir();
+  await S.cargarDeLaNube();
+  await respiro();
+  assert.equal(S.estadoSync(), "error");
+  assert.equal(S.copiaALaVista(), null);
+  assert.equal(estadoDe(S).leads.length, 0);
+  assert.equal(copia.copia, null);
+});
+
+test("una copia de más de un día, de otra versión o con la hora adelantada no se muestra y se borra", async () => {
+  for (const romper of [
+    (m: E) => { m.traidoEn = Date.now() - EDAD_MAXIMA - 1000; },
+    (m: E) => { m.traidoEn = Date.now() + 3_600_000; },
+    (m: E) => { m.version = 0; },
+  ]) {
+    await conCopia();
+    romper(copia.copia!.meta);
+    const { S, llegaLaBase } = await segunda();
+    assert.equal(S.copiaALaVista(), null);
+    assert.equal(copia.copia, null);
+    await llegaLaBase();
+  }
+});
+
+test("al salir se borra y no se vuelve a escribir hasta recargar la página", async () => {
+  const S = await conCopia();
+  await S.olvidarCopiaLocal();
+  assert.equal(copia.copia, null);
+  S.acciones.actualizar("leads", estadoDe(S).leads[0].id, { notas: "otro usuario" } as never, "x");
+  await esperarCola(S.estadoSync);
+  await S.guardarCopiaYa();
+  assert.equal(copia.copia, null, "lo que vio esta sesión no tiene que quedar para el que entre después");
+  const R = await abrir();
+  await R.cargarDeLaNube();
+  await R.guardarCopiaYa();
+  assert.ok(copia.copia, "recargar la página vuelve a escribir");
+});
+
+test("salir mientras se está escribiendo tampoco deja nada", async () => {
+  limpio();
+  const S = await abrir();
+  await S.cargarDeLaNube();
+  const escribiendo = S.guardarCopiaYa();
+  await S.olvidarCopiaLocal();
+  await escribiendo;
+  assert.equal(copia.copia, null);
+});
+
+test("dos pestañas: la de datos más viejos no pisa la copia de la más nueva, y la más nueva la escribe entera", async () => {
+  const A = await conCopia();
+  await respiro();
+  const B = await abrir();
+  await B.cargarDeLaNube();
+  await B.guardarCopiaYa();
+  assert.ok(copia.escrituras.at(-1)!.includes("ventas"), "B no mezcla lo suyo con lo de A");
+  const deB = copia.copia!.meta.traidoEn;
+  A.acciones.actualizar("leads", estadoDe(A).leads[0].id, { notas: "desde la vieja" } as never, "x");
+  await esperarCola(A.estadoSync);
+  await A.guardarCopiaYa();
+  assert.equal(copia.copia!.meta.traidoEn, deB);
+  assert.ok(!JSON.stringify(copia.copia).includes("desde la vieja"));
+});
+
+test("sin lugar para escribir, la app sigue y no queda una copia vieja", async () => {
+  const S = await conCopia();
+  const borrar = copia.borrar.bind(copia);
+  copia.escribir = async () => { throw new Error("QuotaExceededError"); };
+  copia.borrar = borrar;
+  const l = estadoDe(S).leads[1];
+  S.acciones.actualizar("leads", l.id, { notas: "sin lugar" } as never, "x");
+  await esperarCola(S.estadoSync);
+  await S.guardarCopiaYa();
+  assert.equal(base.tabla("leads").get(l.id)!.notas, "sin lugar");
+  assert.equal(copia.copia, null);
+});
+
+test("en modo privado (nada se puede leer ni escribir) la app abre, guarda, carga y sale igual", async () => {
+  limpio();
+  navegador.roto = true;
+  copia.roto = true;
+  try {
+    const S = await abrir();
+    await S.cargarDeLaNube();
+    assert.equal(S.estadoSync(), "listo", S.errorSync());
+    S.acciones.actualizar("leads", estadoDe(S).leads[0].id, { notas: "privado" } as never, "x");
+    await esperarCola(S.estadoSync);
+    await S.guardarCopiaYa();
+    await S.olvidarCopiaLocal();
+    assert.equal(base.tabla("leads").get(estadoDe(S).leads[0].id)!.notas, "privado");
+  } finally { navegador.roto = false; }
+});
+
+test("las copias de antes, en localStorage, se borran sin leerse", async () => {
+  limpio();
+  navegador.datos.set(CLAVE_NUBE, "{}");
+  navegador.datos.set(CLAVE_VIEJA, "{}");
+  const S = await abrir();
+  assert.equal(estadoDe(S).leads.length, 0);
+  assert.ok(!navegador.datos.has(CLAVE_NUBE) && !navegador.datos.has(CLAVE_VIEJA));
+});
+
+test("una copia a la que le faltan colecciones (de una versión anterior) se completa, y sin etapas usa las de siempre", async () => {
+  await conCopia();
+  const d = copia.copia!.datos as E;
+  for (const k of ["devoluciones", "arqueos", "traspasos", "comentarios", "tiposCuenta"]) delete d[k];
+  d.etapas = [];
+  const { S, llegaLaBase } = await segunda();
+  const e = estadoDe(S);
+  for (const k of ["devoluciones", "arqueos", "traspasos", "comentarios"]) assert.ok(Array.isArray(e[k]), `${k} no es una lista`);
+  assert.ok(e.etapas.length > 0);
+  await llegaLaBase();
+});
+
+test("una base nueva no se siembra con la copia de una que ya no está", async () => {
+  await conCopia();
+  base.vaciar();
+  const S = await abrir();
+  await S.cargarDeLaNube();
+  assert.equal(base.filas("ventas").length, 0);
+  assert.equal(base.filas("leads").length, 0);
 });

@@ -19,7 +19,7 @@ import { resumenDePases } from "@/lib/traspasos";
 import { useChequeos } from "@/lib/chequeos-finanzas";
 import { diasDelEod } from "@/lib/eod-finanzas";
 import {
-  acciones, alNegarseEscritura, alResolverseUnaBaja, cargarDeLaNube, fijarAcceso, hayNube, refrescarSiHaceRato, reiniciarCarga, reintentarGuardado, tablaSinCrear, useEstado, useSync, useTema,
+  acciones, alNegarseEscritura, alResolverseUnaBaja, cargarDeLaNube, fijarAcceso, guardarCopiaYa, hayNube, refrescarSiHaceRato, reiniciarCarga, reintentarGuardado, tablaSinCrear, useCopiaALaVista, useEstado, useSync, useTema,
 } from "@/lib/store";
 import { claveDe } from "@/lib/chat-equipo";
 import { aplazarFoto, fotoAplazadaHoy, fotoDe, mapaDeFotos } from "@/lib/fotos-perfil";
@@ -41,6 +41,7 @@ import { FotoDePerfil } from "./FotoDePerfil";
 import { MiCalendario } from "./MiCalendario";
 import { Campanita } from "@/components/avisos/Campanita";
 import { AvisoVersion } from "./AvisoVersion";
+import { AvisoCopia } from "./AvisoCopia";
 import { useAvisoDeTope } from "@/components/avisos/useAvisoDeTope";
 import { PedirAccesoPantalla, PedirPermisoParaEditar } from "./PedirAcceso";
 import { pedirAcceso } from "@/lib/pedir-acceso";
@@ -54,6 +55,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const estado = useEstado();
   const [tema, setTema] = useTema();
   const sync = useSync();
+  const conCopia = useCopiaALaVista() !== null;
   const sesion = useSesion();
   /* Abajo a la izquierda va quien entró, no el responsable del negocio: Dante veía «Yari Taft». */
   const yo = useUsuarioActual();
@@ -181,6 +183,13 @@ export function Shell({ children }: { children: React.ReactNode }) {
     return () => { document.removeEventListener("visibilitychange", alVolver); window.removeEventListener("focus", alVolver); };
   }, []);
 
+  /* La pestaña se esconde (puede ser que la estén cerrando): lo último queda en la copia para la próxima vez que se abra. */
+  useEffect(() => {
+    const alEsconderse = () => { if (document.visibilityState === "hidden") void guardarCopiaYa(); };
+    document.addEventListener("visibilitychange", alEsconderse);
+    return () => document.removeEventListener("visibilitychange", alEsconderse);
+  }, []);
+
   /* Lo que no se pudo guardar porque se cortó internet se vuelve a mandar solo, sin esperar al próximo cambio. */
   useEffect(() => {
     const t = window.setInterval(reintentarGuardado, 10_000);
@@ -231,9 +240,10 @@ export function Shell({ children }: { children: React.ReactNode }) {
      Hotmart a los que les falta cargar la comisión (lote E). Se cuentan sólo
      cuando cambian los gastos, las plantillas o los movimientos entre cuentas. */
   const { gastos, gastosRecurrentes, traspasos, equipo, honorarios } = estado;
+  /* Lo que ya paga la liquidación no se cuenta, y los sueldos no están en la copia del navegador: hasta que llegue la base, sin número. */
   const fijosPorAprobar = useMemo(
-    () => cuantosFaltan({ gastos, gastosRecurrentes, equipo, honorarios }, new Date().toISOString()),
-    [gastos, gastosRecurrentes, equipo, honorarios],
+    () => (conCopia ? 0 : cuantosFaltan({ gastos, gastosRecurrentes, equipo, honorarios }, new Date().toISOString())),
+    [conCopia, gastos, gastosRecurrentes, equipo, honorarios],
   );
   /* Sólo los del mes en curso: lo de meses anteriores se resuelve en el cierre de ese mes (Aldana, 17/10). */
   const delMesEnCurso = useMemo(() => ({ desde: `${hoy.slice(0, 7)}-01`, hasta: hoy }), [hoy]);
@@ -492,6 +502,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
                   <PedirPermisoParaEditar pedido={{ pantalla: encabezado?.texto ?? "esta pantalla", ruta }} />
                 </div>
               )}
+              <AvisoCopia />
               {children}
             </>
           )}

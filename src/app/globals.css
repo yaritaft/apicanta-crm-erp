@@ -4096,6 +4096,12 @@ span.kpis__etiqueta:hover { color: var(--ink); text-decoration: none; }
 }
 .aviso-tipo svg { flex: none; color: var(--info); }
 .aviso-tipo .link { margin-left: auto; }
+/* Lo que se ve es la copia de este navegador (components/shell/AvisoCopia.tsx). */
+.aviso-copia { border-color: color-mix(in srgb, var(--warning) 45%, var(--border)); background: var(--warning-soft); }
+.aviso-copia svg { color: var(--warning); }
+.aviso-copia > span { flex: 1 1 260px; }
+.aviso-copia--fallo { border-color: color-mix(in srgb, var(--danger) 45%, var(--border)); background: var(--danger-soft); }
+.aviso-copia--fallo > svg { color: var(--danger); }
 
 /* «Hay otra ficha con el mismo teléfono», arriba de la ficha (components/ficha/AvisoDuplicado.tsx). */
 .aviso-duplicado {

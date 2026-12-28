@@ -65,6 +65,7 @@ import { CLAVE_CUOTAS_DE_LA_BAJA, CLAVE_ESTADO_ANTES_DE_LA_BAJA, esVentaDeBaja }
 import { anotarRechazo, motivoDeLaBase, olvidarRechazo } from "./rechazos";
 import { conLoQueVuelve, cubiertoDeCuota, estadoSegunLoCubierto, MARCA_VUELVE_A_PAGAR, puedeDeshacerVolverAPagar, puedeVolverAPagar, vuelveAPagarDe, cubiertoPorCuota } from "./vuelve-a-pagar";
 import { EscriturasRecientes, FichasConocidas, TABLAS_POR_CAMPO } from "./escrituras-recientes";
+import { almacenDelNavegador, copiaSirve, firmaDePermisos, sinLoReservado, VERSION_COPIA, type AlmacenDeCopia, type Copia } from "./copia-local";
 import {
   cambiosDeChequeo, conChequeo, conComprobanteNuevo, puedeCambiarComprobante, puedeUsarCasillero,
   quienEs, quienFirma, ROL_DE_CASILLERO, sinColumnasDelControl, type CasilleroChequeo, type VeredictoChequeo,
@@ -119,25 +120,16 @@ function marcar(s: EstadoSync, error = "") {
 /* ---------- almacenamiento local ----------
    Sin la nube, el navegador guarda todo: es lo único que hay.
 
-   Con la nube, el navegador guarda una copia para dibujar al instante al
-   abrir, mientras llega la base. Esa copia va sin los anuncios de Meta y
-   sus métricas diarias (más de la mitad del peso: 3 de 5,4 MB en septiembre
-   de 2026), que se traen enteros de la nube cada vez. Entera pasaba el
-   límite del navegador (~5 MB): no se podía escribir y quedaba congelada en
-   una versión vieja, con los datos de ejemplo y ventas de menos, que se veía
-   unos segundos cada vez que se abría la app. Va en otra clave para no leer
-   nunca esa copia vieja, que se borra.
+   Con la nube guarda una copia para tener algo que mirar al abrir, mientras
+   llega la base (lib/copia-local.ts). Esa copia:
+   - se muestra recién cuando se sabe quién entró y que ve lo mismo que
+     cuando se guardó;
+   - se muestra diciendo de cuándo es (components/shell/AvisoCopia.tsx);
+   - es para mirar: hasta que llegue la base no se guarda ningún cambio
+     (ver empujar). Un cambio hecho sobre un dato viejo pisaría el nuevo. */
 
-   Tampoco van lo que cobra cada uno ni las liquidaciones: son de los dueños
-   y no tienen que quedar en una compu, aunque se cierre la sesión o la use
-   otro. Se traen de la base cada vez, y al salir se borra la copia entera. */
+/* Las copias de antes, en localStorage: se borran. */
 const CLAVE_NUBE = "apicanta.erp.nube.v1";
-const soloEnLaNube = () => ({
-  campaigns: [], adsets: [], ads: [], adInsights: [], honorarios: [], liquidaciones: [],
-}) satisfies Partial<EstadoApp>;
-/* Tope de la copia: deja lugar a la sesión de Supabase y a las preferencias,
-   que viven en el mismo espacio. */
-const TOPE_COPIA = 4_000_000;
 
 /* Con qué se dibuja antes de leer nada: sin la nube, la demo (la semilla);
    con la nube, vacío mientras carga: la semilla son personas y ventas
@@ -146,62 +138,157 @@ function inicial(): EstadoApp {
   return hayNube ? { ...estadoVacio(), actividad: [] } : construirSemilla();
 }
 
-/* Si al abrir había una copia guardada: con ella hay algo de verdad para dibujar mientras llega la base. */
-let habiaCopia = false;
+/* Lo guardado en este navegador encima de `base`: completa lo que le falte (una copia de una versión anterior). */
+const completarEstado = (guardado: Partial<EstadoApp>): EstadoApp => {
+  const base = inicial();
+  return {
+    ...base,
+    ...guardado,
+    ajustes: { ...base.ajustes, ...(guardado.ajustes ?? {}) },
+    etapas: guardado.etapas?.length ? guardado.etapas : base.etapas,
+  };
+};
 
 function leerLocal(): EstadoApp {
   if (typeof window === "undefined") return inicial();
   try {
-    if (hayNube) window.localStorage.removeItem(CLAVE);
-    const crudo = window.localStorage.getItem(hayNube ? CLAVE_NUBE : CLAVE);
-    const base = inicial();
-    if (!crudo) return base;
-    const parsed = JSON.parse(crudo) as EstadoApp;
-    habiaCopia = true;
-    const copia = hayNube ? { ...parsed, ...soloEnLaNube() } : parsed;
-    /* Las copias de antes traían los sueldos: se reescriben sin ellos. */
-    if (hayNube && (parsed.honorarios?.length || parsed.liquidaciones?.length)) {
-      window.localStorage.setItem(CLAVE_NUBE, JSON.stringify(copia));
+    if (hayNube) {
+      window.localStorage.removeItem(CLAVE);
+      window.localStorage.removeItem(CLAVE_NUBE);
+      return inicial();
     }
-    return {
-      ...base,
-      ...copia,
-      ajustes: { ...base.ajustes, ...(parsed.ajustes ?? {}) },
-      etapas: parsed.etapas?.length ? parsed.etapas : base.etapas,
-    };
+    const crudo = window.localStorage.getItem(CLAVE);
+    return crudo ? completarEstado(JSON.parse(crudo) as EstadoApp) : inicial();
   } catch {
     return inicial();
   }
+}
+
+let almacen: AlmacenDeCopia | null = hayNube && typeof window !== "undefined" ? almacenDelNavegador() : null;
+/** Para las pruebas: otro lugar donde guardar la copia. */
+export function usarAlmacenDeCopia(a: AlmacenDeCopia | null) { almacen = a; }
+
+/* De quién son los datos que hay en memoria (el id de Supabase). */
+let duenoDeLosDatos: string | null = null;
+/* La copia leída, a la espera de saber si esta cuenta sigue viendo lo mismo. */
+let copiaLeida: Copia | null = null;
+/* La copia que se está mostrando. Deja de estarlo apenas llega la base. */
+let copiaEnPantalla: { traidoEn: number; estado: EstadoApp } | null = null;
+
+/** Si lo que se ve es la copia de este navegador, de cuándo es. null: son los datos de la base (o todavía no hay nada). */
+export const copiaALaVista = (): { traidoEn: number } | null => copiaEnPantalla;
+export function useCopiaALaVista(): { traidoEn: number } | null {
+  return useSyncExternalStore(suscribir, copiaALaVista, () => null);
 }
 
 /* Al salir se borra la copia, y hasta que la página se recarga no se vuelve
    a escribir: lo que vio esta sesión no queda para el que entre después. */
 let sinCopia = false;
 
-export function olvidarCopiaLocal() {
+export async function olvidarCopiaLocal(): Promise<void> {
   sinCopia = true;
-  if (typeof window === "undefined") return;
-  try { window.localStorage.removeItem(CLAVE_NUBE); } catch { /* modo privado */ }
+  await borrarCopia();
 }
 
-function escribirLocal(e: EstadoApp) {
-  if (typeof window === "undefined" || sinCopia) return;
-  if (!hayNube) {
-    try {
-      window.localStorage.setItem(CLAVE, JSON.stringify(e));
-    } catch {
-      /* Cuota llena: seguimos en memoria para no cortar la sesion. */
-    }
-    return;
-  }
-  /* Con la nube, mejor sin copia que con una vieja: se vería al abrir, y un
-     cambio hecho en esos segundos se haría sobre datos viejos. */
+async function borrarCopia(): Promise<void> {
+  copiaLeida = null;
+  ultimaEscritura = null;
+  escritas.clear();
+  if (typeof window === "undefined") return;
+  window.clearTimeout(relojDeCopia);
+  relojDeCopia = undefined;
+  try { window.localStorage.removeItem(CLAVE_NUBE); } catch { /* modo privado */ }
+  /* Lo que se estuviera escribiendo termina antes: el borrado va último. */
+  try { await almacen?.borrar(); } catch { /* sin permiso para usarla: tampoco hay copia */ }
+}
+
+/* Busca la copia de quien entró. La base se pide al mismo tiempo: si contesta antes, la copia no se usa. */
+async function buscarCopia(uid: string): Promise<void> {
+  if (!almacen || sinCopia || ultimaCarga > 0 || copiaEnPantalla) return;
   try {
-    const json = JSON.stringify({ ...e, ...soloEnLaNube() });
-    if (json.length > TOPE_COPIA) window.localStorage.removeItem(CLAVE_NUBE);
-    else window.localStorage.setItem(CLAVE_NUBE, json);
+    const copia = await almacen.leer((m) => copiaSirve(m, uid, Date.now()));
+    if (sinCopia || duenoDeLosDatos !== uid) return;
+    copiaLeida = copia;
+    mostrarCopia();
+  } catch { /* sin copia: se espera a la base */ }
+}
+
+function mostrarCopia(): void {
+  if (!copiaLeida || !acceso || ultimaCarga > 0 || sinCopia) return;
+  const { meta, datos } = copiaLeida;
+  copiaLeida = null;
+  /* Le cambiaron los permisos: lo guardado puede tener cosas que ya no le toca ver. */
+  if (meta.permisos !== firmaDePermisos(acceso)) { void borrarCopia(); return; }
+  estado = completarEstado(datos);
+  copiaEnPantalla = { traidoEn: meta.traidoEn, estado };
+  oyentes.forEach((f) => f());
+}
+
+/* Lo que se tocó mirando la copia no se guardó: la pantalla vuelve a como estaba. Después de la acción, que cambia la memoria y recién ahí
+   manda a la base (a veces varias cosas seguidas). */
+function volverALaCopia(): void {
+  queueMicrotask(() => {
+    if (!copiaEnPantalla || estado === copiaEnPantalla.estado) return;
+    estado = copiaEnPantalla.estado;
+    oyentes.forEach((f) => f());
+  });
+}
+
+/* La copia se escribe un momento después de cada cambio (varios seguidos van juntos) y sólo con lo que cambió (cada colección es un objeto nuevo cuando cambia). */
+const ESPERA_DE_COPIA = 1_500;
+let relojDeCopia: number | undefined;
+let ultimaEscritura: string | null = null;
+const escritas = new Map<string, unknown>();
+let escribiendoCopia: Promise<void> = Promise.resolve();
+
+function programarCopia(espera = ESPERA_DE_COPIA): void {
+  if (typeof window === "undefined" || !almacen || sinCopia || ultimaCarga === 0 || relojDeCopia !== undefined) return;
+  relojDeCopia = window.setTimeout(() => {
+    relojDeCopia = undefined;
+    /* Lo que la base todavía no tiene no va a la copia: si no entrara, al abrir se vería como guardado. */
+    if (cola.length > 0 || drenando) { programarCopia(500); return; }
+    if (typeof window.requestIdleCallback === "function") window.requestIdleCallback(() => { void guardarCopiaYa(); }, { timeout: 5_000 });
+    else void guardarCopiaYa();
+  }, espera);
+}
+
+/** Escribe la copia ahora, si hay algo para escribir. Lo llama el Shell cuando la pestaña se esconde (puede ser que la estén cerrando). */
+export function guardarCopiaYa(): Promise<void> {
+  escribiendoCopia = escribiendoCopia.then(escribirCopia);
+  return escribiendoCopia;
+}
+
+async function escribirCopia(): Promise<void> {
+  const e = estado;
+  if (!almacen || sinCopia || !e || !acceso || !duenoDeLosDatos || ultimaCarga === 0 || copiaEnPantalla || cola.length > 0 || drenando) return;
+  const cambio = (k: string) => escritas.get(k) !== e[k as keyof EstadoApp];
+  if (ultimaEscritura && copiadaEn === ultimaCarga && !Object.keys(e).some(cambio)) return;
+  const escritura = nuevoId("copia"), traidoEn = ultimaCarga;
+  try {
+    const quedo = await almacen.escribir(
+      { version: VERSION_COPIA, uid: duenoDeLosDatos, permisos: firmaDePermisos(acceso), traidoEn, escritura },
+      ultimaEscritura, sinLoReservado(e), cambio,
+    );
+    if (sinCopia) { await borrarCopia(); return; }
+    if (!quedo) return;
+    ultimaEscritura = escritura;
+    copiadaEn = traidoEn;
+    escritas.clear();
+    for (const [k, v] of Object.entries(e)) escritas.set(k, v);
   } catch {
-    try { window.localStorage.removeItem(CLAVE_NUBE); } catch { /* modo privado */ }
+    /* Sin lugar o sin permiso: mejor sin copia que con una vieja. */
+    await borrarCopia();
+  }
+}
+let copiadaEn = 0;
+
+function escribirLocal(e: EstadoApp) {
+  if (typeof window === "undefined") return;
+  if (hayNube) { programarCopia(); return; }
+  try {
+    window.localStorage.setItem(CLAVE, JSON.stringify(e));
+  } catch {
+    /* Cuota llena: seguimos en memoria para no cortar la sesion. */
   }
 }
 
@@ -335,7 +422,12 @@ export async function esperarGuardado(topeMs = 15_000): Promise<boolean> {
    pantalla muestra lo que de verdad quedó. Mientras no se sabe quién es,
    manda todo y decide la base. */
 let acceso: MiAcceso | null = null;
-export function fijarAcceso(a: MiAcceso | null) { acceso = a; }
+export function fijarAcceso(a: MiAcceso | null) {
+  acceso = a;
+  if (!a) return;
+  mostrarCopia();
+  programarCopia();
+}
 
 /* Lo que la cuenta puede editar; mientras no se sabe quién es, todo (decide
    la base). Lo usan los cambios que un gesto hace solo en otras tablas: la
@@ -466,11 +558,23 @@ function resincronizarAlVaciarse() {
   }, 400);
 }
 
+/* Se tocó algo mientras se veía la copia: no va a la base. Lo que se cambió partía de un dato que otro pudo haber cambiado después, y mandarlo
+   lo volvería atrás. Queda anotado como cualquier rechazo, así nadie dice que se guardó. */
+export const TODAVIA_TRAYENDO = "No se guardó: todavía estoy trayendo los últimos datos. Probá de nuevo en unos segundos.";
+export const SIN_LO_ULTIMO = "No se guardó: no se pudieron traer los últimos datos. Tocá «Volver a probar» arriba y cargalo de nuevo.";
+function noSobreLaCopia(op: Op) {
+  const motivo = sync === "error" ? SIN_LO_ULTIMO : TODAVIA_TRAYENDO;
+  anotarRechazo(op.tabla, op.tipo === "upsert" ? (op.filas as { id?: ID }[]).map((f) => f.id) : op.ids, motivo);
+  oyentesNegadas.forEach((f) => f(op.tabla, motivo, true));
+  volverALaCopia();
+}
+
 /* Las columnas del control de un cobro (quién lo cargó, quién lo chequeó) no
    viajan en el upsert del cobro entero (sinColumnasDelControl): las pone la
    base, y cada chequeo sale como un UPDATE aparte. */
 function empujar(op: Op) {
   if (!nube) return;
+  if (copiaEnPantalla) { noSobreLaCopia(op); return; }
   if (acceso && !puedeEditar(acceso, op.tabla)) { negada(op.tabla); return; }
   const va = porCampo(op.tipo === "upsert" && op.tabla === "pagos" ? { ...op, filas: op.filas.map(sinColumnasDelControl) } : op);
   if (!va) return;
@@ -700,14 +804,14 @@ let ultimaCarga = 0;
 /** Cuándo se trajo todo de la base por última vez (ms; 0 si todavía no): el «actualizado hace…» del Dashboard en vivo. */
 export const ultimaCargaDeLaNube = (): number => ultimaCarga;
 
-/** Si ya hay datos de verdad para mostrar. «trayendo»: se abrió sin una copia y la base todavía no contestó: el estado está VACÍO, y una pantalla que
+/** Si ya hay datos de verdad para mostrar. «trayendo»: se abrió sin una copia (lib/copia-local.ts) y la base todavía no contestó: el estado está VACÍO, y una pantalla que
  *  lo lee dice cosas que no son («todavía no hay ningún arqueo», «entró US$ 0»: lo que vio Yari el 28/12). «fallo»: la base no contestó. Una vez que
  *  hubo datos, una recarga de fondo no vuelve a «trayendo». */
 export type DatosDeLaApp = "si" | "trayendo" | "fallo";
 export function datosDeLaApp(): DatosDeLaApp {
   if (!hayNube) return "si";
   snapshot();
-  if (habiaCopia || ultimaCarga > 0 || sync === "listo" || sync === "guardando") return "si";
+  if (copiaEnPantalla || ultimaCarga > 0 || sync === "listo" || sync === "guardando") return "si";
   return sync === "error" ? "fallo" : "trayendo";
 }
 export function useDatosDeLaApp(): DatosDeLaApp {
@@ -726,6 +830,26 @@ export function refrescarSiHaceRato(masDe = 0): boolean {
   return true;
 }
 
+/* Quién entró, por su sesión: de quién es la copia que se busca y la que se va a guardar. Si en esta misma pestaña entró otra persona, lo de
+   la anterior se saca de la pantalla ya, sin esperar a la base. */
+async function quienEntro(db: NonNullable<typeof nube>, carga: number): Promise<void> {
+  let uid: string | null = null;
+  try { uid = (await db.auth.getSession()).data.session?.user?.id ?? null; } catch { /* sin sesión: sin copia */ }
+  if (carga !== cargaActual) return;
+  if (duenoDeLosDatos && uid !== duenoDeLosDatos) sacarLosDatos();
+  duenoDeLosDatos = uid;
+  if (uid) await buscarCopia(uid);
+}
+
+/* La memoria vuelve a estar como recién abierta, y la copia se borra. */
+function sacarLosDatos(): void {
+  estado = inicial();
+  copiaEnPantalla = null;
+  ultimaCarga = 0;
+  void borrarCopia();
+  oyentes.forEach((f) => f());
+}
+
 export async function cargarDeLaNube(): Promise<void> {
   if (!nube || yaCargo) return;
   const db = nube;
@@ -734,6 +858,7 @@ export async function cargarDeLaNube(): Promise<void> {
   const esta = ++cargaActual;
   const lectura = recientes.empezarLectura();
   marcar("cargando");
+  void quienEntro(db, esta);
   try {
     const [ajustesRes, ...resto] = await Promise.all([
       db.from("ajustes").select("*").eq("id", 1).maybeSingle(),
@@ -762,6 +887,7 @@ export async function cargarDeLaNube(): Promise<void> {
        localStorage de este navegador encima a datos que si existen. */
     const permiso = await db.rpc("puede_entrar");
     if (!permiso.error && permiso.data === false) {
+      sacarLosDatos();
       marcar("error", SIN_ACCESO);
       return;
     }
@@ -775,6 +901,8 @@ export async function cargarDeLaNube(): Promise<void> {
 
     /* Base nueva: se siembra entera con lo que haya en este navegador. */
     if (porTabla.etapas.length === 0 && soyDueno) {
+      /* Una copia de este navegador no: es de una base que ya no está. */
+      if (copiaEnPantalla) sacarLosDatos();
       await sembrarNube(snapshot());
       marcar("listo");
       return;
@@ -809,8 +937,10 @@ export async function cargarDeLaNube(): Promise<void> {
     const { id: _id, ...ajustes } = filaDeAjustes;
     void _id;
 
-    guardar(estadoDesdeTablas(porTabla, ajustes, { gruposWpp, registrosPorWebinar, costosWpp }, base));
     ultimaCarga = Date.now();
+    copiaLeida = null;
+    copiaEnPantalla = null;
+    guardar(estadoDesdeTablas(porTabla, ajustes, { gruposWpp, registrosPorWebinar, costosWpp }, base));
     marcar(drenando ? "guardando" : "listo");
   } catch (err) {
     if (esta !== cargaActual) return;
@@ -3023,6 +3153,8 @@ export const acciones = {
     const e = snapshot();
     const cfg = configSeguimiento(e.ajustes.seguimiento);
     const nueva = configSeguimiento({ ...cfg, listas });
+    /* Van las listas enteras: las de la copia pisarían lo que otro agregó después. */
+    if (copiaEnPantalla) return { ok: false, error: TODAVIA_TRAYENDO };
     if (nube) {
       const r = await nube.rpc("guardar_listas_de_servicio", { p_listas: nueva.listas ?? {} });
       if (r.error) {

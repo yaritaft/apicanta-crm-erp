@@ -9,7 +9,7 @@ import { InputMonto } from "@/components/ui/InputMonto";
 import { DataTable } from "@/components/ui/DataTable";
 import { Confirmar, ModalForm } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
-import { acciones, nuevoId } from "@/lib/store";
+import { acciones, nuevoId, useCopiaALaVista } from "@/lib/store";
 import { tieneSaldoPropio } from "@/lib/cuenta-unificada";
 import { useAcceso } from "@/lib/acceso";
 import { puedeEditar } from "@/lib/permisos";
@@ -31,7 +31,13 @@ import type { EstadoApp, GastoRecurrente } from "@/lib/types";
 const clave = (p: Propuesta) => `${p.plantilla.id}:${p.mes}`;
 const enTexto = (n: number) => escribirMonto(n);
 
+/* Qué gasto fijo falta depende de lo que ya paga la liquidación, y los sueldos no quedan en la copia del navegador: se espera a la base. */
 export function GastosFijos({ e }: { e: EstadoApp }) {
+  const conCopia = useCopiaALaVista() !== null;
+  return conCopia ? <div className="skeleton" style={{ height: 240 }} role="status" aria-busy="true" aria-label="Trayendo los gastos fijos" /> : <ListaDeFijos e={e} />;
+}
+
+function ListaDeFijos({ e }: { e: EstadoApp }) {
   const toast = useToast();
   const { acceso } = useAcceso();
   const puede = puedeEditar(acceso, "gastos");

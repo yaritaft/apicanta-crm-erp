@@ -12,6 +12,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { sinLoReservado } from "@/lib/copia-local";
+import type { EstadoApp } from "@/lib/types";
 import { TABLAS, TABLAS_DE_DUENOS, TABLAS_OPCIONALES } from "@/lib/supabase";
 import { EDITAN, LEEN, TIPOS_POR_DEFECTO, puedeEditar, puedeLeer, type MiAcceso } from "@/lib/permisos";
 import { INTERFACES, RAIZ } from "./_aleatorio";
@@ -62,19 +64,12 @@ function carga(): { clave: string; tabla: string }[] {
   const g = c.slice(c.indexOf("return {"));
   return [...g.matchAll(/^\s{4}(\w+):\s*\(*porTabla\.(\w+)/gm)].map((m) => ({ clave: m[1], tabla: m[2] }));
 }
-/** Las claves que `soloEnLaNube` deja fuera de la copia del navegador. */
-function soloEnLaNube(): string[] {
-  const m = /const soloEnLaNube = \(\) => \(\{([\s\S]*?)\}\)/.exec(store);
-  assert.ok(m);
-  return [...m[1].matchAll(/(\w+):\s*\[\]/g)].map((x) => x[1]);
-}
-
 const SIEMBRA = siembra();
 const VACIADO = vaciado();
 const CARGA = carga();
 
 /* Las tablas que a propósito no se siembran ni se vacían al reiniciar la demo o restaurar un respaldo:
-   - las cuatro de Meta se traen con la sincronización (soloEnLaNube: no entran en la copia del navegador ni en el respaldo);
+   - las cuatro de Meta se traen con la sincronización (no entran en el respaldo);
    - tipos_cuenta: `usuarios_permitidos.rol` apunta a ella (FK) y los tipos de cuenta no son datos de la demo. */
 const FUERA_DEL_REINICIO = new Set(["campaigns", "adsets", "ads", "ad_insights", "tipos_cuenta"]);
 
@@ -108,8 +103,10 @@ test("lo que se siembra y lo que se vacía es lo mismo (menos lo que a propósit
   for (const t of FUERA_DEL_REINICIO) {
     assert.ok(!siembraT.includes(t) && !VACIADO.includes(t), `${t} está a medias: se siembra o se vacía pero no las dos`);
   }
-  /* Y lo que no entra en la copia local (soloEnLaNube) es justo lo de Meta. */
-  assert.deepEqual(soloEnLaNube().filter((k) => k !== "honorarios" && k !== "liquidaciones").sort(), ["adInsights", "adsets", "ads", "campaigns"].sort());
+  /* Y lo que no entra en la copia del navegador es justo lo reservado: las colecciones que sólo leen los dueños (lib/copia-local.ts). */
+  const todo = Object.fromEntries((INTERFACES.get("EstadoApp") ?? []).map((c) => [c.nombre, []])) as unknown as EstadoApp;
+  const copia = sinLoReservado(todo);
+  assert.deepEqual(Object.keys(todo).filter((k) => !(k in copia)).sort(), ["honorarios", "liquidaciones"]);
 });
 
 test("cada tabla se carga en la colección que la siembra usa, y esa colección existe en EstadoApp", () => {

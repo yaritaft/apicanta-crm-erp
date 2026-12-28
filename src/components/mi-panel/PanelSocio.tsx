@@ -3,7 +3,7 @@
 import React, { useMemo, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { DesgloseRenglon } from "@/components/equipo/DesgloseRenglon";
-import { useEstado } from "@/lib/store";
+import { useCopiaALaVista, useEstado } from "@/lib/store";
 import { money } from "@/lib/format";
 import { loQueLeCorresponde } from "@/lib/panel-socio";
 import type { MiembroEquipo } from "@/lib/types";
@@ -18,7 +18,15 @@ import { clic } from "./util";
    Cada renglón abre «cómo se calculó», el mismo que ve Administración.
    ================================================================== */
 
-export function PanelSocio({ miembro, periodo, viendoOtro }: { miembro: MiembroEquipo; periodo: string; viendoOtro: boolean }) {
+interface Props { miembro: MiembroEquipo; periodo: string; viendoOtro: boolean }
+
+/* Lo que le corresponde sale de su arreglo, que no queda en la copia del navegador: hasta que llegue la base diría «no está cargado cómo cobrás». */
+export function PanelSocio(p: Props) {
+  const conCopia = useCopiaALaVista() !== null;
+  return conCopia ? <div className="skeleton" style={{ height: 240 }} role="status" aria-busy="true" aria-label="Trayendo lo que corresponde" /> : <LoQueCorresponde {...p} />;
+}
+
+function LoQueCorresponde({ miembro, periodo, viendoOtro }: Props) {
   const e = useEstado();
   const d = useMemo(() => loQueLeCorresponde(e, miembro.id, periodo), [e, miembro.id, periodo]);
   const [ver, setVer] = useState<string | null>(null);

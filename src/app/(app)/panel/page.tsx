@@ -23,7 +23,7 @@ import { AlarmaCobranza } from "@/components/finanzas/AlarmaCobranza";
 import { AlarmaCarga } from "@/components/finanzas/AlarmaCarga";
 import { AvisoLectorWhatsapp } from "@/components/webinars/AvisoLectorWhatsapp";
 import { TablaKpis, variacionKpi, type ExplicarKpis, type FilaKpi } from "@/components/panel/TablaKpis";
-import { ultimaCargaDeLaNube, useEstado, useSync } from "@/lib/store";
+import { ultimaCargaDeLaNube, useCopiaALaVista, useEstado, useSync } from "@/lib/store";
 import { useAcceso } from "@/lib/acceso";
 import { veSeccion } from "@/lib/permisos";
 import { money, num } from "@/lib/format";
@@ -74,9 +74,11 @@ const VISTA_PANEL = { area: "todo", columnas: "dia", comparar: "", embudo: "", w
 
 export default function DashboardKpis() {
   const e = useEstado();
-  /* Mientras la base trae los datos, lo que hay en pantalla es una copia vieja del navegador (sin Meta, sin lo de hoy): dibujarla daba una
-     tabla en ceros que parecía rota y hacía la cuenta dos veces. Hasta que llegan, un «trayendo» y sin calcular nada (Yari, 22/10). */
-  const cargando = useSync().estado === "cargando";
+  /* Mientras la base trae los datos no hay nada para calcular: un «trayendo» (Yari, 22/10: una tabla en ceros parecía rota). Con la copia de
+     este navegador sí: está completa, con lo de Meta, y arriba dice de cuándo es (components/shell/AvisoCopia.tsx). */
+  const conCopia = useCopiaALaVista() !== null;
+  const trayendo = useSync().estado === "cargando";
+  const cargando = trayendo && !conCopia;
   const params = useSearchParams();
   const mon = e.ajustes.monedaBase;
 
@@ -322,7 +324,7 @@ export default function DashboardKpis() {
       {ver === "vivo" && (!cargando || ultimaCargaDeLaNube() > 0) ? (
         <EnVivo
           moneda={mon} rango={rango} onRango={setRango} filtro={filtro} segmento={segmentoTexto}
-          verCobranza={veSeccion(acceso, "cobranza")} verVentas={veSeccion(acceso, "ventas")} puedeVerPanel={esDueno} actualizando={cargando}
+          verCobranza={veSeccion(acceso, "cobranza")} verVentas={veSeccion(acceso, "ventas")} puedeVerPanel={esDueno} actualizando={trayendo}
         />
       ) : cargando ? (
         <Card className="planilla-card kpis-card">

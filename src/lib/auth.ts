@@ -38,7 +38,9 @@ export function useSesion(): Sesion {
       }));
     });
 
-    const { data: sub } = nube.auth.onAuthStateChange((_evento, session) => {
+    const { data: sub } = nube.auth.onAuthStateChange((evento, session) => {
+      /* Se cerró la sesión (acá, en otra pestaña o porque venció): la copia de este navegador se va también. */
+      if (evento === "SIGNED_OUT") void olvidarCopiaLocal();
       setEstado(anotar({
         cargando: false, session,
         email: session?.user?.email ?? null, sinAuth: false,
@@ -56,7 +58,7 @@ export function useSalir() {
     if (!nube) return;
     /* La copia del navegador se va antes que la sesión: lo que vio este
        usuario no queda para el que entre después. */
-    olvidarCopiaLocal();
+    await Promise.race([olvidarCopiaLocal(), new Promise((listo) => setTimeout(listo, 2_000))]);
     olvidarVistas();
     await nube.auth.signOut();
     /* Recarga limpia: el store vuelve a arrancar sin datos de la sesion anterior. */

@@ -6,7 +6,8 @@ import {
   ArrowDown, ArrowUp, ChartLine, DollarSign, Expand, Filter, LayoutGrid, Minimize, Phone, Receipt, Repeat, Share2,
   LifeBuoy, Sparkles, Target, Trophy,
 } from "lucide-react";
-import { useEstado, ultimaCargaDeLaNube } from "@/lib/store";
+import { useCopiaALaVista, useEstado, ultimaCargaDeLaNube } from "@/lib/store";
+import { deCuandoSon } from "@/lib/de-cuando";
 import { iniciales, money, num, pct } from "@/lib/format";
 import type { Moneda } from "@/lib/types";
 import {
@@ -142,6 +143,13 @@ function Actualizado({ conectado, actualizando }: { conectado: boolean; actualiz
   useEffect(() => { const t = window.setInterval(() => tic((x) => x + 1), 5_000); return () => window.clearInterval(t); }, []);
   const cuando = ultimaCargaDeLaNube();
   const hace = cuando ? haceCuanto(Date.now() - cuando) : null;
+  const copia = useCopiaALaVista();
+  /* La copia del navegador no es «en vivo» ni «al día»: se dice de cuándo es. */
+  if (copia) {
+    return (
+      <span className="ev-vivo" role="status"><span className="ev-pulso" aria-hidden />Datos de {deCuandoSon(copia.traidoEn, new Date())}{actualizando ? " · Actualizando…" : ""}</span>
+    );
+  }
   const texto = actualizando ? "Actualizando…" : hace ? `actualizado ${hace}` : "";
   return (
     <span className={`ev-vivo${conectado ? " ev-vivo--on" : ""}`} role="status" aria-live="polite" title="Las llamadas llegan al instante; las ventas y los cobros, cada minuto">
