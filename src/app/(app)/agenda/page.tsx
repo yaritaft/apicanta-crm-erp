@@ -94,7 +94,7 @@ const VIAS: OpcionFiltro[] = [
    por el canal de Calendly, que las tiraba a «Otro» (Santi, 04/12;
    lib/clase-de-llamada.ts). */
 const canalDe = (s: Sesion, clase?: ClaseDeLlamada) =>
-  clase && clase !== "venta" ? clase : s.origen === "manual" ? "manual" : s.canal ?? SIN;
+  clase && clase !== "venta" ? clase : s.origen === "manual" ? "manual" : s.canal ?? (s.origen === "google" ? "setter" : SIN);
 const CANALES: OpcionFiltro[] = [
   ...(Object.keys(ETIQUETA_CANAL) as CanalOrigen[]).filter((k) => k !== "otro").map((k) => ({ valor: k, texto: ETIQUETA_CANAL[k] })),
   ...(["resell", "testimonio", "1a1"] as const).map((k) => ({ valor: k, texto: ETIQUETA_CLASE[k] })),
@@ -568,8 +568,9 @@ export default function Agenda() {
                           <BadgeResell s={s} clase={ver.clase} />
                           <BadgeEmbudo s={s} />
                           <BadgePre m={momentoDe.get(s.id)} />
-                          {/* Todas entran por Calendly: se avisa la que no. */}
+                          {/* Casi todas entran por Calendly: se avisa la que no. */}
                           {s.origen === "manual" && <Badge variante="neutral">Cargada a mano</Badge>}
+                          {s.origen === "google" && <Badge variante="neutral">Google Calendar</Badge>}
                           {/* Los dos estados de la llamada de venta: se cambian acá con
                               un clic y cambian en el CRM, la ficha y el cierre del día. */}
                           <span onClick={(ev) => ev.stopPropagation()} onKeyDown={(ev) => ev.stopPropagation()} className="agenda-item__estados">
@@ -756,7 +757,7 @@ export default function Agenda() {
             <dl className="dl">
               <Dato label="Email">{sesionVista.email || "—"}</Dato>
               <Dato label="Duración">{sesionVista.duracionMin} min</Dato>
-              <Dato label="Origen">{sesionVista.origen === "calendly" ? "Calendly" : "Cargada a mano"}</Dato>
+              <Dato label="Origen">{sesionVista.origen === "calendly" ? "Calendly" : sesionVista.origen === "google" ? "Google Calendar (la agendó el setter)" : "Cargada a mano"}</Dato>
               {sesionVista.canal && <Dato label="Agendó por">{ETIQUETA_CANAL[sesionVista.canal]}</Dato>}
               {(sesionVista.canal || sesionVista.utm) && <Dato label="Embudo"><BadgeEmbudo s={sesionVista} /></Dato>}
               {momentoDe.get(sesionVista.id) && (

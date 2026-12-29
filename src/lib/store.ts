@@ -56,7 +56,7 @@ import { esIncobrable, notasDeIncobrable, notasSinIncobrable } from "./cuota-inc
 import { cuotasARepartir, problemaDelPlan, totalARepartir, type CuotaDePlan } from "./plan-de-cuotas";
 import { textoDeSeguimiento } from "./cobranza-seguimiento";
 import { atarPropuesta, conciliarReembolsos, quienDelReembolso, type ReembolsoCrudo, type ResultadoReembolsos } from "./reembolsos";
-import { porcentajeDelSetterMarcado, setterDeAgendas } from "./setter-agendas";
+import { porcentajeDelSetterMarcado, setterDeAgendas, type AgendaSinPersona } from "./setter-agendas";
 import { paseDeLaVenta, responsableTrasPase } from "./pasar-llamadas";
 import { rearmarPlan } from "./cambio-de-plan";
 import { planParaCompletar, problemaDeCompletar, FOLLOW_UP_AL_COMPLETAR, reservaCerradaPorIncobrable, saleDeReserva } from "./reservas";
@@ -1852,6 +1852,24 @@ export const acciones = {
     }
     acciones.aplicarDeLaNube<Sesion>("sesiones", { [sesionId]: mia ? { setterId, setterMarcadoEn: ahora() } : { setterId: undefined, setterMarcadoEn: undefined } });
     return { ok: true, ventas };
+  },
+
+  /* Las que el setter agendó por Google Calendar con un mail que no está en el CRM (Daniel, 29/12): la base no adivina de quién son
+     (hay nombres iguales) y él lo dice en Mi panel → Sumar agendas. Las demás entran solas (supabase/agendas-del-setter-de-google.sql). */
+  async agendasDeGoogleSinPersona(): Promise<AgendaSinPersona[]> {
+    if (!nube) return [];
+    const r = await nube.rpc("agendas_de_google_sin_persona");
+    return r.error ? [] : ((r.data ?? []) as AgendaSinPersona[]);
+  },
+  async atarAgendaDeGoogle(evento: string, personaId: ID): Promise<{ ok: true; ventas: number } | { ok: false; error: string }> {
+    if (!nube) return { ok: false, error: "Esta copia no está conectada a la base." };
+    const r = await nube.rpc("atar_agenda_de_google", { p_evento: evento, p_persona: personaId });
+    if (r.error) {
+      return { ok: false, error: /^(Sólo un setter|Esa agenda|No encontré|No se pudo)/.test(r.error.message) ? r.error.message : "No se pudo sumar la agenda. Probá de nuevo." };
+    }
+    const d = r.data as { sesion?: Sesion; ventas?: number } | null;
+    if (d?.sesion) acciones.recibirDeLaNube<Sesion>("sesiones", [d.sesion]);
+    return { ok: true, ventas: Number(d?.ventas ?? 0) };
   },
 
   /* Lo que cambió en la base sin pasar por esta pantalla (lo escriben el

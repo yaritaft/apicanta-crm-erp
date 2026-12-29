@@ -544,7 +544,7 @@ export function Crm() {
               onSoltar={() => setMarcadas(new Set())}
             />
           ) : (
-            <span className="crm-anadir" title={`Cada agenda de Calendly aparece acá sola, en segundos.${AGENDAR_A_MANO ? "" : " No se cargan a mano."}`}>
+            <span className="crm-anadir" title={`Cada agenda de Calendly aparece acá sola, en segundos. Las que el setter arma por Google Calendar, en unos 15 minutos.${AGENDAR_A_MANO ? "" : " No se cargan a mano."}`}>
               <span className={`crm-pulso${enVivo || !nube ? " crm-pulso--on" : ""}`} aria-hidden />
               Entran solas
             </span>

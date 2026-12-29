@@ -1,6 +1,7 @@
 import type { EstadoApp, ID, Sesion } from "./types";
-import { sinTildes } from "./crm";
 import { esLlamadaDeVenta } from "./llamadas-de-venta";
+import { personasQueCoinciden, type PersonaHallada } from "./buscar-persona";
+import { coincideTalCual } from "./texto-parecido";
 import { normalizarUtm, origenDe } from "./utms";
 
 /* ==================================================================
@@ -69,6 +70,10 @@ export function porcentajeDelSetterMarcado(
     las que vienen (la más próxima arriba) y después las que ya pasaron (la más reciente arriba). */
 export const DIAS_ATRAS = 21;
 export const DIAS_ADELANTE = 14;
+/** Buscando a alguien por su nombre, bastante más: Daniel (29/12) buscó a un lead que estaba en el CRM con su llamada de 46 días atrás, le dio
+    vacío y no tenía cómo saber por qué. */
+export const DIAS_ATRAS_BUSCANDO = 90;
+export const DIAS_ADELANTE_BUSCANDO = 60;
 
 export interface AgendaParaMarcar {
   sesion: Sesion;
@@ -80,14 +85,16 @@ export interface AgendaParaMarcar {
 }
 
 export function agendasParaMarcar(e: EstadoApp, setterId: ID, ahora: number, busqueda = ""): AgendaParaMarcar[] {
-  const t = sinTildes(busqueda.trim());
+  const t = busqueda.trim();
+  const atras = t ? DIAS_ATRAS_BUSCANDO : DIAS_ATRAS;
+  const adelante = t ? DIAS_ADELANTE_BUSCANDO : DIAS_ADELANTE;
   const nombres = new Map(e.equipo.map((m) => [m.id, m.nombre] as const));
   const lista = e.sesiones
     .filter((s) => {
       if (s.estado === "cancelada" || !esLlamadaDeVenta(s)) return false;
       const cuando = Date.parse(s.inicia);
-      if (!(cuando >= ahora - DIAS_ATRAS * DIA && cuando <= ahora + DIAS_ADELANTE * DIA)) return false;
-      return !t || sinTildes(`${s.invitado} ${s.email ?? ""}`).includes(t);
+      if (!(cuando >= ahora - atras * DIA && cuando <= ahora + adelante * DIA)) return false;
+      return coincideTalCual(t, [s.invitado, s.email]);
     })
     .map((s): AgendaParaMarcar => {
       const utm = normalizarUtm(s.utm);
@@ -101,6 +108,21 @@ export function agendasParaMarcar(e: EstadoApp, setterId: ID, ahora: number, bus
   const proximas = lista.filter((x) => !x.yaPaso).sort((a, b) => a.sesion.inicia.localeCompare(b.sesion.inicia));
   const pasadas = lista.filter((x) => x.yaPaso).sort((a, b) => b.sesion.inicia.localeCompare(a.sesion.inicia));
   return [...proximas, ...pasadas];
+}
+
+/** Marcar una llamada de hace más de 45 días sólo le da el setter a la venta que se cargó en esa misma llamada (setterDeAgendas). */
+export const marcaVieja = (s: Pick<Sesion, "inicia">, ahora: number): boolean => Date.parse(s.inicia) < ahora - DIAS_DE_LA_MARCA * DIA;
+
+/** Una agenda del Google Calendar del setter de la que no se supo la persona (agendas_de_google_sin_persona en la base). */
+export interface AgendaSinPersona { evento: string; nombre: string; email: string; inicia: string; closer: string | null }
+
+/** A quién más encuentra lo que escribió: están en el CRM pero sin una agenda que se pueda marcar. Así no parece que no existen. */
+export function personasSinAgenda(e: EstadoApp, busqueda: string, listadas: readonly AgendaParaMarcar[], max = 4): PersonaHallada[] {
+  if (busqueda.trim().length < 3) return [];
+  const salvo = new Set(listadas.flatMap(({ sesion: s }) => [s.contactoId, s.leadId].filter((x): x is string => Boolean(x))));
+  const halladas = personasQueCoinciden(e, busqueda, max, salvo);
+  /* Si ya hay agendas que coinciden, los sólo parecidos sobran. */
+  return listadas.length ? halladas.filter((p) => !p.parecida) : halladas;
 }
 
 /* ---------- De dónde sale el setter de una venta (Aldana, 31/10) ----------
@@ -121,7 +143,7 @@ const hayLinkDeSetter = (s: Pick<Sesion, "utm">) => /^setter[_-]/i.test(String((
 
 /** Cómo llegó el setter a cada venta que lo tiene. Sólo mira las agendas del setter (unas pocas): barato aunque haya miles de ventas. */
 export function origenDelSetterPorVenta(
-  e: { ventas: readonly { id: ID; setterId?: ID; contactoId?: ID; fecha: string }[]; sesiones: readonly Pick<Sesion, "id" | "contactoId" | "leadId" | "inicia" | "setterId" | "setterMarcadoEn" | "utm">[] },
+  e: { ventas: readonly { id: ID; setterId?: ID; contactoId?: ID; sesionId?: ID; fecha: string }[]; sesiones: readonly Pick<Sesion, "id" | "contactoId" | "leadId" | "inicia" | "setterId" | "setterMarcadoEn" | "utm">[] },
 ): Map<ID, OrigenDelSetter> {
   const delSetter = e.sesiones.filter((s) => s.setterId);
   const out = new Map<ID, OrigenDelSetter>();
@@ -130,7 +152,10 @@ export function origenDelSetterPorVenta(
     const cuando = Date.parse(v.fecha);
     let mejor: (typeof delSetter)[number] | undefined;
     for (const s of delSetter) {
-      if (s.setterId !== v.setterId || !v.contactoId || (s.contactoId !== v.contactoId && s.leadId !== v.contactoId)) continue;
+      if (s.setterId !== v.setterId) continue;
+      /* La llamada de la que salió la venta, sin importar cuánto pasó (la misma regla que setter_de_agendas en la base). */
+      if (v.sesionId && s.id === v.sesionId) { mejor = s; break; }
+      if (!v.contactoId || (s.contactoId !== v.contactoId && s.leadId !== v.contactoId)) continue;
       const t = Date.parse(s.inicia);
       if (t > cuando + DIA || t < cuando - DIAS_DE_LA_MARCA * DIA) continue;
       if (!mejor || Date.parse(s.inicia) > Date.parse(mejor.inicia)) mejor = s;

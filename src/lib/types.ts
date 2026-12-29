@@ -167,7 +167,8 @@ export interface Sesion {
   estado: EstadoSesion;
   tipo: string;
   enlace?: string;
-  origen: "manual" | "calendly";
+  /* google: la agendó el setter por Google Calendar y entró sola (supabase/agendas-del-setter-de-google.sql). */
+  origen: "manual" | "calendly" | "google";
   notas?: string;
   creadoEn: string;
   extra: Record<string, unknown>;

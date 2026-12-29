@@ -44,6 +44,7 @@ const CERRADAS_A_PROPOSITO: Record<string, string> = {
   follow_ups: "el seguimiento es de quien atendió: que vea los leads de todos no es para escribirles a los de otro closer (22/12)",
   follow_up_toques: "cuelga del follow up",
   follow_up_criterio: "el criterio lo cambia quien dirige la venta",
+  qc_historico: "sólo servidor (RLS sin políticas): las llamadas viejas pasadas por el QC para validarlo (23/12)",
 };
 
 /** Funciones cuyo cuerpo usa solo_lo_suyo() a secas a propósito (plata, o la función de ayuda misma). */
