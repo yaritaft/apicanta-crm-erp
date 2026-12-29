@@ -28,6 +28,19 @@ let avisar = async () => {};
 /** `avisar(texto, capturas)` lo pone index.mjs: le escribe a quienes reciben los informes. */
 export function iniciarFeedback({ avisar: a }) { avisar = a; }
 
+/* Las fallas propias se juntan: con Claude caído, a Juan le llegaba un aviso por cada mensaje de cada persona. Sale la primera
+   de cada tipo y después una por hora, con cuántas hubo. */
+const fallas = new Map();
+export async function avisarFalla(clave, texto, { ahora = Date.now(), cada = 3600_000 } = {}) {
+  const f = fallas.get(clave) ?? { en: 0, juntas: 0 };
+  fallas.set(clave, f);
+  if (ahora - f.en < cada) { f.juntas++; return false; }
+  const mas = f.juntas;
+  f.en = ahora; f.juntas = 0;
+  await avisar(`⚠️ ${texto}${mas ? `\n(y pasó ${mas} ${mas === 1 ? "vez" : "veces"} más desde el último aviso)` : ""}`, []).catch((e) => console.log(`No pude avisar una falla: ${e.message}`));
+  return true;
+}
+
 /** Guarda y avisa. Si la base no anda, igual avisa: el feedback no se pierde. */
 export async function anotarFeedback({ tipo, texto, pidio, esperaba, quien, email, origen = "privado", capturas = [] }, log = console.log) {
   if (!TIPOS[tipo]) return { error: "tipo: falla, idea o bien." };

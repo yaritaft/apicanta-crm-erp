@@ -42,20 +42,34 @@ export async function cuentaDe(mail) {
 
 const sesiones = new Map(); // email → { access, refresh, vence }
 
-async function sesionNueva(email) {
+/* De a una y con reintento: con varios escribiendo a la vez al abrir, Supabase contesta 429 (o 403 si un link nuevo pisó al
+   anterior) y la persona se quedaba sin su dato (prueba del 29/12). */
+let turno = Promise.resolve();
+const ESPERAS = [500, 1500, 4000, 8000];
+function sesionNueva(email) {
+  const mia = turno.then(async () => {
+    for (let i = 0; ; i++) {
+      try { return await pedirSesion(email); }
+      catch (e) { if (i >= ESPERAS.length || ![403, 429, 500, 502, 503, 504].includes(e.estado)) throw e; await new Promise((ok) => setTimeout(ok, ESPERAS[i])); }
+    }
+  });
+  turno = mia.catch(() => {});
+  return mia;
+}
+async function pedirSesion(email) {
   const link = await fetch(`${URL()}/auth/v1/admin/generate_link`, {
     method: "POST", headers: servicio({ "Content-Type": "application/json" }),
     body: JSON.stringify({ type: "magiclink", email }),
   });
   const l = await link.json().catch(() => ({}));
   const hash = l.hashed_token ?? l.properties?.hashed_token;
-  if (!link.ok || !hash) throw new Error(`No pude abrir la sesión de ${email} (${link.status})`);
+  if (!link.ok || !hash) throw Object.assign(new Error(`No pude abrir la sesión de ${email} (${link.status})`), { estado: link.status });
   const v = await fetch(`${URL()}/auth/v1/verify`, {
     method: "POST", headers: { apikey: config.supabasePublica, "Content-Type": "application/json" },
     body: JSON.stringify({ type: "magiclink", token_hash: hash }),
   });
   const s = await v.json().catch(() => ({}));
-  if (!v.ok || !s.access_token) throw new Error(`No pude abrir la sesión de ${email} (verificación ${v.status})`);
+  if (!v.ok || !s.access_token) throw Object.assign(new Error(`No pude abrir la sesión de ${email} (verificación ${v.status})`), { estado: v.status });
   return s;
 }
 

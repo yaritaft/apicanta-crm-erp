@@ -13,6 +13,8 @@ import fs from "node:fs";
 import path from "node:path";
 import AnthropicApi from "@anthropic-ai/sdk";
 import { config, DATOS } from "./config.mjs";
+import { conCupo } from "./cupo.mjs";
+import { avisarFalla } from "./feedback.mjs";
 
 export const MOTOR_QC = config.qcMotor;
 const BIN = process.env.QC_CLAUDE_BIN || "claude";
@@ -41,7 +43,7 @@ export async function pedirSuscripcion(p) {
   const env = { PATH: process.env.PATH, HOME: HOME_CLAUDE, LANG: "C.UTF-8", TZ: process.env.TZ ?? "", CLAUDE_CODE_OAUTH_TOKEN: config.claudeToken };
   const entrada = (p.messages ?? []).map((m) => texto(m.content)).join("\n\n");
   try {
-    const salida = await new Promise((ok, mal) => {
+    const salida = await conCupo("fondo", () => new Promise((ok, mal) => {
       const hijo = spawn(BIN, args, { cwd: HOME_CLAUDE, env, stdio: ["pipe", "pipe", "pipe"] });
       let out = "", err = "";
       const reloj = setTimeout(() => { hijo.kill("SIGKILL"); mal(new Error("claude -p tardó más de 15 min")); }, TOPE_MS);
@@ -53,8 +55,9 @@ export async function pedirSuscripcion(p) {
         if (codigo === 0) ok(out);
         else mal(new Error(`claude -p salió con ${codigo}: ${(err || out).trim().slice(-300)}`));
       });
+      hijo.stdin.on("error", () => {}); // si muere antes de leer, el error llega por close; sin esto se caía el proceso
       hijo.stdin.end(entrada);
-    });
+    }));
     const j = JSON.parse(salida);
     if (j.is_error) throw new Error(`claude -p: ${String(j.result ?? j.subtype ?? "error").slice(0, 300)}`);
     const t = j.structured_output != null ? JSON.stringify(j.structured_output) : String(j.result ?? "");
@@ -78,6 +81,7 @@ export default class Anthropic {
           if (MOTOR_QC === "suscripcion") {
             try { return await pedirSuscripcion(p); } catch (e) {
               avisar(`QC: la suscripción falló (${e.message.slice(0, 160)}); este pedido sale por la API.`);
+              avisarFalla("suscripcion", `la suscripción de Claude está fallando y estoy usando la API paga: ${e.message.slice(0, 160)}`);
             }
           }
           return new AnthropicApi(this.opciones).messages.stream(p).finalMessage();

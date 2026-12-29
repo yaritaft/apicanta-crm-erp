@@ -7,6 +7,7 @@
 
    Vive en martina_manual (sql/manual.sql); acá hay una copia para no leer la base en cada mensaje. */
 import { config } from "./config.mjs";
+import { avisarFalla } from "./feedback.mjs";
 
 const HORA = /^([01]\d|2[0-3]):[0-5]\d$/;
 const DIAS = ["dom", "lun", "mar", "mie", "jue", "vie", "sab"];
@@ -97,13 +98,16 @@ export function cuandoCorre(h, ahora = new Date()) {
 
 /** Las habilidades horarias que tienen que correr ahora (y no corrieron hoy). */
 export function habilidadesQueTocan(ahora = new Date(), lista = filas) {
-  const a = enAR(ahora);
+  /* La de hoy, o la de anoche si el servidor volvió pasada la medianoche. */
+  const dias = [enAR(ahora), enAR(new Date(ahora.getTime() - 86_400_000))];
   return lista.filter((h) => {
     if (!h.activo || h.tipo !== "habilidad" || h.disparador !== "horario" || !HORA.test(h.hora ?? "")) return false;
-    if (!tocaHoy(h.dias, a.dow) || a.hhmm < h.hora) return false;
-    if (h.ultimaVez && enAR(new Date(h.ultimaVez)).dia === a.dia) return false;
-    const programada = new Date(`${a.dia}T${h.hora}:00-03:00`).getTime();
-    return ahora.getTime() - programada <= VENTANA_MS;
+    return dias.some((d, i) => {
+      if (i && h.creadoEn && enAR(new Date(h.creadoEn)).dia > d.dia) return false; // recién aprendida: anoche no existía
+      const pasaron = ahora.getTime() - new Date(`${d.dia}T${h.hora}:00-03:00`).getTime();
+      return tocaHoy(h.dias, d.dow) && pasaron >= 0 && pasaron <= VENTANA_MS && !(h.ultimaVez && Date.parse(h.ultimaVez) >= ahora.getTime() - pasaron)
+        && !(h.ultimaVez && enAR(new Date(h.ultimaVez)).dia === d.dia);
+    });
   });
 }
 
@@ -196,8 +200,19 @@ export function iniciarManual({ correr, entregar, log: l = () => {} }) {
   const leerYa = () => leerManual().catch((e) => log(`Manual: no pude leerlo (${e.message})`));
   leerYa().then(() => log(`Manual: ${filas.filter((f) => f.tipo === "contexto").length} cosas de contexto y ${filas.filter((f) => f.tipo === "habilidad").length} habilidades.`));
   setInterval(leerYa, 5 * 60_000);
+  let corriendo = false;
+  const corridas = new Map(); // id → cuándo: por si la lista se relee justo antes de que quede anotada
   setInterval(async () => {
-    for (const h of habilidadesQueTocan()) await correrHabilidad(h, { correr, entregar }).catch((e) => log(`Habilidad ${h.id}: ${e.message}`));
+    if (corriendo) return; // si la pasada anterior sigue, la misma habilidad salía dos veces
+    corriendo = true;
+    try {
+      for (const { id } of habilidadesQueTocan()) {
+        const h = habilidadesQueTocan().find((x) => x.id === id);
+        if (!h || Date.now() - (corridas.get(id) ?? 0) < 30 * 60_000) continue;
+        corridas.set(id, Date.now());
+        await correrHabilidad(h, { correr, entregar }).catch((e) => { log(`Habilidad ${h.id}: ${e.message}`); avisarFalla(`habilidad:${h.id}`, `no pude con la habilidad «${h.nombre}»: ${String(e.message).slice(0, 160)}`); });
+      }
+    } finally { corriendo = false; }
   }, 60_000);
   return {
     /** A pedido (para ver una corrección ya aplicada): corre la habilidad ahora sin contar como la corrida del día. */

@@ -9,9 +9,11 @@ const aqui = path.dirname(fileURLToPath(import.meta.url));
 export const RAIZ = path.resolve(aqui, "..");
 export const DATOS = process.env.MARTINA_DATOS || path.join(RAIZ, "datos");
 
-/** ¿Este nombre o mail de Slack está en la lista? (por mail exacto o por el comienzo del nombre) */
+/** ¿Este nombre o mail de Slack está en la lista? Si la lista trae mails, sólo cuenta el mail exacto: el nombre visible de
+    Slack lo cambia cada uno, y alcanzaba con ponerse «Manuel…» para que la tratara como dirección (prueba del 29/12). */
 export function enLista(lista, persona) {
   const n = String(persona?.nombre ?? "").toLowerCase(), m = String(persona?.mail ?? "").toLowerCase();
+  if (lista.some((x) => x.includes("@"))) return Boolean(m) && lista.includes(m);
   return lista.some((x) => (m && x === m) || (n && (n === x || n.startsWith(`${x} `) || n.startsWith(x))));
 }
 
@@ -94,7 +96,7 @@ export const config = {
   editorBorradores: (env.MARTINA_EDITOR || "").trim().toLowerCase(),
   /* La cuenta de Google de la empresa: su calendario es «el de la empresa» (los mails reales viven en martina.env, no en el repo). */
   correoEmpresa: (env.MARTINA_CORREO_EMPRESA || "").trim().toLowerCase(),
-  rutinaMaxEmpujones: Number(env.MARTINA_RUTINA_MAX || 8),
+  rutinaMaxEmpujones: Number(env.MARTINA_RUTINA_MAX || 20),
   /* Con quiénes Julieta crea las tareas directo, sin tarjetas para aprobar (Juan, 07/12: «cuando Yari mande un audio con todas las tareas,
      que no le pregunte para aprobar cada tarea»). Nombres o mails de Slack, separados por coma; se compara por el comienzo del nombre. */
   autonomos: (env.MARTINA_AUTONOMOS ?? "yari,juan cruz").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean),

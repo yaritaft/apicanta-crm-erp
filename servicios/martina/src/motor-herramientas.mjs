@@ -10,6 +10,7 @@
    Si algo falla a mitad de camino, el error lleva en `hechas` lo que ya se ejecutó: agente.mjs sigue por la API desde ahí,
    sin repetir nada (no crea dos veces la misma tarea). */
 import { spawn } from "node:child_process";
+import { conCupo } from "./cupo.mjs";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
@@ -105,7 +106,7 @@ export async function charlarConHerramientas({ system, tools, mensajes, ejecutar
        todas a la vista (sin búsqueda) y con tiempo para las que tardan. */
     const env = { PATH: process.env.PATH, HOME: HOME_CLAUDE, LANG: "C.UTF-8", TZ: process.env.TZ ?? "", CLAUDE_CODE_OAUTH_TOKEN: config.claudeToken,
       ENABLE_TOOL_SEARCH: "false", MCP_TIMEOUT: "20000", MCP_TOOL_TIMEOUT: "180000", MAX_MCP_OUTPUT_TOKENS: "40000", NO_PROXY: "127.0.0.1" };
-    const salida = await new Promise((ok, mal) => {
+    const salida = await conCupo("charla", () => new Promise((ok, mal) => {
       const hijo = spawn(bin, args, { cwd: HOME_CLAUDE, env, stdio: ["pipe", "pipe", "pipe"] });
       let out = "", err = "";
       const reloj = setTimeout(() => { hijo.kill("SIGKILL"); mal(new Error("claude -p tardó demasiado")); }, topeMs);
@@ -115,7 +116,7 @@ export async function charlarConHerramientas({ system, tools, mensajes, ejecutar
       hijo.on("error", (e) => { clearTimeout(reloj); mal(new Error(`No pude ejecutar ${bin}: ${e.message}`)); });
       hijo.on("close", (codigo) => { clearTimeout(reloj); codigo === 0 ? ok(out) : mal(new Error(`claude -p salió con ${codigo}: ${(err || out).trim().slice(-300)}`)); });
       hijo.stdin.end(`${transcribir(mensajes)}\n\n(Seguí la conversación: usá lo que necesites y terminá con tu mensaje para la persona, tal cual lo mandarías por Slack, sin nada más.)`);
-    });
+    }));
     const j = JSON.parse(salida);
     if (j.is_error) throw new Error(`claude -p: ${String(j.result ?? j.subtype ?? "error").slice(0, 300)}`);
     if (!s.listadas()) throw new Error("claude no llegó a conectarse con las herramientas");

@@ -1,3 +1,5 @@
 node_modules/
 datos/
 modelos/
+# Quién usa otro mail en Slack que en el ERP: datos de personas, sólo en el servidor
+mails-slack.json

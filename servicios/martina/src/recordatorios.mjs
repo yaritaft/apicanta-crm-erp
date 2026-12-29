@@ -2,6 +2,9 @@
    Se guardan en la base (martina_recordatorios) y un reloj de un minuto manda los que tocan por privado, con el mismo tono
    de siempre. Si el recordatorio está atado a una tarea y la tarea se completó, se apaga solo en vez de molestar. */
 import { config } from "./config.mjs";
+import { avisarFalla } from "./feedback.mjs";
+
+const fallos = new Map(); // id → cuántas veces no se lo pudo mandar
 
 const HORA = /^([01]\d|2[0-3]):[0-5]\d$/;
 const DIA = /^\d{4}-\d{2}-\d{2}$/;
@@ -22,6 +25,8 @@ const hayBase = () => Boolean(config.supabaseUrl && config.supabaseServicio);
 export const instanteAR = (dia, hora) => new Date(`${dia}T${hora}:00-03:00`).toISOString();
 const diaAR = (d) => new Intl.DateTimeFormat("en-CA", { timeZone: config.zona, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
 
+export const horaAR = (d = new Date()) => new Intl.DateTimeFormat("es-AR", { timeZone: config.zona, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d);
+
 /** El próximo envío después de `iso` según cómo se repite; null si no hay otro (no se repite o se pasa de `hasta`). */
 export function siguiente(iso, repetir, hasta) {
   if (repetir !== "diario" && repetir !== "habiles") return null;
@@ -33,6 +38,9 @@ export function siguiente(iso, repetir, hasta) {
   if (hasta && diaAR(prox) > hasta) return null;
   return prox.toISOString();
 }
+
+/** «ahora» → el día y la hora de este minuto: el reloj lo manda en la próxima pasada. */
+export const conAhora = (e) => String(e.hora ?? "").trim().toLowerCase() === "ahora" ? { ...e, dia: diaAR(new Date()), hora: horaAR(new Date()) } : e;
 
 /** Lo que le falta a un pedido de recordatorio para poder guardarse. */
 export function faltaEnRecordatorio(e) {
@@ -55,10 +63,13 @@ export async function programar({ para, paraNombre, texto, dia, hora, repetir = 
   return { ok: true, id: r.id, primero: `${dia} ${hora}`, repetir, hasta: fila.hasta };
 }
 
-export async function listar(para) {
+/** `creadoPor`: además de los que son para esa persona, los que programó ella para otros (si no, no los puede ni ver ni apagar). */
+export async function listar(para, creadoPor = "") {
   if (!hayBase()) return [];
-  const q = `select=id,paraNombre,texto,proximo,repetir,hasta,tareaId,enviados&activo=eq.true&order=proximo${para ? `&para=eq.${encodeURIComponent(para)}` : ""}&limit=50`;
-  return ((await rest(`martina_recordatorios?${q}`)) ?? []).map((r) => ({ ...r, proximo: `${diaAR(new Date(r.proximo))} ${new Intl.DateTimeFormat("es-AR", { timeZone: config.zona, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(r.proximo))}` }));
+  const q = `select=id,paraNombre,texto,proximo,repetir,hasta,tareaId,enviados&activo=eq.true&order=proximo&limit=50`;
+  const de = (f) => rest(`martina_recordatorios?${q}${f}`).then((x) => x ?? []);
+  const filas = !para ? await de("") : [...await de(`&para=eq.${encodeURIComponent(para)}`), ...(creadoPor ? await de(`&creadoPor=eq.${encodeURIComponent(creadoPor)}&para=neq.${encodeURIComponent(para)}`) : [])];
+  return filas.map((r) => ({ ...r, proximo: `${diaAR(new Date(r.proximo))} ${horaAR(new Date(r.proximo))}` }));
 }
 
 /** `duenio` ({ slackId, nombre }): si viene, sólo apaga los que son para esa persona o los que programó ella. */
@@ -77,7 +88,7 @@ export async function tic({ enviar, log = () => {}, ahora = new Date() } = {}) {
   if (!hayBase()) return 0;
   const tocan = (await rest(`martina_recordatorios?select=*&activo=eq.true&proximo=lte.${ahora.toISOString()}&order=proximo&limit=20`)) ?? [];
   let n = 0;
-  for (const r of tocan) {
+  for (const r of tocan) try {
     let completada = false;
     if (r.tareaId) {
       const t = await rest(`tareas?select=estado&id=eq.${encodeURIComponent(r.tareaId)}`).catch(() => null);
@@ -87,15 +98,29 @@ export async function tic({ enviar, log = () => {}, ahora = new Date() } = {}) {
     let prox = siguiente(r.proximo, r.repetir, r.hasta);
     while (prox && Date.parse(prox) <= ahora.getTime()) prox = siguiente(prox, r.repetir, r.hasta);
     const cambio = completada ? { activo: false } : { enviados: r.enviados + 1, ultimoEnvio: ahora.toISOString(), ...(prox ? { proximo: prox } : { activo: false }) };
-    /* Primero se marca y después se manda: si Slack falla, a lo sumo se pierde uno; nunca llegan dos iguales. */
-    await rest(`martina_recordatorios?id=eq.${r.id}`, { method: "PATCH", body: cambio });
+    /* Primero se marca (sólo si sigue como lo leyó: otra pasada pudo mandarlo) y después se manda: nunca llegan dos iguales. */
+    const mio = await rest(`martina_recordatorios?id=eq.${r.id}&activo=eq.true&proximo=eq.${encodeURIComponent(r.proximo)}`, { method: "PATCH", body: cambio, prefer: "return=representation" });
+    if (!mio?.length) continue;
     if (completada) { log(`Recordatorio ${r.id} apagado: la tarea ${r.tareaId} ya está completada.`); continue; }
-    try { await enviar(r.para, r.texto); n++; } catch (e) { log(`No pude mandar el recordatorio ${r.id}: ${e.message}`); }
-  }
+    const tarde = ahora.getTime() - Date.parse(r.proximo) > 30 * 60_000;
+    try { await enviar(r.para, tarde ? `perdón, esto te lo tenía que mandar antes\n${r.texto}` : r.texto); n++; fallos.delete(r.id); } catch (e) {
+      log(`No pude mandar el recordatorio ${r.id}: ${e.message}`);
+      /* Si no salió ni un renglón vuelve a la fila (hasta 5 veces); si algo salió, no se repite. */
+      const van = (fallos.get(r.id) ?? 0) + 1;
+      fallos.set(r.id, van);
+      if (!e.yaSalio && /^Slack /.test(e.message) && van < 5) await rest(`martina_recordatorios?id=eq.${r.id}`, { method: "PATCH", body: { activo: true, proximo: r.proximo, enviados: r.enviados } });
+      else { fallos.delete(r.id); avisarFalla("recordatorio", `no pude mandarle un recordatorio a ${r.paraNombre ?? "alguien"}: ${e.message}`); }
+    }
+  } catch (e) { log(`Recordatorio ${r.id}: ${e.message}`); }
   return n;
 }
 
 export function iniciarRecordatorios({ enviar, log = () => {} }) {
   if (!hayBase()) return;
-  setInterval(() => tic({ enviar, log }).catch((e) => log(`Recordatorios: ${e.message}`)), 60_000);
+  let corriendo = false;
+  setInterval(() => {
+    if (corriendo) return;
+    corriendo = true;
+    tic({ enviar, log }).catch((e) => log(`Recordatorios: ${e.message}`)).finally(() => { corriendo = false; });
+  }, 60_000);
 }
