@@ -5,6 +5,7 @@ import { fueraDelResultado, aMonedaBase, categoriaDe, fechaDePago } from "./gast
 import { coincideConNombre, NUNCA } from "./pagos-equipo";
 import { cuentaDeGasto } from "./traspasos";
 import { nombrePeriodo } from "./periodos";
+import { instanteDePlata } from "./dia-negocio";
 
 /* ==================================================================
    Marcar un pago de la liquidación = registrar de qué cuenta salió la plata.
@@ -134,7 +135,7 @@ export function gastoDelPago(
   const cuenta: Procesador | undefined = e.procesadores.find((x) => x.id === p.cuentaId);
   const enPesos = (cuenta?.moneda ?? base) !== base;
   const tc = liq.tipoCambio && liq.tipoCambio > 0 ? liq.tipoCambio : e.ajustes.tipoCambio;
-  const fecha = new Date(`${p.dia}T15:00:00.000Z`).toISOString();
+  const fecha = instanteDePlata(p.dia, new Date(ahoraIso));
   const monto = r2(p.monto);
   return {
     id,

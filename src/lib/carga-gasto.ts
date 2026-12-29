@@ -3,6 +3,7 @@ import { cuentaDeGasto } from "./traspasos";
 import { fueraDelResultado, aMonedaBase, escribirMonto, fechaDePago, leerMonto, montoOriginal, normalizar, tieneOtraFechaDePago } from "./gastos";
 import { embudoDeGasto } from "./embudos";
 import { fechaLarga, isoDia } from "./format";
+import { sinAdelantarse } from "./dia-negocio";
 import { moverPeriodo, nombrePeriodo, periodoDe, periodoDeFecha } from "./periodos";
 import { primerDiaDe } from "./mes-cerrado";
 
@@ -492,6 +493,7 @@ export function datosDelGasto(
   c: { base: Moneda; previo?: Gasto | null; opciones: readonly OpcionProveedor[]; ahora?: string; cuentas?: readonly Pick<Procesador, "id" | "nombre">[] },
 ): Omit<Gasto, "id"> {
   const previo = c.previo ?? undefined;
+  const ahora = c.ahora ? new Date(c.ahora) : new Date();
   const montoNum = leerMonto(b.monto) || 0;
   const tc = leerMonto(b.tipoCambio) || 0;
   /* Lo que volvió se guarda en negativo: todo lo que suma gastos (estado de resultados, caja, liquidaciones) lo resta solo. */
@@ -529,11 +531,12 @@ export function datosDelGasto(
     concepto: b.concepto.trim(),
     monto: convertido,
     moneda: c.base,
-    fecha: b.fecha,
+    /* Lo de hoy cuenta en la caja desde que se carga, no desde el mediodía. */
+    fecha: sinAdelantarse(b.fecha, ahora),
     /* Sólo se guarda si se pagó otro día: sin ella es el mismo (así están los
        gastos de siempre, y no se agrega un dato que no dice nada). Al editar,
        volver a una sola fecha la borra. */
-    fechaPago: b.fechaPago && isoDia(b.fechaPago) !== isoDia(b.fecha) ? b.fechaPago : vaciar(previo?.fechaPago),
+    fechaPago: b.fechaPago && isoDia(b.fechaPago) !== isoDia(b.fecha) ? sinAdelantarse(b.fechaPago, ahora) : vaciar(previo?.fechaPago),
     /* Un ingreso es de esa vez: no se repite todos los meses. */
     recurrente: b.ingreso ? false : b.recurrente,
     webinarId: b.webinarId || vaciar(previo?.webinarId),

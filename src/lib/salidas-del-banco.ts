@@ -2,7 +2,7 @@ import type { Aviso } from "./avisos";
 import { money } from "./format";
 import { queEsBofa } from "./gastos-bofa";
 import { borradorDesdeElBanco, type MovimientoCruzado, type MovimientoDelBanco } from "./movimientos-del-banco";
-import { diaDeNegocio } from "./dia-negocio";
+import { diaDeNegocio, sinAdelantarse } from "./dia-negocio";
 import { retirosParecidos } from "./retiros";
 import { cuentaConMovimientos } from "./saldos-reales";
 import { cuentaDeContraparte, parecidos } from "./traspasos";
@@ -124,7 +124,7 @@ export const ataduraAlBanco = (m: MovimientoDelBanco): Record<string, unknown> =
 });
 
 /* El banco da el día y no la hora (queda al mediodía): lo de hoy a la mañana no puede quedar en el futuro, la caja no lo contaría hasta entonces. */
-const cuando = (m: MovimientoDelBanco, ahora: Date) => (Date.parse(m.fecha) > ahora.getTime() ? ahora.toISOString() : m.fecha);
+const cuando = (m: MovimientoDelBanco, ahora: Date) => sinAdelantarse(m.fecha, ahora);
 const idDe = (m: MovimientoDelBanco, prefijo: string): ID => `${prefijo}_${m.ref.replace(/[^a-zA-Z0-9]+/g, "_")}`.slice(0, 120);
 
 /** El retiro. El id sale del movimiento: si dos personas contestan a la vez, queda uno. */

@@ -56,3 +56,16 @@ export const mesDeNegocio = (ahora: number): string => diaDeNegocio(new Date(aho
 /** Un día («2026-10-05») como el instante que guarda la base: el mediodía de Argentina. Un día suelto, como medianoche UTC,
     en Argentina es el día anterior apenas vuelve de la base (timestamptz): el mediodía no cambia de día en ningún huso cercano. */
 export const diaAInstante = (dia: string): string => `${dia.slice(0, 10)}T15:00:00.000Z`;
+
+/** Plata cargada con fecha de HOY antes del mediodía: vale desde ahora, no desde las 12. La caja cuenta lo que ya pasó, y guardada al mediodía quedaba en el
+    futuro (29/12: un retiro grande cargado a la madrugada no restó hasta las 12 y la cuenta decía «No da»). Otro día, pasado o futuro, queda
+    como está. */
+export function sinAdelantarse(iso: string, ahora: Date = new Date()): string {
+  const t = Date.parse(iso);
+  if (Number.isNaN(t) || t <= ahora.getTime()) return iso;
+  const ya = ahora.toISOString();
+  return diaDeNegocio(iso) === diaDeNegocio(ya) ? ya : iso;
+}
+
+/** El instante con que se guarda plata que se movió ese día: el mediodía, o ahora si el día es hoy y todavía no son las 12. */
+export const instanteDePlata = (dia: string, ahora: Date = new Date()): string => sinAdelantarse(diaAInstante(dia), ahora);

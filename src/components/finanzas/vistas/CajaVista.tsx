@@ -28,7 +28,7 @@ import { cruzarConLaApp, llegadasQueVioElBanco, type MovimientoCruzado } from "@
 import { useSaldosReales, type LecturaDeSaldos } from "@/lib/useSaldosReales";
 import { SaldosVista } from "@/components/finanzas/vistas/SaldosVista";
 import { nube } from "@/lib/supabase";
-import { finDelDiaDeNegocio } from "@/lib/dia-negocio";
+import { diaAInstante, finDelDiaDeNegocio, instanteDePlata } from "@/lib/dia-negocio";
 import type { Arqueo, EstadoApp, Gasto, Moneda, Procesador, SaldoCuenta, Traspaso } from "@/lib/types";
 import { CopiarLink } from "@/components/ui/Filtros";
 import { FormTraspaso, PasesEntreCuentas } from "@/components/finanzas/PasesEntreCuentas";
@@ -962,7 +962,7 @@ function NuevoRetiro({ e, onCerrar, onListo }: { e: EstadoApp; onCerrar: () => v
   const n = leerMonto(monto);
   /* Un retiro igual (mismo monto, a pocos días, en cualquier cuenta): hay que decir que es otro para registrarlo. */
   const parecidos = useMemo(
-    () => retirosParecidos(e.gastos, { monto: n, fecha: new Date(`${dia}T15:00:00.000Z`).toISOString() }),
+    () => retirosParecidos(e.gastos, { monto: n, fecha: diaAInstante(dia) }),
     [e.gastos, n, dia],
   );
   const claveParecidos = parecidos.map((g) => g.id).join(",");
@@ -971,7 +971,7 @@ function NuevoRetiro({ e, onCerrar, onListo }: { e: EstadoApp; onCerrar: () => v
   function guardar() {
     const g: Gasto = {
       id: nuevoId("gas"), categoria: "Retiro de beneficios", grupo: "retiro", concepto: concepto.trim() || "Retiro de beneficios",
-      monto: Math.round(n * 100) / 100, moneda: e.ajustes.monedaBase, fecha: new Date(`${dia}T15:00:00.000Z`).toISOString(),
+      monto: Math.round(n * 100) / 100, moneda: e.ajustes.monedaBase, fecha: instanteDePlata(dia),
       recurrente: false, proveedor: e.procesadores.find((p) => p.id === cuenta)?.nombre, creadoEn: hoyIso(),
       extra: cuenta ? { cuentaId: cuenta } : {},
     };

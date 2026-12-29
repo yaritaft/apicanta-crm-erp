@@ -24,7 +24,7 @@ import {
   reversasDeComision, ventasDelPedido,
 } from "@/lib/devoluciones";
 import { escribirMonto, leerMonto } from "@/lib/gastos";
-import { diaDeNegocio } from "@/lib/dia-negocio";
+import { diaDeNegocio, sinAdelantarse } from "@/lib/dia-negocio";
 import { cuentaEnLaCajaDeHoy } from "@/lib/caja";
 import { fechaLarga, money, tasaTexto } from "@/lib/format";
 import { cobranDelProfit } from "@/lib/honorarios";
@@ -230,7 +230,8 @@ function Formulario({ pedido }: { pedido: PedidoDevolucion }) {
   function guardar() {
     if (falta || !venta) return;
     const comun = {
-      monto: montoNum, fecha: fechaIso, procesadorId: medio || undefined, comprobante,
+      /* La de hoy vale desde ahora, no desde el mediodía: si no, la caja no la resta hasta las 12. */
+      monto: montoNum, fecha: sinAdelantarse(fechaIso), procesadorId: medio || undefined, comprobante,
       noDescontarAlCloser: noDescontar, motivo: motivo.trim() || undefined, notas: notas.trim() || undefined,
       /* Por una cuenta en pesos, los pesos que salieron y a qué cambio; por una en dólares, nada (al corregir, se borran). */
       montoArs: pesos.montoArs, tipoCambio: pesos.tipoCambio,
