@@ -315,7 +315,8 @@ export function miPanelDe(e: EstadoApp, m: MiembroEquipo, rango: RangoMes, ahora
       const porLink = Boolean(utm.campaign || utm.source) && origenDe(e, utm, s.inicia)?.setterId === m.id;
       if (!marcada && !porLink) continue;
       const dia = diaDeNegocio(s.inicia);
-      if (dia < desdeDia || dia > hastaDia) continue;
+      /* «Este mes» llega hasta hoy: las que vienen también van, si no la que acaba de agendar para mañana no aparece (29/12). */
+      if (dia < desdeDia || (dia > hastaDia && (hastaDia < hoy || dia <= hoy))) continue;
       agendasDeSetter.push({ sesion: s, porLink, marcada, fila: filaPorSesion.get(s.id), venta: s.contactoId ? ventasPorContacto.get(s.contactoId) : undefined });
     }
     agendasDeSetter.sort((a, b) => b.sesion.inicia.localeCompare(a.sesion.inicia));

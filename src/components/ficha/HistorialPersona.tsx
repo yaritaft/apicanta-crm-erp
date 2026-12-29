@@ -52,7 +52,7 @@ export function HistorialPersona({ e, p }: { e: EstadoApp; p: Persona }) {
     for (const s of p.sesiones) {
       out.push({
         fecha: s.creadoEn, icono: <PhoneCall size={15} />, titulo: `Agendó: ${s.tipo || s.titulo}`,
-        detalle: `para el ${fechaHora(s.inicia)}${s.origen === "calendly" ? " · por Calendly" : ""}`,
+        detalle: `para el ${fechaHora(s.inicia)}${s.origen === "calendly" ? " · por Calendly" : s.origen === "google" ? " · por Google Calendar" : ""}`,
       });
       /* Con cómo terminó: su Estado de Llamada. */
       if (s.estado === "hecha") out.push({ fecha: s.inicia, icono: <CalendarCheck size={15} />, titulo: "Tuvo la llamada", detalle: [s.anfitrion ? `con ${s.anfitrion}` : "", s.estadoLlamada ?? ""].filter(Boolean).join(" · ") || undefined, tono: "success" });

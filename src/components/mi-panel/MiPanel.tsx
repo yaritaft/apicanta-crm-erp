@@ -56,7 +56,7 @@ export function MiPanel() {
   const e = useEstado();
   const yo = useUsuarioActual();
   const { acceso, esDueno } = useAcceso();
-  const [v, cambiar] = useParamsURL({ persona: "", origen: "" });
+  const [v, cambiar] = useParamsURL({ persona: "", origen: "", sumar: "" });
   const [rangoSel, setRango] = useRangoURL("mes");
 
   /* A quién se mira: la persona elegida (sólo un dueño elige) o uno mismo. */
@@ -115,7 +115,7 @@ export function MiPanel() {
   const resumen = noVende
     ? miembro.puesto?.trim() || "Lo que te corresponde este mes y de dónde sale."
     : esSetter
-    ? `${plural(datos.agendasDeSetter.length, "agenda", "agendas")} en el rango`
+    ? `${plural(datos.agendasDeSetter.length, "agenda", "agendas")} entre el rango y las que vienen`
     : esDirector
       ? "Tu comisión sale de las ventas de todos los closers."
       : `Hoy: ${plural(datos.dia.hoy, "llamada", "llamadas")} · ${datos.porVenirHoy} por venir`;
@@ -171,7 +171,8 @@ export function MiPanel() {
       {noVende ? (
         <PanelSocio miembro={miembro} periodo={periodo} viendoOtro={viendoOtro} />
       ) : esSetter ? (
-        <PanelSetter datos={datos} rangoTxt={rangoTxt} ahora={ahora} puedeMarcar={!viendoOtro} />
+        <PanelSetter datos={datos} rangoTxt={rangoTxt} ahora={ahora} puedeMarcar={!viendoOtro}
+          sumarDeEntrada={v.sumar === "1"} onSumarCerrado={() => { if (v.sumar) cambiar({ sumar: "" }); }} />
       ) : (
         <>
           <div className="mp-arriba">

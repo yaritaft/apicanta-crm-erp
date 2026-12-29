@@ -122,6 +122,7 @@ export function Campanita() {
     if (a.tareaId) { router.push(`/tareas?tarea=${encodeURIComponent(a.tareaId)}`); return; }
     /* El recordatorio del formulario semanal de los lunes (lib/reporte-recordatorio.ts): quién lo completó y a quién le llegó. */
     /* Un testimonio o una llamada de resell que falta completar (recordatorio de Customer Success): lo pendiente está en su panel. */
+    if (a.tipo === "setter-sin-persona") { router.push("/mi-panel?sumar=1"); return; }
     if (a.tipo === "testimonio-pendiente" || a.tipo === "resell-pendiente") { router.push("/mi-panel"); return; }
     /* Un software dado de baja que volvió a cobrar: se revisa en Finanzas → Software. */
     if (a.tipo === "software") { router.push("/finanzas/detalle?seccion=software"); return; }
