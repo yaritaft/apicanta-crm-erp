@@ -30,3 +30,10 @@ test("lo que piensa en voz alta no sale: sólo el mensaje marcado", async () => 
   assert.equal(soloElMensaje("pienso <mensaje>hola"), "hola");
   assert.equal(soloElMensaje("hola sin marcas"), "hola sin marcas");
 });
+test("abierta a todos, la nota de la etapa de prueba no la frena, y lo privado de Yari sigue sin contarse", async () => {
+  const { sinEtapaDePrueba } = await import("../src/manual.mjs");
+  const n = { tipo: "contexto", nombre: "Tu etapa de prueba", texto: "Nivel 1: no le escribís a nadie más." };
+  assert.equal(sinEtapaDePrueba(n, false), n);
+  assert.doesNotMatch(sinEtapaDePrueba(n, true).texto, /Nivel 1|nadie más/); assert.match(sinEtapaDePrueba(n, true).texto, /Yari habla en privado/);
+  const o = { tipo: "contexto", texto: "otra" }; assert.equal(sinEtapaDePrueba(o, true), o);
+});

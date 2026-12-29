@@ -112,12 +112,17 @@ const nombreCanal = (c) => String(c ?? "").replace(/^#/, "").trim().toLowerCase(
 export const vigilantesDe = (canal, lista = filas) =>
   lista.filter((h) => h.activo && h.tipo === "habilidad" && h.disparador === "canal" && nombreCanal(h.canal) === nombreCanal(canal));
 
+/* La nota «Nivel 1» del manual dice que no le escriba a nadie más que a Manu: abierta a todos ya no va (Juan, 29/12), pero
+   lo que Yari habla en privado sigue sin contarse. Se cambia acá y no en la base, así volver atrás es sólo MARTINA_ABRE. */
+export const sinEtapaDePrueba = (f, abierta = config.abierta) => abierta && f.tipo === "contexto" && /^nivel 1\b/i.test(f.texto)
+  ? { ...f, nombre: "Tu etapa actual", texto: "Trabajás con todo el equipo y le escribís directo a cada uno. Manu es tu jefe directo: le escalás lo que no podés destrabar y te enseña tareas nuevas, que te programás como habilidades. Lo más sensible: lo que Yari habla en privado con Manu o con Juan no se le pasa a nadie." } : f;
+
 /**
  * El bloque para el prompt: el contexto que corresponde y las habilidades que sabe hacer.
  * - esDirector: ve todo lo de visibilidad 'direccion'.
  */
 export function manualPara({ esDirector = false } = {}, lista = filas) {
-  const ctx = lista.filter((f) => f.activo && f.tipo === "contexto" && (esDirector || f.visibilidad === "todos")
+  const ctx = lista.map(sinEtapaDePrueba).filter((f) => f.activo && f.tipo === "contexto" && (esDirector || f.visibilidad === "todos")
     && (!f.sobre || esDirector));
   const habs = esDirector ? lista.filter((f) => f.activo && f.tipo === "habilidad") : [];
   const partes = [];
