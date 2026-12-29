@@ -16,6 +16,7 @@ import { storeNuevo } from "./_fresco";
 import { claveDe } from "./_modelo";
 import { TABLAS, TABLAS_OPCIONALES } from "@/lib/supabase";
 import { TIPOS_POR_DEFECTO } from "@/lib/permisos";
+import { PAGINAS_A_LA_VEZ } from "@/lib/traer-tabla";
 import type { E } from "./_acciones";
 
 const almacen = instalarNavegador();
@@ -108,6 +109,81 @@ for (const n of [999, 1000, 1001, 2000, 2500]) {
     assert.equal(pedidos, Math.floor(n / 1000) + 1, "una página más cuando la última viene incompleta (o vacía)");
   });
 }
+
+/* Las páginas de una tabla grande van juntas (29/12: los anuncios eran 21 pedidos en fila y los datos al día tardaban 15 segundos). */
+const reportes = (n: number) => { demo(); base.tabla("reportes").clear(); base.poner("reportes", Array.from({ length: n }, (_x, i) => ({ id: `rep_g${String(i).padStart(6, "0")}`, alumnoId: "alu_0001", semanaDel: "2026-10-05T00:00:00.000Z", estado: "completado" }))); base.log = []; };
+const cargar = async () => { const R = await storeNuevo(); await R.cargarDeLaNube(); assert.equal(R.estadoSync(), "listo", R.errorSync()); return estadoDe(R).reportes.map((r: E) => r.id) as string[]; };
+const enLaBase = () => base.filas("reportes").map((r) => String(r.id));
+const moverAlFinal = (id: string) => { const t = base.tabla("reportes"), f = t.get(id)!; t.delete(id); t.set(id, f); };
+
+test("con el total de la primera página, las demás salen juntas y las filas llegan en el orden de siempre", async () => {
+  reportes(5500);
+  let abiertas = 0, juntas = 0;
+  const original = globalThis.fetch;
+  globalThis.fetch = (async (u: RequestInfo | URL, i?: RequestInit) => {
+    if (!/\/reportes\?.*offset=[1-9]/.test(String(u))) return original(u, i);
+    juntas = Math.max(juntas, ++abiertas);
+    await new Promise((r) => setTimeout(r, 5));
+    try { return await original(u, i); } finally { abiertas--; }
+  }) as typeof fetch;
+  try { assert.deepEqual(await cargar(), enLaBase()); } finally { globalThis.fetch = original; }
+  assert.equal(juntas, 5);
+  assert.equal(base.peticiones("select", "reportes").length, 6);
+});
+
+test("entre todas las tablas no hay más páginas en viaje que el tope, y ninguna queda esperando para siempre", async () => {
+  reportes(41_000);
+  let abiertas = 0, juntas = 0;
+  const original = globalThis.fetch;
+  globalThis.fetch = (async (u: RequestInfo | URL, i?: RequestInit) => {
+    if (!/offset=[1-9]/.test(String(u))) return original(u, i);
+    juntas = Math.max(juntas, ++abiertas);
+    await new Promise((r) => setTimeout(r, 1));
+    try { return await original(u, i); } finally { abiertas--; }
+  }) as typeof fetch;
+  try { assert.equal((await cargar()).length, 41_000); } finally { globalThis.fetch = original; }
+  assert.equal(juntas, PAGINAS_A_LA_VEZ);
+});
+
+test("si una fila cambia de lugar mientras se trae (la modificaron), no falta ni se repite ninguna", async () => {
+  reportes(3500);
+  let movida = false;
+  base.falla = (p) => { if (!movida && p.tabla === "reportes" && /offset=1000/.test(p.url)) { movida = true; moverAlFinal("rep_g000003"); } return null; };
+  const ids = await cargar();
+  assert.ok(movida);
+  assert.deepEqual([...ids].sort(), enLaBase().sort());
+});
+
+test("si borran una fila mientras se trae, no falta ninguna de las que quedan", async () => {
+  reportes(3500);
+  let borrada = false;
+  base.falla = (p) => { if (!borrada && p.tabla === "reportes" && /offset=1000/.test(p.url)) { borrada = true; base.tabla("reportes").delete("rep_g000003"); } return null; };
+  assert.deepEqual([...(await cargar())].sort(), enLaBase().sort());
+});
+
+test("si la tabla crece mientras se trae y la última página se llena, se sigue hasta el final", async () => {
+  reportes(1900);
+  let crecio = false;
+  base.falla = (p) => { if (!crecio && p.tabla === "reportes" && /offset=1000/.test(p.url)) { crecio = true; base.poner("reportes", Array.from({ length: 700 }, (_x, i) => ({ id: `rep_n${i}`, alumnoId: "alu_0001", semanaDel: "2026-10-05T00:00:00.000Z", estado: "completado" }))); } return null; };
+  assert.equal((await cargar()).length, 2600);
+});
+
+test("si la base no dice cuántas hay, se trae de a una página como antes y llega entera", async () => {
+  reportes(3500);
+  base.sinTotal = true;
+  assert.deepEqual(await cargar(), enLaBase());
+  assert.equal(base.peticiones("select", "reportes").length, 4);
+});
+
+test("un catálogo vacío que la semilla no puede completar (campos) se pide una sola vez", async () => {
+  demo();
+  base.tabla("campos").clear();
+  base.log = [];
+  const R = await storeNuevo();
+  await R.cargarDeLaNube();
+  assert.equal(R.estadoSync(), "listo", R.errorSync());
+  assert.equal(base.peticiones("select", "campos").length, 1);
+});
 
 test("los dueños cargan honorarios y liquidaciones; el resto recibe vacío sin error (RLS)", async () => {
   demo();

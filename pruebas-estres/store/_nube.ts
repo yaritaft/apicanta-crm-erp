@@ -4,7 +4,7 @@
    de verdad (@supabase/supabase-js) le habla por HTTP como si fuera PostgREST, y
    el store corre sin tocar nada. Lo que imita de PostgREST:
 
-   - GET   /rest/v1/<tabla>?select=*&offset=&limit=   (paginado, con id=eq. e id=in.)
+   - GET   /rest/v1/<tabla>?select=*&offset=&limit=   (paginado, con id=eq. e id=in., order=id y Prefer: count=exact)
    - POST  /rest/v1/<tabla> con Prefer: resolution=merge-duplicates   (upsert)
        · se actualizan SÓLO las columnas que vienen en el cuerpo (la unión de las
          claves de las filas, ?columns=); las que no vienen, no se tocan;
@@ -37,7 +37,7 @@ export interface Peticion {
   codigo?: string;
 }
 
-export interface Resultado { status: number; body?: unknown }
+export interface Resultado { status: number; body?: unknown; cabeceras?: Record<string, string> }
 
 export interface OpcionesBase {
   /** Con false, no se validan NOT NULL / tipos / CHECK de las tablas que el SQL define. */
@@ -71,6 +71,8 @@ export class BaseFalsa {
   falla: ((p: Peticion) => Resultado | null) | null = null;
   /** Para frenar las respuestas (probar qué pasa con una operación en vuelo). */
   compuerta: Promise<void> | null = null;
+  /** Con true, la base no dice cuántas filas hay aunque se lo pidan. */
+  sinTotal = false;
   esquema: EsquemaSql;
   fks: FkSql[];
   private n = 0;
@@ -105,7 +107,7 @@ export class BaseFalsa {
   vaciar() {
     this.tablas.clear(); this.log = []; this.n = 0;
     this.existentes = null; this.columnasFaltantes.clear(); this.esDueno = true; this.puedeEntrar = true;
-    this.funciones = new Set(["puede_entrar", "es_dueno"]); this.puedeEscribir = null; this.falla = null; this.compuerta = null;
+    this.funciones = new Set(["puede_entrar", "es_dueno"]); this.puedeEscribir = null; this.falla = null; this.compuerta = null; this.sinTotal = false;
   }
   peticiones(tipo?: Peticion["tipo"], tabla?: string) {
     return this.log.filter((p) => (!tipo || p.tipo === tipo) && (!tabla || p.tabla === tabla));
@@ -148,7 +150,7 @@ export class BaseFalsa {
     if (manual) return this.responder(manual, p);
     if (!this.existe(nombre)) return this.responder({ status: 404, body: { code: "PGRST205", message: `Could not find the table 'public.${nombre}' in the schema cache` } }, p);
 
-    if (p.tipo === "select") return this.responder(this.seleccionar(nombre, url, ids), p);
+    if (p.tipo === "select") return this.responder(this.seleccionar(nombre, url, ids, prefer.includes("count=exact")), p);
     const op = p.tipo as "upsert" | "update" | "delete";
     if (this.puedeEscribir && !this.puedeEscribir(nombre, op)) {
       return this.responder({ status: 403, body: { code: "42501", message: `new row violates row-level security policy for table "${nombre}"` } }, p);
@@ -173,7 +175,7 @@ export class BaseFalsa {
     if (r.status === 0) { if (p) p.codigo = "red"; throw new TypeError("fetch failed"); }
     if (p) p.codigo = (r.body as { code?: string } | undefined)?.code ?? String(r.status);
     if (r.status === 204 || r.status === 201 && r.body === undefined) return new Response(null, { status: r.status });
-    return new Response(JSON.stringify(r.body), { status: r.status, headers: { "content-type": "application/json" } });
+    return new Response(JSON.stringify(r.body), { status: r.status, headers: { "content-type": "application/json", ...r.cabeceras } });
   }
 
   /* id=eq.X · id=in.(a,b,"c,d") · id=neq.X */
@@ -196,13 +198,15 @@ export class BaseFalsa {
     return { op: "in", ids };
   }
 
-  private seleccionar(nombre: string, url: URL, f: ReturnType<BaseFalsa["idsDelFiltro"]>): Resultado {
+  private seleccionar(nombre: string, url: URL, f: ReturnType<BaseFalsa["idsDelFiltro"]>, contar = false): Resultado {
     let filas = this.filas(nombre);
     if (f) filas = filas.filter((x) => (f.op === "neq" ? !f.ids.includes(String(x.id)) : f.ids.includes(String(x.id))));
+    if (/^id(\.asc)?$/.test(url.searchParams.get("order") ?? "")) filas = [...filas].sort((a, b) => (String(a.id) < String(b.id) ? -1 : 1));
     const desde = Number(url.searchParams.get("offset") ?? 0);
     const lim = url.searchParams.get("limit");
     const cortado = lim === null ? filas.slice(desde) : filas.slice(desde, desde + Number(lim));
-    return { status: 200, body: JSON.parse(JSON.stringify(cortado)) };
+    const cuantas = contar && !this.sinTotal ? { "content-range": `${cortado.length ? `${desde}-${desde + cortado.length - 1}` : "*"}/${filas.length}` } : undefined;
+    return { status: 200, body: JSON.parse(JSON.stringify(cortado)), cabeceras: cuantas };
   }
 
   private columnaFalta(nombre: string, cols: Iterable<string>): Resultado | null {

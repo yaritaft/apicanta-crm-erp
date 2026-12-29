@@ -860,8 +860,11 @@ export async function cargarDeLaNube(): Promise<void> {
   marcar("cargando");
   void quienEntro(db, esta);
   try {
-    const [ajustesRes, ...resto] = await Promise.all([
+    /* Todo junto: lo que se pide después de esperar las tablas es tiempo que se suma al final (era más de un segundo). */
+    const [ajustesRes, permiso, dueno, gruposWpp, registrosPorWebinar, costosWpp, ...resto] = await Promise.all([
       db.from("ajustes").select("*").eq("id", 1).maybeSingle(),
+      db.rpc("puede_entrar"), db.rpc("es_dueno"),
+      traerGruposWpp(db), traerRegistrosPorWebinar(db), traerCostosWpp(db),
       ...TABLAS.map((t) => traerTabla(db, t)),
     ]);
 
@@ -885,7 +888,6 @@ export async function cargarDeLaNube(): Promise<void> {
        sembrar. Se lo preguntamos derecho a la base: es la unica forma de no
        confundir "no tengo acceso" con "base nueva", y de no volcarle el
        localStorage de este navegador encima a datos que si existen. */
-    const permiso = await db.rpc("puede_entrar");
     if (!permiso.error && permiso.data === false) {
       sacarLosDatos();
       marcar("error", SIN_ACCESO);
@@ -895,9 +897,7 @@ export async function cargarDeLaNube(): Promise<void> {
     /* Sembrar o completar catálogos sólo lo hace un dueño: a otro tipo de
        cuenta una tabla vacía puede ser algo que no le toca ver, no una base
        nueva. Sin la función (una base de antes), como siempre. */
-    const dueno = await db.rpc("es_dueno");
     const soyDueno = dueno.error ? true : dueno.data === true;
-    if (esta !== cargaActual) return;
 
     /* Base nueva: se siembra entera con lo que haya en este navegador. */
     if (porTabla.etapas.length === 0 && soyDueno) {
@@ -911,9 +911,10 @@ export async function cargarDeLaNube(): Promise<void> {
     /* Base ya cargada pero con tablas nuevas vacias (una version anterior
        del modelo): se completan solo esas, y solo si son catalogos. */
     const semilla = construirSemilla();
+    /* Las que la semilla también tiene vacías (campos) no: no hay con qué completarlas y se volvían a pedir en cada apertura. */
     const vacias = new Set(
-      Object.entries(porTabla)
-        .filter(([tabla, filas]) => filas.length === 0 && CATALOGOS.has(tabla))
+      ordenDeSiembra(semilla)
+        .filter(([tabla, filas]) => filas.length > 0 && porTabla[tabla]?.length === 0 && CATALOGOS.has(tabla))
         .map(([t]) => t),
     );
     if (vacias.size > 0 && soyDueno) {
@@ -925,8 +926,6 @@ export async function cargarDeLaNube(): Promise<void> {
     }
 
     const base = semilla;
-    const [gruposWpp, registrosPorWebinar, costosWpp] = await Promise.all([traerGruposWpp(db), traerRegistrosPorWebinar(db), traerCostosWpp(db)]);
-
     if (esta !== cargaActual) return;
     /* Lo que se cambió acá mientras esto viajaba es más nuevo: va encima (Aldana, 19/12: el estado del CV volvía al anterior). */
     for (const t of TABLAS) {
