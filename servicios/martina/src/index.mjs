@@ -330,9 +330,7 @@ async function pasarAlERP(t, quien) {
   const resp = t.responsable ? await miembroDelERP(yo, t.responsable) : null;
   /* Quien aprueba queda como creador: una tarea la ve quien participa (11/12), y sin creador no la vería ni él. */
   const creadoPor = await miembroDelERP(yo, quien);
-  const fila = { id: t.id, creadoPor, proyectoId: t.proyectoId || config.proyectoPorDefecto, nombre: t.titulo, descripcion: t.detalle ?? "",
-    responsables: resp ? [resp] : [], fecha: t.fecha || null, prioridad: t.prioridad ?? "normal",
-    origen: t.origen === "audio" || t.origen === "reunion" ? t.origen : "martina", propuestaDe: t.propuestaDe ?? null, adjuntos: t.adjuntos ?? [] };
+  const fila = P.filaDeTarjeta(t, { creadoPor, responsable: resp, proyectoPorDefecto: config.proyectoPorDefecto });
   const r = await yo.pedir("tareas", { method: "POST", body: fila, prefer: "return=minimal" });
   return r.ok ? "ok" : `error ${r.status}`;
 }
@@ -384,7 +382,7 @@ async function atenderBoton(payload) {
       break;
     }
     case "elegir_fecha":
-      t = P.cambiar(antes.id, { fecha: accion.selected_date ?? "" }); break;
+      t = P.cambiar(antes.id, P.fechasDeTarjeta({ inicio: antes.inicio, fecha: accion.selected_date })); break;
     case "elegir_prioridad":
       if (accion.selected_option?.value) t = P.cambiar(antes.id, { prioridad: accion.selected_option.value });
       break;
@@ -400,7 +398,7 @@ async function guardarEdicion(payload) {
   if (!antes || antes.estado !== "propuesta") return;
   const nuevo = leerVistaEditar(payload.view);
   if (!nuevo.titulo) return;
-  const t = P.cambiar(antes.id, { ...nuevo, alternativas: (antes.alternativas ?? []).filter((a) => a !== nuevo.responsable), editadaPor: payload.user?.id });
+  const t = P.cambiar(antes.id, { ...nuevo, ...P.fechasDeTarjeta(nuevo), alternativas: (antes.alternativas ?? []).filter((a) => a !== nuevo.responsable), editadaPor: payload.user?.id });
   await refrescar(t, "editar");
 }
 

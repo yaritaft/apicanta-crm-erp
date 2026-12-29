@@ -38,12 +38,13 @@ const SALIDA = {
       tareas: {
         type: "array",
         items: {
-          type: "object", additionalProperties: false, required: ["nombre", "responsable", "fecha", "prioridad", "proyectoId", "descripcion"],
+          type: "object", additionalProperties: false, required: ["nombre", "responsable", "inicio", "fecha", "prioridad", "proyectoId", "descripcion"],
           properties: {
             nombre: { type: "string", description: "Verbo + resultado, mayúscula inicial." },
             descripcion: { type: "string", description: "Qué se pidió y para qué, en una o dos líneas, con quién lo pidió." },
             responsable: { type: "string", description: "Código p1… de quien la tiene que hacer, o vacío." },
-            fecha: { type: "string", description: "AAAA-MM-DD si se dijo, o vacío." },
+            inicio: { type: "string", description: "Cuándo arranca, AAAA-MM-DD si se dijo, o vacío." },
+            fecha: { type: "string", description: "Cuándo termina, AAAA-MM-DD si se dijo, o vacío." },
             prioridad: { type: "string", enum: ["urgent", "high", "normal", "low"] },
             proyectoId: { type: "string", description: "Id del proyecto si es claramente de uno; vacío = Pendientes sueltos." },
           },
@@ -136,7 +137,7 @@ ${charla}` }],
           const tarea = {
             id: P.nuevoId(), titulo: t.nombre.trim(),
             detalle: `${t.descripcion ?? ""}\n\nSalió de la reunión «${titulo}» del ${dia}${m.share_url ? ` (${m.share_url})` : ""}.`.trim(),
-            responsable: resp?.id ?? "", fecha: /^\d{4}-\d{2}-\d{2}$/.test(t.fecha ?? "") ? t.fecha : "", prioridad: t.prioridad || "normal",
+            responsable: resp?.id ?? "", ...P.fechasDeTarjeta(t), prioridad: t.prioridad || "normal",
             proyectoId: proyectos.some((p) => p.id === t.proyectoId) ? t.proyectoId : "",
             estado: "propuesta", origen: "reunion", propuestaDe: "Julieta", reunion: { id, titulo, url: m.share_url ?? null },
             creadoEn: new Date().toISOString(),

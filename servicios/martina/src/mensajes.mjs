@@ -11,10 +11,16 @@ function fechaLinda(iso) {
   return `${d}/${m}/${a.slice(2)}`;
 }
 
+/** «05/01/27 → 08/01/27»; un solo día o sin inicio, sólo la fecha de fin. */
+function periodo(t) {
+  if (!t.inicio || t.inicio === t.fecha) return fechaLinda(t.fecha);
+  return t.fecha ? `${fechaLinda(t.inicio)} → ${fechaLinda(t.fecha)}` : `desde ${fechaLinda(t.inicio)}`;
+}
+
 /** Los bloques de UNA tarea propuesta, según su estado. */
 export function bloquesDeTarea(t, nombreDe) {
   const quien = t.responsable ? `<@${t.responsable}>` : "_sin responsable_";
-  const linea = `*${t.titulo}*\n${t.detalle ? `${t.detalle}\n` : ""}👤 ${quien}   📅 ${fechaLinda(t.fecha)}   ${PRIORIDAD[t.prioridad] ?? ""}`;
+  const linea = `*${t.titulo}*\n${t.detalle ? `${t.detalle}\n` : ""}👤 ${quien}   📅 ${periodo(t)}   ${PRIORIDAD[t.prioridad] ?? ""}`;
   const bloques = [{ type: "section", text: { type: "mrkdwn", text: linea } }];
 
   if (t.estado === "aprobada") {
@@ -62,6 +68,8 @@ export function vistaEditar(t) {
   if (t.responsable) persona.initial_user = t.responsable;
   const fecha = { type: "datepicker", action_id: "v", placeholder: { type: "plain_text", text: "Sin fecha" } };
   if (t.fecha) fecha.initial_date = t.fecha;
+  const inicio = { type: "datepicker", action_id: "v", placeholder: { type: "plain_text", text: "Sin inicio" } };
+  if (t.inicio) inicio.initial_date = t.inicio;
   const prioridad = { type: "static_select", action_id: "v", options: OPCIONES_PRIORIDAD, initial_option: opcion(PRIORIDAD[t.prioridad] ? t.prioridad : "normal") };
   return {
     type: "modal",
@@ -76,6 +84,7 @@ export function vistaEditar(t) {
       { type: "input", block_id: "detalle", optional: true, label: { type: "plain_text", text: "Detalle" },
         element: { type: "plain_text_input", action_id: "v", multiline: true, initial_value: t.detalle ?? "", max_length: 2000 } },
       { type: "input", block_id: "responsable", optional: true, label: { type: "plain_text", text: "Responsable" }, element: persona },
+      { type: "input", block_id: "inicio", optional: true, label: { type: "plain_text", text: "Fecha de inicio" }, element: inicio },
       { type: "input", block_id: "fecha", optional: true, label: { type: "plain_text", text: "Fecha límite" }, element: fecha },
       { type: "input", block_id: "prioridad", label: { type: "plain_text", text: "Prioridad" }, element: prioridad },
     ],
@@ -89,6 +98,7 @@ export function leerVistaEditar(view) {
     titulo: (v.titulo?.v?.value ?? "").trim(),
     detalle: (v.detalle?.v?.value ?? "").trim(),
     responsable: v.responsable?.v?.selected_user ?? "",
+    inicio: v.inicio?.v?.selected_date ?? "",
     fecha: v.fecha?.v?.selected_date ?? "",
     prioridad: v.prioridad?.v?.selected_option?.value ?? "normal",
   };

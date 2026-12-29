@@ -18,6 +18,7 @@ import { cruzarVentas } from "./slack-archivo.mjs";
 import { alumnosPorSituacion } from "./situaciones.mjs";
 import { recordar, olvidar, memoriaPara } from "./memoria.mjs";
 import { estiloManu } from "./borradores.mjs";
+import { fechasDeTarjeta } from "./propuestas.mjs";
 import { crearTarea, nuevoIdTarea, proyectosActivos } from "./erp-tareas.mjs";
 import { programar, listar, cancelar, faltaEnRecordatorio } from "./recordatorios.mjs";
 import { aprender, ajustar, olvidarDelManual, faltaEnHabilidad, manualPara, manual, cuandoCorre, rest as restServicio } from "./manual.mjs";
@@ -127,7 +128,7 @@ export const PROMPT_MARTINA = () => SISTEMA + CEREBRO + COACHING + REGLAS;
 
 const OPERADORES = ["eq", "neq", "gt", "gte", "lt", "lte", "ilike", "is", "in"];
 
-const HERRAMIENTAS = [
+export const HERRAMIENTAS = [
   {
     name: "alumnos_por_situacion",
     description: "Cuántos alumnos hay activos, en reserva, pausados, egresados y de baja, con LA regla de la app (la misma que las pantallas: cruza Follow Up, ventas y cuotas, sin límite de filas). Usala SIEMPRE para cualquier pregunta de alumnos activos, bajas, reservas o egresados, en vez de contar a mano con consultar. Con 'situacion' te lista hasta 50 de esa situación (y 'buscar' filtra por nombre, plan o cohorte).",
@@ -193,13 +194,14 @@ const HERRAMIENTAS = [
           type: "array",
           items: {
             type: "object", additionalProperties: false,
-            required: ["titulo", "detalle", "responsable", "alternativas", "fecha", "prioridad", "porque"],
+            required: ["titulo", "detalle", "responsable", "alternativas", "inicio", "fecha", "prioridad", "porque"],
             properties: {
               titulo: { type: "string" },
               detalle: { type: "string" },
               responsable: { type: "string", description: "Código corto de la persona del equipo de Slack (p1, p2…), o vacío." },
               alternativas: { type: "array", items: { type: "string" }, description: "Códigos cortos de otras personas que también podrían." },
-              fecha: { type: "string", description: "AAAA-MM-DD o vacío." },
+              inicio: { type: "string", description: "Cuándo arranca, AAAA-MM-DD, o vacío si no se dijo. Va siempre acá, no sólo en el detalle." },
+              fecha: { type: "string", description: "Fecha de fin, AAAA-MM-DD, o vacío." },
               prioridad: { type: "string", enum: ["urgent", "high", "normal", "low"] },
               porque: { type: "string", description: "Por qué elegiste a ese responsable, en pocas palabras." },
             },
@@ -1146,7 +1148,7 @@ ${contextoSlack}`;
   const propuestas = ctx.propuestas.map((t) => {
     const responsable = aId(t.responsable);
     return { ...t, responsable, alternativas: [...new Set((t.alternativas ?? []).map(aId))].filter((a) => a && a !== responsable).slice(0, 2),
-      fecha: /^\d{4}-\d{2}-\d{2}$/.test(t.fecha) ? t.fecha : "" };
+      ...fechasDeTarjeta(t) };
   });
   const nombres = equipoSlack.flatMap((p) => p.nombre.split(" "));
   /* «@p3» → la mención de Slack. */

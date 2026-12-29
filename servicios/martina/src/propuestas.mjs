@@ -18,6 +18,23 @@ function guardar(lista) {
   fs.renameSync(tmp, ARCHIVO);
 }
 
+const DIA = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Inicio y fin de una tarjeta, siempre válidos: el inicio nunca queda después del fin (si adelantan la entrega, arranca ese día). */
+export function fechasDeTarjeta({ inicio, fecha } = {}) {
+  const fin = DIA.test(fecha ?? "") ? fecha : "";
+  const desde = DIA.test(inicio ?? "") ? inicio : "";
+  return { inicio: desde && fin && desde > fin ? fin : desde, fecha: fin };
+}
+
+/** La fila de `tareas` que se guarda en el ERP al aprobar una tarjeta. */
+export function filaDeTarjeta(t, { creadoPor, responsable, proyectoPorDefecto }) {
+  const { inicio, fecha } = fechasDeTarjeta(t);
+  return { id: t.id, creadoPor, proyectoId: t.proyectoId || proyectoPorDefecto, nombre: t.titulo, descripcion: t.detalle ?? "",
+    responsables: responsable ? [responsable] : [], inicio: inicio || null, fecha: fecha || null, prioridad: t.prioridad ?? "normal",
+    origen: t.origen === "audio" || t.origen === "reunion" ? t.origen : "martina", propuestaDe: t.propuestaDe ?? null, adjuntos: t.adjuntos ?? [] };
+}
+
 export function nuevoId() {
   return `tar_mt_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 }
