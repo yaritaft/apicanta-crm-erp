@@ -12,17 +12,19 @@
    con una línea arriba que dice a quién le habría llegado. Los datos se leen con la sesión de MARTINA_RUTINA_COMO (un dueño),
    así que respeta los permisos de la base como cualquier pregunta. */
 import { guardarBorradores } from "./borradores.mjs";
-import fs from "node:fs";
 import path from "node:path";
 import { config, DATOS, hoyAR } from "./config.mjs";
-import { atender } from "./agente.mjs";
+import { atender, esNada } from "./agente.mjs";
+import { escribirJson, leerJson } from "./disco.mjs";
+import { avisarFalla } from "./feedback.mjs";
 import { decisionesDesde } from "./memoria.mjs";
 import { cuentaDe, comoPersona, hayBase } from "./base.mjs";
 import { comentarComoJulieta, comentarioDeSeguimiento, ultimosComentarios } from "./seguimiento.mjs";
 
 const ARCHIVO = path.join(DATOS, "rutinas.json");
-const leer = () => { try { return JSON.parse(fs.readFileSync(ARCHIVO, "utf8")); } catch { return {}; } };
-const guardar = (e) => { fs.mkdirSync(DATOS, { recursive: true }); fs.writeFileSync(ARCHIVO, JSON.stringify(e, null, 2)); };
+const leer = () => leerJson(ARCHIVO, {});
+const guardar = (e) => escribirJson(ARCHIVO, e, 2);
+const INTENTOS = 4; // si a alguien no le pudo escribir, cuántas pasadas prueba (una cada 5 minutos) antes de dejarlo y avisar
 
 function ahoraAR() {
   const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: config.zona, weekday: "short", hour: "numeric", hourCycle: "h23" })
@@ -35,18 +37,20 @@ const primerNombre = (n) => String(n ?? "").trim().split(/\s+/)[0] || "";
 /** Manda el texto como lo haría una persona: una línea por mensaje. En prueba, arriba va a quién le habría llegado. */
 /** Lo mismo, en el canal con Manu. */
 async function enviarACanal(api, canal, texto) {
-  for (const parte of String(texto).split("\n").map((l) => l.trim()).filter(Boolean)) await api("chat.postMessage", { channel: canal, text: parte });
+  let salio = false;
+  for (const parte of String(texto).split("\n").map((l) => l.trim()).filter(Boolean)) await api("chat.postMessage", { channel: canal, text: parte }).then(() => { salio = true; }, (e) => { throw Object.assign(e, { yaSalio: salio }); });
 }
 
 async function enviar(api, slackId, texto, aviso) {
   const dm = await api("conversations.open", { users: slackId });
   const canal = dm.channel?.id;
-  if (!canal) return;
+  if (!canal) throw new Error("Slack no abrió el privado");
   const partes = String(texto).split("\n").map((l) => l.trim()).filter(Boolean);
   if (aviso) partes.unshift(`_${aviso}_`);
   for (const [i, parte] of partes.entries()) {
     if (i) await new Promise((ok) => setTimeout(ok, Math.min(2200, 500 + parte.length * 25)));
-    await api("chat.postMessage", { channel: canal, text: parte });
+    /* Si ya salió algún renglón, no se vuelve a empezar: le llegaría repetido. */
+    try { await api("chat.postMessage", { channel: canal, text: parte }); } catch (e) { throw Object.assign(e, { yaSalio: i > (aviso ? 1 : 0) }); }
   }
 }
 
@@ -105,8 +109,9 @@ export function crearRutinas({ api, elEquipo, log }) {
     const estado = leer();
     if (!tipo) {
       if (ahora.finde) return null;
-      if (ahora.hora >= config.rutinaHora && estado.ultima !== ahora.fecha) tipo = "manana";
-      else if (ahora.hora >= config.seguimientoHora && estado.ultimaTarde !== ahora.fecha && estado.ultima === ahora.fecha) tipo = "tarde";
+      /* Con hora tope: si el servidor vuelve a la noche, no le escribe a la gente a las 22:30 (prueba del 29/12). */
+      if (ahora.hora >= config.rutinaHora && ahora.hora < config.rutinaHora + 4 && estado.ultima !== ahora.fecha) tipo = "manana";
+      else if (ahora.hora >= config.seguimientoHora && ahora.hora < config.seguimientoHora + 3 && estado.ultimaTarde !== ahora.fecha) tipo = "tarde";
       else return null;
     }
     if (!forzar && (ahora.finde || config.sinRutina.includes(ahora.fecha))) return null;
@@ -151,10 +156,10 @@ export function crearRutinas({ api, elEquipo, log }) {
       const comentar = async (tareas) => {
         if (!nivel2) return;
         for (const x of new Set(tareas)) {
-          const c = comentarioDeSeguimiento(x, empujones[x.id], { hoy, coo: r.nombreDeMail(coo?.mail) });
+          const c = comentarioDeSeguimiento({ ...x, quienes: x.quienes.filter(alcanzable) }, empujones[x.id], { hoy, coo: r.nombreDeMail(coo?.mail), contestada: contestada(x) });
           if (!c) continue;
           const h = await comentarComoJulieta(yo, x.id, c.texto).catch((e) => ({ error: e.message }));
-          if (h.ok) empujones[x.id] = { ...empujones[x.id], [c.marca]: hoy }; else log(`Rutina: no pude comentar ${x.id}: ${h.error}`);
+          if (h.ok) { empujones[x.id] = { ...empujones[x.id], [c.marca]: hoy }; anotar(); } else log(`Rutina: no pude comentar ${x.id}: ${h.error}`);
         }
       };
       const base = { persona: { nombre: cuenta.nombre ?? "Juan", mail: cuenta.email, cuenta }, equipoSlack: gente, hoy, lugar: "privado" };
@@ -162,9 +167,39 @@ export function crearRutinas({ api, elEquipo, log }) {
       const empujones = nivel2 && !estado.directo ? {} : estado.empujones ?? {};
       if (nivel2) estado.directo = true;
       /* Una vez por día y por tarea, aunque tenga varios responsables o se le escriba a la mañana y a la tarde. */
-      const contar = (x) => { const e = empujones[x.id]; if (e?.ultimo !== hoy) empujones[x.id] = { ...e, n: (e?.n ?? 0) + 1, ultimo: hoy }; };
+      const contar = (x) => { const e = empujones[x.id]; if (e?.ultimo !== hoy) empujones[x.id] = { ...e, n: (e?.n ?? 0) + 1, ultimo: hoy, fecha: x.fecha }; };
+      /* Si le cambiaron la fecha, se empieza de cero: lo de antes ya quedó arreglado. */
+      for (const x of r.tareas) if (empujones[x.id]?.fecha && empujones[x.id].fecha !== x.fecha) delete empujones[x.id];
+      /** Cuántos días se la preguntó ANTES de hoy (si no, al segundo responsable le decía que ya se la había nombrado). */
+      const previas = (x) => { const e = empujones[x.id]; return (e?.n ?? 0) - (e?.ultimo === hoy ? 1 : 0); };
+      const contestada = (x) => { const u = dichos.get(x.id)?.at(-1); return Boolean(u) && !u.slice(11).startsWith("Julieta:") && Date.parse(hoy) - Date.parse(u.slice(0, 10)) <= 7 * 86_400_000; }; // hace poco: si pasó el día que dijo, vuelve a contar
+      /* Lo de hoy ya mandado, persona por persona y anotado apenas sale: si algo falla o se reinicia a mitad, la próxima pasada
+         sigue con los que faltan en vez de escribirles de nuevo a todos (prueba del 29/12: 4 resúmenes iguales a Manu). */
+      const previo = !forzar && estado.progreso?.dia === hoy && estado.progreso?.tipo === tipo ? estado.progreso : null;
+      const progreso = { dia: hoy, tipo, hechos: previo?.hechos ?? [], intentos: (previo?.intentos ?? 0) + 1 };
+      const anotar = (extra = {}) => guardar({ ...estado, progreso, empujones, ...extra });
+      anotar();
+      const fallaron = [];
+      const unaVez = async (clave, nombre, hacer) => {
+        if (progreso.hechos.includes(clave)) return true;
+        try { await hacer(); } catch (e) {
+          log(`Rutina: no pude con ${nombre} (${e.message})${e.yaSalio ? "; algo le llegó, no lo repito" : ""}`);
+          if (!e.yaSalio) { fallaron.push(nombre); return false; }
+        }
+        progreso.hechos.push(clave); anotar();
+        return true;
+      };
+      /** ¿Se cierra la rutina de hoy? Con fallas pendientes vuelve en la próxima pasada, hasta agotar los intentos. */
+      const cerrar = () => {
+        if (!fallaron.length) return true;
+        if (!forzar && progreso.intentos < INTENTOS) return false;
+        avisarFalla("rutina", `en la rutina de hoy no le pude escribir a ${fallaron.join(", ")}`);
+        return true;
+      };
       const automatico = (nombre) => (nivel2 ? { automatico: nombre } : {});
       /* Una tarea de medio equipo (una cena, un evento) no se persigue uno por uno: va en el resumen y lo decide Manu. */
+      /* Sin cuenta en Slack no hay a quién escribirle: no se cuenta como preguntado, se lo dice a Manu. */
+      const alcanzable = (m) => !nivel2 || Boolean(slackDe(m.email));
       const personal = (x) => !nivel2 || x.quienes.length <= 3;
       const codigoDe = (mail) => { const i = gente.findIndex((g) => g.mail && g.mail === String(mail ?? "").toLowerCase()); return i >= 0 ? `@p${i + 1}` : ""; };
 
@@ -173,16 +208,18 @@ export function crearRutinas({ api, elEquipo, log }) {
         let n = 0;
         const porPersona = new Map();
         for (const x of r.deHoy.filter(personal)) for (const m of x.quienes) if (m.activo !== false) { if (!porPersona.has(m.id)) porPersona.set(m.id, { m, tareas: [] }); porPersona.get(m.id).tareas.push(x); }
-        for (const { m, tareas } of [...porPersona.values()].slice(0, config.rutinaMaxEmpujones)) {
+        for (const { m, tareas } of [...porPersona.values()].filter(({ m }) => alcanzable(m)).slice(0, config.rutinaMaxEmpujones)) await unaVez(m.id, m.nombre, async () => {
           const msg = await atender({ ...base, clave: `tarde:${hoy}:${m.id}`, esAudio: false, ...automatico(m.nombre),
             texto: `[SEGUIMIENTO AUTOMÁTICO DE LA TARDE, no es un mensaje de una persona. No crees ni edites nada.]
 ${pedirA(m, `(mencionalo con ${codigoDe(m.email) || primerNombre(m.nombre)}) un toque corto porque hoy vence esto y sigue abierto: cómo viene, si llega hoy o qué necesita. Una o dos líneas, sin sermón, sin repetir lo que ya le dijiste a la mañana.`)}
 ${tareas.slice(0, 6).map(conDichos).join("\n")}` });
+          if (esNada(msg.texto)) return;
           await entregar(slackDe(m.email), m.nombre, msg.texto);
-          tareas.forEach(contar);
+          tareas.slice(0, 6).forEach(contar);
           n++;
-        }
-        guardar({ ...estado, ultimaTarde: hoy, empujones });
+        });
+        if (!cerrar()) return `me faltó escribirle a ${fallaron.join(", ")}; pruebo de nuevo en 5 minutos`;
+        anotar({ ultimaTarde: hoy });
         log(`Seguimiento de la tarde ${hoy}: ${n} persona(s)${prueba ? " (en prueba)" : ""}.`);
         return `listo: seguimiento de la tarde a ${n} persona(s)`;
       }
@@ -202,11 +239,16 @@ ${tareas.slice(0, 6).map(conDichos).join("\n")}` });
         if (!porPersona.has(m.id)) porPersona.set(m.id, { m, tareas: [] });
         porPersona.get(m.id).tareas.push(x);
       }
-      const aEmpujar = [...porPersona.values()].filter(({ m }) => !esElQueLee(m)).slice(0, config.rutinaMaxEmpujones);
+      const todos = [...porPersona.values()].filter(({ m }) => !esElQueLee(m) && alcanzable(m));
+      if (todos.length > config.rutinaMaxEmpujones) log(`Rutina: ${todos.length} personas con algo pendiente y el tope es ${config.rutinaMaxEmpujones}: hoy quedan afuera ${todos.slice(config.rutinaMaxEmpujones).map(({ m }) => m.nombre).join(", ")}.`);
+      const aEmpujar = [...porPersona.values()].filter(({ m }) => !esElQueLee(m) && alcanzable(m)).slice(0, config.rutinaMaxEmpujones);
+      const sinSlack = [...porPersona.values()].filter(({ m }) => !alcanzable(m)).map(({ m }) => m.nombre);
       const paraAvisar = nivel1 && !semanal && aEmpujar.length
-        ? `\n\nA quién avisarle (con ${"@"}pN para mencionarlo; «ya la empujaste» = cuántas veces):\n${aEmpujar.map(({ m, tareas }) => `${primerNombre(m.nombre)} ${codigoDe(m.email)}: ${tareas.slice(0, 6).map((x) => `«${x.nombre}» ${x.fecha === hoy ? "vence hoy" : "VENCIDA"}${empujones[x.id]?.n ? `, ya la empujaste ${empujones[x.id].n}` : ""}`).join("; ")}`).join("\n")}`
+        ? `\n\nA quién avisarle (con ${"@"}pN para mencionarlo; «ya la empujaste» = cuántas veces):\n${aEmpujar.map(({ m, tareas }) => `${primerNombre(m.nombre)} ${codigoDe(m.email)}: ${tareas.slice(0, 6).map((x) => `«${x.nombre}» ${x.fecha === hoy ? "vence hoy" : "VENCIDA"}${previas(x) ? `, ya la empujaste ${previas(x)}` : ""}`).join("; ")}`).join("\n")}`
         : "";
-      const resumen = await atender({ ...base, clave: `rutina:${hoy}:coo`, esAudio: false, ...automatico(coo?.nombre ?? "Manu"),
+      let enviados = 0;
+      await unaVez("coo", coo?.nombre ?? "Manu", async () => {
+        const resumen = await atender({ ...base, clave: `rutina:${hoy}:coo`, esAudio: false, ...automatico(coo?.nombre ?? "Manu"),
         texto: semanal ? `[REUNIÓN SEMANAL AUTOMÁTICA DEL LUNES, no es un mensaje de una persona. No crees ni edites nada.]
 Escribile a Manu (Manuel, el COO, tu jefe directo) la reunión semanal ya armada, como se la mandarías por Slack el lunes temprano: cómo cerró la semana pasada (lo que se terminó, festejalo corto), lo que se atrasó y lo trabado, quién está muy cargado, las decisiones que se tomaron y si alguna quedó sin tarea, y lo que hay que destrabar esta semana. Agrupá, nombrá personas y tareas concretas y cerrá con las 1 o 2 decisiones que necesitás de él.
 Hay ${r.tareas.length} tareas abiertas. Los datos (${hoy}):\n\n${datos}` : `[RUTINA AUTOMÁTICA DE LA MAÑANA, no es un mensaje de una persona. No crees ni edites nada.]
@@ -219,31 +261,33 @@ Corto y claro (Juan, 11/12: «que sea más concisa, primero qué vence y de qui�
 - Usá criterio, como una persona: si una tarea es claramente un chiste o una prueba (algo absurdo, como «comprar un pony rosa»), o quedó a medias (sin título, sin nada), no la trates como trabajo ni la persigas: juntalas en una línea con humor y preguntá si las borrás.
 ${nivel2 ? "- Las tareas con más de 3 responsables no se las preguntás a cada uno: si están vencidas, preguntale a él si ya se cierran.\n" : ""}- Si hay tareas que ya empujaste 2 veces sin respuesta, decíselo para que decida.
 - Cerrá, si hace falta, con una sola pregunta.
-Hay ${r.tareas.length} tareas abiertas. Los datos de hoy (${hoy}):\n\n${datos}${paraAvisar}` });
-      await entregar(coo, coo?.nombre ?? "Manu", resumen.texto);
-      let enviados = 1;
+Hay ${r.tareas.length} tareas abiertas. Los datos de hoy (${hoy}):\n\n${datos}${paraAvisar}${sinSlack.length ? `\n\nNo les puedo escribir porque no los encuentro en Slack: ${sinSlack.join(", ")} (si tienen algo vencido, decíselo)` : ""}` });
+        await entregar(coo, coo?.nombre ?? "Manu", esNada(resumen.texto) ? "no tengo nada vencido ni para hoy 🙌" : resumen.texto);
+        enviados++;
+      });
 
       /* 2. Seguimiento a quienes tienen tareas vencidas o que vencen hoy. En nivel 1 ya fue dentro del resumen (un solo mensaje,
          sin repetir); en nivel 2 le escribe a cada uno. */
       if (paraAvisar) for (const { tareas } of aEmpujar) tareas.forEach(contar);
       const seguidas = [];
-      for (const { m, tareas } of paraAvisar ? [] : aEmpujar) {
+      for (const { m, tareas } of paraAvisar ? [] : aEmpujar) if (await unaVez(m.id, m.nombre, async () => {
         const nombre = primerNombre(m.nombre);
         const msg = await atender({ ...base, clave: `rutina:${hoy}:${m.id}`, esAudio: false, ...automatico(m.nombre),
           texto: `[SEGUIMIENTO AUTOMÁTICO DE LA MAÑANA, no es un mensaje de una persona. No crees ni edites nada.]
-${pedirA(m, `(llamalo ${nombre} y mencionalo con ${codigoDe(m.email) || nombre}, por ejemplo "che ${codigoDe(m.email) || nombre} cómo venís con…") por sus tareas: las vencidas, cariñoso pero firme (para cuándo las cierra o qué lo traba); las que vencen hoy, cómo viene. Ofrecele ayuda. Corto, humano, sin sermón. Como mucho una pregunta. Si ya lo empujaste antes por la misma, decílo distinto y un poco más firme. Si en los comentarios de la tarea ya contestó cómo viene, no se lo vuelvas a preguntar: partí de eso.`)}
-Sus tareas al ${hoy}:\n${tareas.slice(0, 10).map((x) => `${conDichos(x)}${x.fecha === hoy ? " — vence HOY" : " — VENCIDA"}${empujones[x.id]?.n ? ` — ya la empujaste ${empujones[x.id].n} vez/veces` : ""}`).join("\n")}` });
+${pedirA(m, `(llamalo ${nombre} y mencionalo con ${codigoDe(m.email) || nombre}, por ejemplo "che ${codigoDe(m.email) || nombre} cómo venís con…") por sus tareas: las vencidas, cariñoso pero firme (para cuándo las cierra o qué lo traba); las que vencen hoy, cómo viene. Ofrecele ayuda. Corto, humano, sin sermón. Como mucho una pregunta. Si ya lo empujaste antes por la misma, decílo distinto y un poco más firme. Si en los comentarios de la tarea ya contestó cómo viene, no se lo vuelvas a preguntar: partí de eso. Las que son claramente un chiste o una prueba («comprar un pony rosa», «asd», «test») no se las nombres. Si no queda nada que preguntarle, o pidió que no le escribas hasta otro día, respondé sólo NADA.`)}
+Sus tareas al ${hoy}:\n${tareas.slice(0, 10).map((x) => `${conDichos(x)}${x.fecha === hoy ? " — vence HOY" : " — VENCIDA"}${previas(x) ? ` — ya la empujaste ${previas(x)} vez/veces` : ""}`).join("\n")}` });
+        if (esNada(msg.texto)) return;
         await entregar(slackDe(m.email), m.nombre, msg.texto);
-        tareas.forEach(contar);
-        seguidas.push(...tareas);
+        tareas.slice(0, 10).forEach(contar);
         enviados++;
-      }
+      })) seguidas.push(...tareas.slice(0, 10).filter((x) => empujones[x.id]?.ultimo === hoy));
       await comentar(seguidas);
+      if (!cerrar()) { anotar(); return `me faltó escribirle a ${fallaron.join(", ")}; pruebo de nuevo en 5 minutos`; }
       /* Las tareas que ya no están abiertas salen de la cuenta de empujones. */
       const abiertas = new Set(r.tareas.map((x) => x.id));
       for (const id of Object.keys(empujones)) if (!abiertas.has(id)) delete empujones[id];
-      guardar({ ...estado, ultima: hoy, enviados, empujones, en: new Date().toISOString() });
-      log(`Rutina ${hoy}${semanal ? " (semanal)" : ""}: resumen para ${coo?.nombre ?? "Manu"} y ${enviados - 1} empujón(es)${prueba ? " (en prueba: sólo a quienes la prueban)" : ""}. ${r.tareas.length} abiertas, ${r.vencidas.length} vencidas.`);
+      anotar({ ultima: hoy, enviados, en: new Date().toISOString() });
+      log(`Rutina ${hoy}${semanal ? " (semanal)" : ""}: resumen para ${coo?.nombre ?? "Manu"} y ${seguidas.length ? "seguimiento de " + seguidas.length + " tarea(s)" : "sin seguimientos"}${prueba ? " (en prueba: sólo a quienes la prueban)" : ""}. ${r.tareas.length} abiertas, ${r.vencidas.length} vencidas.`);
       return `listo: ${enviados} mensaje(s)`;
     } catch (e) {
       log(`Rutina: ${e.message}`);

@@ -103,11 +103,14 @@ export function recordar({ tipo, slackId, nombre, texto, fuente = "", quien = ""
 }
 
 /** Olvida algo que quedó viejo o mal anotado (por el texto exacto o parecido). */
-export function olvidar({ slackId, texto }) {
+/* soloPersona: quien no es de dirección borra lo anotado de sí, no las decisiones ni las lecciones. */
+export function olvidar({ slackId, texto, soloPersona = false }) {
   const antes = JSON.stringify([mem.personas[slackId]?.hechos, mem.decisiones, mem.lecciones]);
   if (slackId && mem.personas[slackId]) mem.personas[slackId].hechos = mem.personas[slackId].hechos.filter((h) => !parecido(h.t, texto));
-  mem.decisiones = mem.decisiones.filter((d) => !parecido(d.t, texto));
-  mem.lecciones = mem.lecciones.filter((d) => !parecido(d.t, texto));
+  if (!soloPersona) {
+    mem.decisiones = mem.decisiones.filter((d) => !parecido(d.t, texto));
+    mem.lecciones = mem.lecciones.filter((d) => !parecido(d.t, texto));
+  }
   if (JSON.stringify([mem.personas[slackId]?.hechos, mem.decisiones, mem.lecciones]) === antes) return false;
   if (process.env.MARTINA_ENSAYO !== "1") rpcServicio("martina_olvidar", { p_slack_id: slackId ?? "", p_texto: texto }).catch((e) => log(`Memoria: no se borró en la base (${e.message})`));
   return true;
@@ -125,7 +128,8 @@ export function memoriaPara({ slackIds = [], quienEscribe = "", conDecisiones = 
   const partes = [];
   for (const id of [...new Set(slackIds)].filter(Boolean)) {
     const p = mem.personas[id];
-    const lineas = (p?.hechos ?? []).slice(-25).map((h) => `- ${h.t} (${dia(h.en)})`);
+    /* Lo que otro dijo de quien escribe no entra en su charla (salvo dirección): es de quien lo contó. */
+    const lineas = (p?.hechos ?? []).filter((h) => conDecisiones || id !== quienEscribe || !/\(lo dijo [^)]+\)$/.test(h.t)).slice(-25).map((h) => `- ${h.t} (${dia(h.en)})`);
     const r = (conDecisiones || id === quienEscribe) ? mem.ritmos[mailDe(id) || p?.email || ""] : null;
     if (r?.resumen) lineas.unshift(`- Ritmo real (datos de los últimos 30 días, ${dia(r.calculadoEn)}): ${r.resumen}`);
     if (lineas.length) partes.push(`${p?.nombre || r?.nombre || id}:\n${lineas.join("\n")}`);

@@ -48,10 +48,18 @@ export function vigilarApertura({ log, ocupada = () => false, salir = () => proc
   return t;
 }
 
-/* La reserva de la fila va antes de mandar. Si algo falla antes de publicar, se suelta y se reintenta; si se cortó justo
-   al publicar no se sabe si llegó: queda «dudosa» y no se repite. */
+/* La reserva de la fila va antes de mandar («mandando»). Justo antes de publicar pasa a «dudosa» y, cuando Slack confirma, a
+   «enviada». Así, si el proceso se corta, una «mandando» seguro no salió (se reintenta) y una «dudosa» puede haber llegado (no se
+   repite y se le cuenta a Juan). */
 export const tabla = {
   reservar: async (p) => Boolean((await rest("martina_bienvenidas?on_conflict=email", { method: "POST", body: { email: p.mail, slackId: p.id, nombre: p.nombre }, prefer: "resolution=ignore-duplicates,return=representation" }))?.length),
+  /** Las que quedaron a mitad de camino: suelta las que no llegaron a publicarse (corre un solo proceso y de a una,
+      así que una «mandando» vieja es de uno que ya no está) y devuelve las dudosas recientes. */
+  retomar: async () => {
+    const hace = (min) => encodeURIComponent(new Date(Date.now() - min * 60_000).toISOString());
+    await rest(`martina_bienvenidas?estado=eq.mandando`, { method: "DELETE" });
+    return (await rest(`martina_bienvenidas?select=nombre&estado=eq.dudosa&creadoEn=gte.${hace(20)}`)) ?? [];
+  },
   soltar: (p) => rest(`martina_bienvenidas?email=eq.${encodeURIComponent(p.mail)}`, { method: "DELETE" }),
   marcar: (p, estado) => rest(`martina_bienvenidas?email=eq.${encodeURIComponent(p.mail)}`, { method: "PATCH", body: { estado, ...(estado === "enviada" ? { enviadaEn: new Date().toISOString() } : {}) } }),
 };
@@ -62,17 +70,17 @@ export async function darBienvenidas({ gente, cuentaDe, abrirPrivado, subir, bas
   const { si } = await destinatarios(gente, cuentaDe);
   const r = { enviadas: [], fallas: [], dudosas: [] };
   for (const p of si) {
-    if (!await base.reservar(p)) continue;
     let publicando = false;
     try {
+      if (!await base.reservar(p)) continue;
       const canal = await abrirPrivado(p.id);
-      await subir({ canal, nombre: "como-funciona-julieta.mp4", titulo: TITULO, bytes, comentario: textoBienvenida(p.nombre, config.probadores.includes(p.mail)), alPublicar: () => { publicando = true; } });
+      await subir({ canal, nombre: "como-funciona-julieta.mp4", titulo: TITULO, bytes, comentario: textoBienvenida(p.nombre, config.probadores.includes(p.mail)), alPublicar: async () => { await base.marcar(p, "dudosa"); publicando = true; } });
       await base.marcar(p, "enviada").catch((e) => log(`Bienvenida a ${p.nombre}: salió, pero no pude anotarlo (${e.message}); no se repite.`));
       r.enviadas.push(p.nombre);
     } catch (e) {
       log(`Bienvenida a ${p.nombre}: ${e.message}`);
       /* «Slack …:» = Slack contestó que no; cualquier otra cosa al publicar puede haber salido igual. */
-      if (publicando && !/^Slack /.test(e.message)) { await base.marcar(p, "dudosa").catch(() => {}); r.dudosas.push(p.nombre); }
+      if (publicando && !/^Slack /.test(e.message)) r.dudosas.push(p.nombre);
       else { await base.soltar(p).catch(() => {}); r.fallas.push(p.nombre); }
     }
   }
@@ -80,14 +88,24 @@ export async function darBienvenidas({ gente, cuentaDe, abrirPrivado, subir, bas
 }
 
 /** Al arrancar abierta: manda las bienvenidas, reintenta las que fallaron y le cuenta a Juan cómo quedó. */
-export async function abrir({ log, avisar, espera = 5 * 60_000, intentos = 4, ...x }) {
-  if (!config.abierta || Date.now() > config.abreEn + VENTANA) return;
+export async function abrir({ log, avisar, base = tabla, espera = 5 * 60_000, intentos = 4, ...x }) {
+  if (!config.abierta) return;
+  if (Date.now() > config.abreEn + VENTANA) {
+    /* Estuvo apagada todo ese día: no manda bienvenidas viejas, pero que Juan lo sepa (una vez). */
+    const marca = path.join(DATOS, "apertura-tarde.txt");
+    if (Date.now() > config.abreEn + 7 * VENTANA || fs.existsSync(marca)) return;
+    const hubo = await rest("martina_bienvenidas?select=email&limit=1").catch(() => [1]);
+    if (hubo?.length) return;
+    fs.writeFileSync(marca, new Date().toISOString());
+    return avisar("Ya estoy abierta para todo el equipo, pero volví más de un día tarde y no mandé las bienvenidas con el video.");
+  }
   const total = { enviadas: [], dudosas: [] };
+  await base.retomar().then((xs) => total.dudosas.push(...xs.map((x) => x.nombre)), (e) => log(`Bienvenidas: no pude mirar las que quedaron a mitad (${e.message})`));
   let fallas = [];
   for (let i = 0; i < intentos; i++) {
-    if (i) await new Promise((ok) => setTimeout(ok, espera));
+    if (i) { await new Promise((ok) => setTimeout(ok, espera)); await base.retomar().catch(() => {}); }
     try {
-      const r = await darBienvenidas({ ...x, gente: await x.elEquipo(), log });
+      const r = await darBienvenidas({ ...x, base, gente: await x.elEquipo(), log });
       total.enviadas.push(...r.enviadas); total.dudosas.push(...r.dudosas); fallas = r.fallas;
       if (!fallas.length) break;
     } catch (e) { log(`Bienvenidas: ${e.message}`); fallas = [`todos (${e.message})`]; }

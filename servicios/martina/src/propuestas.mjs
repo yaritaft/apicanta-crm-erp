@@ -2,20 +2,17 @@
    Todavía NO se escriben en la base: aprobar una tarea en la base le manda un aviso de verdad
    al responsable, y /tareas todavía no está publicada. Cuando Juan Cruz diga, este archivo se
    reemplaza por la tabla `tareas` (porAprobar = true, origen audio/slack). */
-import fs from "node:fs";
 import path from "node:path";
 import { DATOS } from "./config.mjs";
+import { escribirJson, leerJson } from "./disco.mjs";
 
 const ARCHIVO = path.join(DATOS, "propuestas.json");
 
 export function leer() {
-  try { return JSON.parse(fs.readFileSync(ARCHIVO, "utf8")); } catch { return []; }
+  return leerJson(ARCHIVO, []);
 }
 function guardar(lista) {
-  fs.mkdirSync(DATOS, { recursive: true });
-  const tmp = `${ARCHIVO}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(lista, null, 2));
-  fs.renameSync(tmp, ARCHIVO);
+  escribirJson(ARCHIVO, lista, 2);
 }
 
 const DIA = /^\d{4}-\d{2}-\d{2}$/;

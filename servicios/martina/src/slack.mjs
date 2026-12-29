@@ -20,18 +20,32 @@ export async function api(metodo, datos = {}, opciones = {}) {
   return apiSlack(metodo, datos, opciones);
 }
 
+const ESPERAS_MS = [1000, 3000, 8000];
 async function apiSlack(metodo, datos = {}, { form = false } = {}) {
-  const r = await fetch(`https://slack.com/api/${metodo}`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${config.slackBot}`,
-      "Content-Type": form ? "application/x-www-form-urlencoded" : "application/json; charset=utf-8",
-    },
-    body: form ? new URLSearchParams(datos) : JSON.stringify(datos),
-  });
-  const j = await r.json();
-  if (!j.ok) throw new Error(`Slack ${metodo}: ${j.error}`);
-  return j;
+  /* Un tropiezo de Slack no puede cortar una respuesta por la mitad: si pide esperar se espera lo que dice, y si se corta la red
+     se prueba de nuevo. Publicar un archivo no se repite cuando no se sabe si salió (la bienvenida llegaría dos veces). */
+  for (let intento = 0; ; intento++) {
+    let r, j, error;
+    try {
+      r = await fetch(`https://slack.com/api/${metodo}`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${config.slackBot}`,
+          "Content-Type": form ? "application/x-www-form-urlencoded" : "application/json; charset=utf-8",
+        },
+        body: form ? new URLSearchParams(datos) : JSON.stringify(datos),
+        signal: AbortSignal.timeout(60_000),
+      });
+      j = await r.json();
+      if (j.ok) return j;
+      error = new Error(`Slack ${metodo}: ${j.error}`);
+    } catch (e) { error = e; }
+    const frenada = j?.error === "ratelimited";
+    const pasajera = !j || r.status >= 500 || ["internal_error", "service_unavailable", "fatal_error"].includes(j.error);
+    if (intento >= 3 || !(frenada || pasajera && metodo !== "files.completeUploadExternal")) throw error;
+    const pide = Number(r?.headers?.get?.("retry-after"));
+    await new Promise((ok) => setTimeout(ok, frenada && pide > 0 ? Math.min(pide, 60) * 1000 : ESPERAS_MS[intento]));
+  }
 }
 
 /** Sube un archivo (un PDF) a un canal o a un hilo, como si lo adjuntara una persona.
@@ -43,7 +57,7 @@ export async function subirArchivo({ canal, hilo, nombre, titulo, bytes, comenta
   const datos = { files: JSON.stringify([{ id: file_id, title: titulo ?? nombre.replace(/\.pdf$/i, "") }]), channel_id: canal };
   if (hilo) datos.thread_ts = hilo;
   if (comentario) datos.initial_comment = comentario;
-  alPublicar();
+  await alPublicar();
   return apiSlack("files.completeUploadExternal", datos, { form: true });
 }
 
@@ -62,7 +76,7 @@ export async function bajarArchivo(url) {
 
 /** Conecta por Socket Mode y llama a `alRecibir(sobre)` con cada evento. Se reconecta solo. */
 export function conectar(alRecibir, log = console.log) {
-  let cerrado = false;
+  let cerrado = false, actual = null;
   let espera = 1000;
 
   async function abrir() {
@@ -71,13 +85,14 @@ export function conectar(alRecibir, log = console.log) {
     });
     const j = await r.json();
     if (!j.ok) throw new Error(`apps.connections.open: ${j.error}`);
-    const ws = new WebSocket(j.url);
+    const ws = actual = new WebSocket(j.url);
     ws.addEventListener("open", () => { espera = 1000; log("Conectada a Slack."); });
     ws.addEventListener("message", async (m) => {
       let sobre;
       try { sobre = JSON.parse(m.data); } catch { return; }
       if (sobre.type === "hello") return;
       if (sobre.type === "disconnect") { ws.close(); return; }
+      if (cerrado) return; // sin acuse: Slack lo manda de nuevo cuando vuelva
       /* Slack exige el acuse en menos de 3 segundos: primero se acusa, después se trabaja. */
       if (sobre.envelope_id) ws.send(JSON.stringify({ envelope_id: sobre.envelope_id }));
       try { await alRecibir(sobre); } catch (e) { log(`Error atendiendo un evento: ${e.message}`); }
@@ -96,7 +111,7 @@ export function conectar(alRecibir, log = console.log) {
     espera = Math.min(espera * 2, 60_000);
   }
   abrir().catch(fallo);
-  return { cerrar: () => { cerrado = true; } };
+  return { cerrar: () => { cerrado = true; try { actual?.close(); } catch { /* ya estaba */ } } };
 }
 
 /** El equipo según Slack: personas reales y activas (sin bots), con su mail y su puesto. */

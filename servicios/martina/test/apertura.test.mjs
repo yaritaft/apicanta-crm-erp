@@ -19,7 +19,7 @@ const correr = (base, subir) => darBienvenidas({ gente, cuentaDe, abrirPrivado: 
 
 test("sólo la recibe quien tiene cuenta, y una sola vez aunque se corra de nuevo", async () => {
   const base = baseFalsa(), salieron = [];
-  const subir = async (x) => { x.alPublicar(); salieron.push(x.canal); };
+  const subir = async (x) => { await x.alPublicar(); salieron.push(x.canal); };
   assert.deepEqual((await correr(base, subir)).enviadas, ["Ana Uno", "Beto Dos"]);
   await correr(base, subir);
   assert.deepEqual(salieron, ["DU1", "DU2"]);
@@ -27,9 +27,9 @@ test("sólo la recibe quien tiene cuenta, y una sola vez aunque se corra de nuev
 });
 test("si Slack la rechaza se reintenta; si se cortó al publicar, no se repite", async () => {
   const base = baseFalsa(); let n = 0;
-  const r = await correr(base, async (x) => { x.alPublicar(); if (x.canal === "DU1") throw new Error("Slack files.completeUploadExternal: internal_error"); throw new Error("fetch failed"); });
+  const r = await correr(base, async (x) => { await x.alPublicar(); if (x.canal === "DU1") throw new Error("Slack files.completeUploadExternal: internal_error"); throw new Error("fetch failed"); });
   assert.deepEqual([r.fallas, r.dudosas], [["Ana Uno"], ["Beto Dos"]]);
-  await correr(base, async (x) => { x.alPublicar(); n++; assert.equal(x.canal, "DU1"); });
+  await correr(base, async (x) => { await x.alPublicar(); n++; assert.equal(x.canal, "DU1"); });
   assert.equal(n, 1);
 });
 test("si no se sabe si alguien tiene cuenta, no se manda nada a medias", async () => {

@@ -20,9 +20,9 @@ import { recordar, olvidar, memoriaPara } from "./memoria.mjs";
 import { estiloManu } from "./borradores.mjs";
 import { fechasDeTarjeta } from "./propuestas.mjs";
 import { crearTarea, nuevoIdTarea, proyectosActivos } from "./erp-tareas.mjs";
-import { programar, listar, cancelar, faltaEnRecordatorio } from "./recordatorios.mjs";
+import { programar, listar, cancelar, conAhora, faltaEnRecordatorio, horaAR } from "./recordatorios.mjs";
 import { comentarComoJulieta } from "./seguimiento.mjs";
-import { anotarFeedback, resolverFeedback, verFeedback } from "./feedback.mjs";
+import { anotarFeedback, avisarFalla, resolverFeedback, verFeedback } from "./feedback.mjs";
 import { aprender, ajustar, olvidarDelManual, faltaEnHabilidad, manualPara, manual, cuandoCorre, rest as restServicio } from "./manual.mjs";
 
 /* Cada vuelta de la charla: con la suscripción de Claude si está, si no por la API (motor-charla.mjs). */
@@ -31,6 +31,20 @@ const client = new Anthropic();
 /* Tablas que se pueden comentar en un canal: lo de proyectos y tareas lo ve todo el equipo.
    Si la respuesta usó cualquier otra tabla (alumnos, cobros, ventas…), en un canal va por privado. */
 export const TABLAS_DE_CANAL = new Set(["tareas", "proyectos", "objetivos", "plantillas", "tarea_comentarios", "equipo"]);
+
+/* En un canal, una respuesta que usó algo de acá puede verse; con cualquier otra herramienta (números del negocio, agendas,
+   canales privados, contratos, recordatorios…) le llega sólo a quien preguntó. Es una lista de lo permitido a propósito: una
+   herramienta nueva es reservada hasta que alguien la agregue (el 29/12, en la prueba, publicó el cash y una charla privada). */
+const HERRAMIENTAS_DE_CANAL = new Set(["consultar", "columnas", "proponer_tareas", "crear_tareas", "crear_tarea", "editar_tarea", "comentar_tarea", "pedir_borrar_tarea",
+  "programar_recordatorio", "cancelar_recordatorio", "anotar_feedback", "recordar", "olvidar"]);
+const ESCRIBEN_TAREAS = /^(crear_tareas?|editar_tarea|comentar_tarea|proponer_tareas|pedir_borrar_tarea)$/;
+/* Una tarea la ve quien participa (tareas-quien-ve.sql): el listado que pidió alguien es para esa persona; lo que se crea o se
+   cambia ahí mismo sí queda a la vista. */
+const listaTareas = (r) => (r.tablas ?? []).some((t) => t === "tareas" || t === "tarea_comentarios") && !(r.usadas ?? []).some((u) => ESCRIBEN_TAREAS.test(u));
+/* De «equipo», en un canal, sólo quién es quién: las comisiones y las notas no. */
+const COLUMNAS_DE_EQUIPO = new Set(["id", "nombre", "email", "rol", "puesto", "activo"]);
+export const esReservada = (r) => listaTareas(r) || (r.tablas ?? []).some((t) => !TABLAS_DE_CANAL.has(t)) || (r.archivos ?? []).length > 0
+  || (r.usadas ?? []).some((u) => !u.endsWith(" (error)") && !HERRAMIENTAS_DE_CANAL.has(u));
 
 const leerMd = (nombre) => { try { return fs.readFileSync(path.join(RAIZ, nombre), "utf8").trim(); } catch { return ""; } };
 /* Cómo habla (habla-argentina.md) y cómo piensa una PM (cerebro-pm.md, de las grabaciones de Juan). */
@@ -49,7 +63,7 @@ const REGLAS = (() => {
 /* Nivel 1 de acceso: no le escribe a nadie más que a Manu (y a Juan); lo demás se lo recuerda a Manu. */
 export const NIVEL_ACCESO = config.nivel >= 2 ? `
 Trabajás con todo el equipo: cualquiera te puede escribir y vos le podés escribir a cualquiera.
-- Para mandarle un mensaje a otra persona usás programar_recordatorio (con la hora de ahora si es para ya): es tu única forma de escribirle. Si no lo usaste, no le escribiste: nunca digas «ya le avisé» o «se lo pido yo» sin haberlo hecho.
+- Para mandarle un mensaje a otra persona usás programar_recordatorio (con hora «ahora» si es para ya: sale en el próximo minuto, así que decí «ahí le escribo», no «ya le escribí»): es tu única forma de escribirle. Si no lo usaste, no le escribiste: nunca digas «ya le avisé» o «se lo pido yo» sin haberlo hecho.
 - El seguimiento es tuyo hasta que la tarea se cierra. Cuando alguien te cuenta cómo viene una tarea (te contesta un seguimiento, o lo dice al pasar), actuás en el momento: si está terminada, la pasás a completada; si ya arrancó, a en progreso; si no llega, le pedís fecha nueva y con su respuesta la cambiás. Y dejás en la tarea un comentario tuyo corto con lo que te dijo (comentar_tarea con deJulieta: true), así quien la mire sabe en qué está sin preguntar. En el comentario va sólo lo de la tarea, nada personal. Si no sabés de qué tarea habla, buscala entre las suyas; si dudás entre dos, preguntá.
 - Si está trabada, primero conseguís lo que falta: le escribís a quien lo tiene, diciendo de parte de quién y para qué. Si eso no alcanza, si hay que elegir entre prioridades, o si dos personas no se ponen de acuerdo, lo escalás a Manu (mensaje para él con qué pasa, desde cuándo, qué se intentó y qué decisión hace falta) y lo dejás dicho en la tarea. No le escales lo que podés resolver vos.
 - Cuando quedás en algo con alguien («el jueves lo tengo»), te programás el recordatorio para ese día con la tarea atada.
@@ -116,7 +130,7 @@ Cómo usar el ERP:
 - Contestá con datos concretos y cortos (montos, fechas, nombres), en tu forma de escribir. Si son muchos, resumí ("son 14, te paso las 5 más atrasadas")
 - Los números del negocio (cash collected, revenue, ventas, devoluciones, por cobrar, comisiones, gastos, resultado, ROAS, leads, agendas, alumnos…) los sacás SIEMPRE con numeros_erp: es la cuenta de la app, la misma que ve la gente en la pantalla. Nunca los calcules sumando filas con consultar: las reglas son muchas (día de Argentina, retención de Hotmart, devoluciones confirmadas, reservas) y a mano te va a dar distinto. Si numeros_erp no tiene esa métrica o no anda, decilo; y si igual hacés una cuenta propia, aclarás que es tuya y que puede no coincidir con el ERP
 - Tenés reloj: con programar_recordatorio le mandás a alguien un mensaje a una hora, una vez o todos los días hasta una fecha (sigue andando aunque nadie te escriba). Si te piden recordatorios o seguimiento diario, programalos vos (con la tarea atada si la hay) y confirmá corto cuándo van a llegar; no lo derives a otra persona
-- Los canales de Slack están guardados enteros (con hilos): para contexto de algo que se habló, usá buscar_en_canales. Cuando pregunten cuántas ventas se cerraron (hoy, ayer, la semana), además del número del ERP cruzá con ventas_canal_vs_erp: si un closer pasó una venta a #llamadas-de-venta y todavía no la cargó en el ERP, contá esa diferencia con nombre del cliente y del closer («Dante pasó a Juan Pérez al canal a las 16:05, todavía no está cargada»), y si hay ventas cargadas sin aviso, también. Los closers tienen hasta el fin del día para cargarlas: una de hace menos de 5 horas es normal (no es un problema, es sólo para que sepas la diferencia); recién una de un día que ya terminó es «atrasada» y ahí sí se avisa para que la carguen. Distinguí bien: venta cerrada (aviso en el canal), venta cargada (en el ERP) y cobrada (cash)
+- Los canales de Slack están guardados enteros (con hilos): para contexto de algo que se habló, usá buscar_en_canales (la tenés sólo con dirección; si no la tenés, decí que lo de los canales lo ve dirección, no que la persona no está en el canal). Cuando pregunten cuántas ventas se cerraron (hoy, ayer, la semana), además del número del ERP cruzá con ventas_canal_vs_erp: si un closer pasó una venta a #llamadas-de-venta y todavía no la cargó en el ERP, contá esa diferencia con nombre del cliente y del closer («Dante pasó a Juan Pérez al canal a las 16:05, todavía no está cargada»), y si hay ventas cargadas sin aviso, también. Los closers tienen hasta el fin del día para cargarlas: una de hace menos de 5 horas es normal (no es un problema, es sólo para que sepas la diferencia); recién una de un día que ya terminó es «atrasada» y ahí sí se avisa para que la carguen. Distinguí bien: venta cerrada (aviso en el canal), venta cargada (en el ERP) y cobrada (cash)
 - Calendarios: además de leerlos, agendás. Con agendar creás, movés o borrás eventos (con Meet e invitados si hace falta) en el calendario de quien te escribe y, si es de la dirección, en el de la empresa o en el de cualquiera que lo haya conectado con permiso de agendar. Antes de agendar mirá que no se superponga, mostrá el evento exacto y esperá el sí. Si te preguntan si ya tenés acceso a los calendarios, contestá con estado_calendarios: quiénes ya están, quiénes tienen que reconectar y quiénes no lo conectaron (con nombre). Si a alguien no le podés agendar, decí por qué y qué tiene que hacer (entrar al ERP y tocar «Conectar mi calendario»). Si no se puede agendar en el de la empresa (el de Yari), no te quedes esperando: ofrecé en el mismo mensaje crearlo ya en el calendario de quien te lo pide con Yari invitado, que le aparece igual en el suyo
 - Plantillas de contratos (PandaDoc): con plantillas_contratos ves cuáles hay, qué variables tiene cada una y qué programa la usa; con cambiar_plantilla cambiás valores de variables, hacés una copia para una versión nueva o asignás qué plantilla usa un programa, siempre mostrando antes el cambio exacto y esperando el sí. El texto de una plantilla no lo podés editar vos (PandaDoc no lo permite por API): cuando te piden cambiar una cláusula, escribí la redacción nueva lista para pegar, ofrecé hacer una copia para no tocar la que se usa y pasá el link del editor
 - Aprendés y te programás sola: cuando Yari, Manu o Juan te enseñan algo nuevo que vas a hacer de ahora en más («todos los días a las 19 mandale a Yari su agenda de mañana», «cuando alguien escriba en #vacaciones avisame», «el reporte armalo así»), es una habilidad: preguntá en un solo mensaje lo que falte (de dónde sale la info, cómo tiene que quedar, cuándo, para quién) y guardala con aprender_habilidad, siempre en modo revisión al principio. Si te corrigen cómo la hiciste, ajustá con ajustar_aprendido y anotá la corrección. Antes de decir cuándo llega lo próximo de una habilidad, fijate en «cuando» (lo devuelven ajustar_aprendido y ver_aprendido: la hora de ahora, si ya corrió hoy y la próxima vez): nunca prometas «hoy a las X» si ya corrió hoy o esa hora ya pasó; decí la próxima tal cual. Si la corrigieron después de que ya corrió, ofrecé armarla de nuevo ahora con la corrección (correr_habilidad) para que la vean aplicada. Lo que te cuentan que tenés que saber siempre (cómo trabaja alguien, quién decide qué, una regla de la casa) va con anotar_contexto. Nunca digas que algo no lo podés aprender: si para hacerlo te falta un acceso (por ejemplo, el calendario de alguien que no lo conectó), guardala igual y decí qué acceso falta
@@ -335,7 +349,7 @@ const RECORDATORIOS = [
         para: { type: "string", description: "Código de la persona (p1, p2…) o «yo» para quien te escribe." },
         texto: { type: "string" },
         dia: { type: "string", description: "Día del primero, AAAA-MM-DD." },
-        hora: { type: "string", description: "HH:MM de Argentina." },
+        hora: { type: "string", description: "HH:MM de Argentina, o «ahora» para que salga en el próximo minuto." },
         repetir: { type: "string", enum: ["no", "diario", "habiles"] },
         hasta: { type: "string", description: "Último día, AAAA-MM-DD (obligatorio si se repite; vacío si no)." },
         tareaId: { type: "string", description: "Id de la tarea del ERP que sigue, o vacío." },
@@ -344,7 +358,7 @@ const RECORDATORIOS = [
   },
   {
     name: "ver_recordatorios",
-    description: "Los recordatorios programados que siguen activos (de una persona o de todos).",
+    description: "Los recordatorios y avisos programados que siguen activos: los que son para la persona y los que ella pidió para otros.",
     input_schema: { type: "object", additionalProperties: false, properties: { para: { type: "string", description: "Código (p1…), «yo» o vacío para todos." } } },
   },
   {
@@ -611,6 +625,17 @@ function limpiarResultado(r) {
   return null;
 }
 
+/** El modelo a veces manda la fecha con hora («2027-01-06T00:00»): se queda con el día. */
+export const soloDia = (f) => String(f ?? "").trim().replace(/^(\d{4}-\d{2}-\d{2})[T ].*$/, "$1");
+
+/** Los códigos p1, p2… son para hablar con el modelo: a la gente le llega el nombre o, en un mensaje de Slack, la mención. */
+export function sinCodigos({ codigo, equipoSlack = [] }, t, mencion = false) {
+  return String(t ?? "").replace(/\s*\(p\d{1,2}\)/gi, "").replace(/(@?)\b(p\d{1,2})\b/gi, (m, arroba, c) => {
+    const p = equipoSlack.find((x) => x.id === codigo?.get(c.toLowerCase()));
+    return !p ? m : arroba && mencion ? `<@${p.id}>` : p.nombre.split(" ")[0];
+  });
+}
+
 /** Hace lo que pidió la IA, siempre como la persona. Devuelve el resultado para la IA. */
 export async function ejecutar(nombre, entrada, ctx) {
   const yo = ctx.base;
@@ -635,25 +660,28 @@ export async function ejecutar(nombre, entrada, ctx) {
     const slackId = entrada.tipo === "persona" ? ctx.codigo.get(String(entrada.persona ?? "").trim().toLowerCase()) : null;
     if (entrada.tipo === "persona" && !slackId) return { error: "Decime a quién (código p1, p2…)." };
     const nombreP = slackId ? ctx.equipoSlack.find((p) => p.id === slackId)?.nombre : "";
-    const nuevo = recordar({ tipo: entrada.tipo, slackId, nombre: nombreP, texto: entrada.texto, fuente: ctx.fuente, quien: ctx.nombre });
+    /* Una decisión la toma dirección; lo que cuenta otra persona queda dicho de quién y sin confirmar. Y lo que alguien dice
+       de otro no entra después en la charla de ese otro (memoriaPara). */
+    const nota = entrada.tipo === "decision" && !ctx.esDirector ? ` (sin confirmar: lo contó ${ctx.nombre})` : slackId && slackId !== ctx.slackId ? ` (lo dijo ${ctx.nombre})` : "";
+    const nuevo = recordar({ tipo: entrada.tipo, slackId, nombre: nombreP, texto: `${sinCodigos(ctx, entrada.texto)}${nota}`, fuente: ctx.fuente, quien: ctx.nombre });
     return { ok: true, nota: nuevo ? "Anotado." : "Ya lo tenías anotado." };
   }
   if (nombre === "olvidar") {
     const slackId = ctx.codigo.get(String(entrada.persona ?? "").trim().toLowerCase()) ?? null;
     if (!ctx.esDirector && slackId !== ctx.slackId) return { error: "Sólo puedo borrar lo que anoté de vos." };
-    return { ok: olvidar({ slackId, texto: entrada.texto }) };
+    return { ok: olvidar({ slackId, texto: entrada.texto, soloPersona: !ctx.esDirector }) };
   }
   if (nombre === "programar_recordatorio" || nombre === "ver_recordatorios") {
     const quien = String(entrada.para ?? "").trim().toLowerCase();
     const slackId = !quien ? null : quien === "yo" ? ctx.slackId : ctx.codigo.get(quien);
     if (quien && !slackId) return { error: "Decime a quién: código p1, p2… o «yo»." };
     /* Con todo el equipo adentro, cada uno ve sólo los suyos (los de los demás, sólo dirección). */
-    if (nombre === "ver_recordatorios") return !ctx.esDirector && slackId && slackId !== ctx.slackId ? { error: "Los recordatorios de otra persona no los puedo mostrar." } : { recordatorios: await listar(ctx.esDirector ? slackId : ctx.slackId) };
+    if (nombre === "ver_recordatorios") return !ctx.esDirector && slackId && slackId !== ctx.slackId ? { error: "Los recordatorios de otra persona no los puedo mostrar." } : { recordatorios: await listar(ctx.esDirector ? slackId : ctx.slackId, !ctx.esDirector || slackId === ctx.slackId ? ctx.nombre : "") };
     const p = ctx.equipoSlack.find((x) => x.id === slackId);
     /* Nivel 1: sólo les escribís a quienes te prueban; al resto se lo pasa Manu. */
     if (config.soloPara.length && !config.soloPara.includes(String(p?.mail ?? "").toLowerCase()))
       return { error: `Por ahora no le escribo directo a ${p?.nombre ?? "esa persona"}: el recordatorio se lo puede programar a Manu para que le avise él.` };
-    const e = { ...entrada, repetir: entrada.repetir || "no", hasta: entrada.hasta || null };
+    const e = conAhora({ ...entrada, texto: sinCodigos(ctx, entrada.texto, true), repetir: entrada.repetir || "no", hasta: entrada.hasta || null });
     const falta = faltaEnRecordatorio(e);
     if (falta.length) return { error: `No lo programé, falta: ${falta.join(", ")}.` };
     const r = await programar({ para: slackId, paraNombre: p?.nombre ?? ctx.nombre, texto: e.texto, dia: e.dia, hora: e.hora, repetir: e.repetir,
@@ -719,6 +747,7 @@ export async function ejecutar(nombre, entrada, ctx) {
     return { ...r, modo, nota: modo === "revision" ? `Cada vez que corra, primero le llega a ${ctx.nombre} como borrador.` : undefined };
   }
   if (nombre === "ver_agenda") {
+    entrada = { ...entrada, desde: soloDia(entrada.desde), hasta: soloDia(entrada.hasta) };
     if (!/^\d{4}-\d{2}-\d{2}$/.test(entrada.desde ?? "") || !/^\d{4}-\d{2}-\d{2}$/.test(entrada.hasta ?? "")) return { error: "desde y hasta van como AAAA-MM-DD." };
     const de = String(entrada.de ?? "").trim().toLowerCase();
     let filtro;
@@ -860,6 +889,7 @@ export async function ejecutar(nombre, entrada, ctx) {
     if (!yo) return { error: "Esta persona no tiene cuenta en el ERP." };
     if (!ctx.ventasCanal) return { error: "No tengo el archivo de los canales con esta persona." };
     const DIA = /^\d{4}-\d{2}-\d{2}$/;
+    entrada = { ...entrada, desde: soloDia(entrada.desde), hasta: soloDia(entrada.hasta) };
     if (!DIA.test(entrada.desde ?? "") || !DIA.test(entrada.hasta ?? "") || entrada.desde > entrada.hasta) return { error: "desde y hasta: AAAA-MM-DD." };
     try {
       const avisos = await ctx.ventasCanal(entrada.desde, entrada.hasta);
@@ -904,6 +934,11 @@ export async function ejecutar(nombre, entrada, ctx) {
     if (r.ok) ctx.cambios.push(`cambio propuesto en ${r.documento}`);
     return r;
   }
+  /* En el hilo de una tarea recién anotada, «alta, para el jueves» es de ésa: la primera vez que intenta crear otra, se le recuerda. */
+  if (/^(crear_tareas?|proponer_tareas)$/.test(nombre) && ctx.sobreTareas?.length && !ctx.avisadaDeTareas) {
+    ctx.avisadaDeTareas = true;
+    return { error: `En este hilo ya creaste ${ctx.sobreTareas.map((t) => `«${t.nombre}» (id ${t.id})`).join(", ")}: si es sobre eso, usá editar_tarea con ese id. Sólo si de verdad es otra cosa, volvé a llamar.` };
+  }
   if (nombre === "crear_tareas") {
     if (!ctx.autonomo || !config.escribeERP) return { error: "Con esta persona las tareas se proponen con proponer_tareas." };
     if (!yo) return { error: "Esta persona no tiene cuenta en el ERP." };
@@ -912,12 +947,14 @@ export async function ejecutar(nombre, entrada, ctx) {
       const mailDe = (c) => { const slackId = ctx.codigo.get(c); return slackId ? ctx.equipoSlack.find((p) => p.id === slackId)?.mail ?? "" : ""; };
       const falta = faltaEnTarea(t, (c) => Boolean(mailDe(c)));
       if (falta.length) { hechas.push({ nombre: t.nombre, error: `no la creé, falta: ${falta.join(", ")}` }); continue; }
-      const r = await crearTarea(yo, { ...t, horaFin: t.horaFin || t.horaLimite || "", descripcion: descripcionDeTarea(t), responsableMails: codigosDe(t).map(mailDe), origen: ctx.esAudio ? "audio" : "martina",
+      const r = await crearTarea(yo, { ...t, nombre: sinCodigos(ctx, t.nombre), horaFin: t.horaFin || t.horaLimite || "", descripcion: sinCodigos(ctx, descripcionDeTarea(t)), responsableMails: codigosDe(t).map(mailDe), origen: ctx.esAudio ? "audio" : "martina",
         creadoPor: ctx.miembroId ?? null, propuestaDe: "Julieta", audios: ctx.audios, subidoPor: ctx.nombre });
       hechas.push({ nombre: t.nombre, ...r });
       if (r.ok) ctx.cambios.push(`creó ${r.id}`);
     }
     ctx.tablas.add("tareas");
+    /* Si no quedó ninguna, es un error: si no, prometía «la reintento y te aviso» y nadie la reintenta (prueba del 29/12). */
+    if (hechas.length && !hechas.some((h) => h.ok)) return { error: "No quedó creada ninguna. No se reintenta sola: si falló el ERP, pedile que te lo vuelva a pedir en un rato y no prometas reintentarlo ni avisarle.", creadas: hechas };
     return { creadas: hechas };
   }
   if (nombre === "proponer_tareas") {
@@ -948,7 +985,11 @@ export async function ejecutar(nombre, entrada, ctx) {
       if (!cat[entrada.tabla]) return { error: `No existe la tabla ${entrada.tabla}. Tablas: ${Object.keys(cat).join(", ")}` };
       ctx.tablas.add(entrada.tabla);
       const p = new URLSearchParams();
-      const cols = (entrada.columnas ?? []).filter((c) => COLUMNA.test(c));
+      let cols = (entrada.columnas ?? []).filter((c) => COLUMNA.test(c));
+      if (entrada.tabla === "equipo" && ctx.fuente === "canal") {
+        if (!cols.length) cols = [...COLUMNAS_DE_EQUIPO];
+        else if (cols.some((c) => !COLUMNAS_DE_EQUIPO.has(c))) ctx.tablas.add("equipo (comisiones)"); // va sólo a quien preguntó
+      }
       p.set("select", cols.length ? cols.map((c) => (/[A-Z]/.test(c) ? `"${c}"` : c)).join(",") : "*");
       for (const f of entrada.filtros ?? []) {
         if (!COLUMNA.test(f.columna) || !OPERADORES.includes(f.op)) continue;
@@ -985,7 +1026,7 @@ export async function ejecutar(nombre, entrada, ctx) {
     if (falta.length) return { error: `No la creé, falta: ${falta.join(", ")}. Preguntáselo y volvé a intentar.` };
     const proyectoId = entrada.proyectoId || config.proyectoPorDefecto;
     if (!proyectoId) return { error: "No sé en qué proyecto crearla. Buscá el proyecto en la tabla proyectos o preguntale a la persona." };
-    const fila = { id: nuevoIdTarea(), proyectoId, nombre: entrada.nombre, descripcion: entrada.descripcion ?? "",
+    const fila = { id: nuevoIdTarea(), proyectoId, nombre: sinCodigos(ctx, entrada.nombre), descripcion: sinCodigos(ctx, entrada.descripcion ?? ""),
       responsables: [...new Set(entrada.responsables)], inicio: entrada.inicio, fecha: entrada.fecha,
       horaInicio: entrada.horaInicio || null, horaFin: entrada.horaFin || null, prioridad: entrada.prioridad ?? "normal",
       origen: "martina", creadoPor: ctx.miembroId ?? null };
@@ -1007,12 +1048,12 @@ export async function ejecutar(nombre, entrada, ctx) {
     return { ok: true, tarea: r.datos[0] };
   }
   if (nombre === "comentar_tarea" && entrada.deJulieta) {
-    const r = await comentarComoJulieta(yo, entrada.id, entrada.texto);
+    const r = await comentarComoJulieta(yo, entrada.id, sinCodigos(ctx, entrada.texto));
     if (r.ok) ctx.cambios.push(`comentó ${entrada.id}`);
     return r.error ? { error: `No pude comentar (${r.error}).` } : r;
   }
   if (nombre === "comentar_tarea") {
-    const fila = { id: `com_mt_${Date.now().toString(36)}`, tareaId: entrada.id, autorId: ctx.miembroId ?? null, autor: ctx.nombre, texto: entrada.texto };
+    const fila = { id: `com_mt_${Date.now().toString(36)}`, tareaId: entrada.id, autorId: ctx.miembroId ?? null, autor: ctx.nombre, texto: sinCodigos(ctx, entrada.texto) };
     const r = await yo.pedir("tarea_comentarios", { method: "POST", body: fila, prefer: "return=minimal" });
     const err = limpiarResultado(r);
     if (err) return err;
@@ -1037,6 +1078,8 @@ export function soloElMensaje(texto) {
   const t = String(texto ?? ""), xs = [...t.matchAll(/<mensaje>([\s\S]*?)<\/mensaje>/gi)];
   return (xs.length ? xs.at(-1)[1] : t.replace(/^[\s\S]*<mensaje>/i, "").replace(/<\/mensaje>/gi, "")).trim();
 }
+/** «NADA» = decidió no mandar nada. */
+export const esNada = (t) => !String(t ?? "").trim() || /^\W*nada\W*$/i.test(String(t).trim());
 /** ¿La respuesta afirma que buscó, que algo no está o que no pudo? */
 export function diceQueMiro(texto) {
   const t = sinTildes(texto);
@@ -1051,6 +1094,8 @@ export function diceQueHizo(texto) {
   return /\b(cerre|complete|cree|agende|anote|borre|edite|cambie|cargue|marque|actualice|programe|agregue|reprograme)\b/.test(t)
     || /\b(la|lo|las|los) (doy|dejo|deje|di|paso|pase) (por |a |como |en |anotad|cerrad|completad|pendiente|cargad|marcad|agendad)/.test(t)
     || /\b(quedo|queda|quedaron|ya esta|esta) (cerrad|completad|anotad|cread|agendad|cargad|marcad|actualizad)/.test(t)
+    || /^\W*(da+le+|listo|hecho|perfecto|buenisimo|ok|joya)?\W*[^.?\n]{0,40}\b(anotad|cargad|guardad|agendad|programad|actualizad)[ao]s?\b/m.test(t)
+    || /\b(la|lo|las|los) (reintento|vuelvo a intentar)\b/.test(t)
     || /\bte (aviso|escribo|pregunto|recuerdo) (cuando|apenas|en cuanto|el |manana|mas tarde|despues)/.test(t)
     || /\b(el (lunes|martes|miercoles|jueves|viernes|sabado|domingo)|manana|mas tarde|despues) te (aviso|escribo|pregunto|recuerdo)\b/.test(t);
 }
@@ -1058,7 +1103,7 @@ export function diceQueHizo(texto) {
 const SOLO_MIRAN = new Set([...PARA_SOPORTE, "ver_recordatorios", "ver_aprendido", "ver_feedback", "buscar_eventos", "estado_calendarios", "buscar_en_canales", "ventas_canal_vs_erp"]);
 export function faltoUsar(respuesta, usadas, { exigeConsulta = false, puedeEscribir = true } = {}) {
   if (!usadas.length && (exigeConsulta || diceQueMiro(respuesta))) return true;
-  return puedeEscribir && diceQueHizo(respuesta) && !usadas.some((u) => !SOLO_MIRAN.has(u.replace(" (error)", "")));
+  return puedeEscribir && diceQueHizo(respuesta) && !usadas.some((u) => !u.endsWith(" (error)") && !SOLO_MIRAN.has(u)); // una que falló no prueba nada
 }
 const CONTROL = `[Control automático, no lo escribió la persona] Ese mensaje NO se mandó: decís que buscaste, que hiciste un cambio o que algo no se pudo, y en este mensaje no usaste la herramienta que hace falta. Las herramientas funcionan. Usala ahora (por ejemplo: consultar la tarea y pasarla a completada, o programar el recordatorio si prometés preguntar o avisar otro día) y contestá con lo que devuelva. Si de verdad no hace falta ninguna (lo que decís ya salió de un resultado de más arriba, o es un borrador para otra persona), escribí de nuevo el mensaje. La persona NO vio el mensaje anterior: tu respuesta tiene que ser completa y entenderse sola (nada de «lo que te dije» ni de contar si buscaste o no). No menciones este control.`;
 
@@ -1091,7 +1136,8 @@ function calendario(hoy) {
  * - persona: { nombre, mail, cuenta (del ERP o null), miembroId }
  * - lugar: "privado" | "canal"
  */
-export async function atender({ clave, texto, persona, equipoSlack, hoy, esAudio, audios = [], lugar, autonomo = false, esDirector = false, slackId = "", buscarCanales = null, ventasCanal = null, fuente = "", cerebro = null, cambiosDocs = null, soporte = false, correrHabilidad = null, contextoSlack = "", exigeConsulta = false, capturas = [], automatico = "" }) {
+export async function atender({ clave, texto, persona, equipoSlack, hoy, esAudio, audios = [], lugar, autonomo = false, esDirector = false, slackId = "", buscarCanales = null, ventasCanal = null, fuente = "", cerebro = null, cambiosDocs = null, soporte = false, correrHabilidad = null, contextoSlack = "", exigeConsulta = false, capturas = [], automatico = "", sobreTareas = [] }) {
+  if (sobreTareas.length) texto = `[Te contesta lo que preguntaste en este hilo sobre ${sobreTareas.length > 1 ? "las tareas que YA creaste" : "la tarea que YA creaste"}: ${sobreTareas.map((t) => `«${t.nombre}» (id ${t.id})`).join(", ")}. Completá eso con editar_tarea; no crees otra. Si pide algo distinto, atendelo normal]\n${texto}`;
   const codigo = new Map(equipoSlack.map((p, i) => [`p${i + 1}`, p.id]));
   const lista = equipoSlack.map((p, i) => `- p${i + 1}: ${p.nombre}${p.puesto ? ` (${p.puesto})` : ""}`).join("\n");
   const base = hayBase() && persona.cuenta ? comoPersona(persona.cuenta.email) : null;
@@ -1104,8 +1150,9 @@ export async function atender({ clave, texto, persona, equipoSlack, hoy, esAudio
   const directo = autonomo && config.escribeERP && base;
 
   const contexto = `Hoy: ${calendario(hoy)}
-Te escribe: ${persona.nombre}${!hayBase() ? " (la base del ERP todavía no está conectada: no podés leer datos de nadie, sólo proponer tareas)" : persona.cuenta ? ` (cuenta del ERP: ${persona.cuenta.rol})` : " (sin cuenta en el ERP: no podés leer ni escribir datos a su nombre)"}
-Dónde: ${lugar === "canal" ? "en un canal de Slack (lo ven otras personas)" : "por mensaje privado"}
+Ahora son las ${horaAR()} en Argentina
+Te escribe: ${persona.nombre}${!hayBase() ? " (la base del ERP todavía no está conectada: no podés leer datos de nadie, sólo proponer tareas)" : persona.cuenta ? ` (cuenta del ERP: ${persona.cuenta.rol})` : persona.baseCaida ? " (el ERP no está respondiendo ahora mismo, por una falla nuestra: si lo que pide lo necesita, decíselo y que pruebe en un rato; no le digas que no tiene cuenta)" : " (sin cuenta en el ERP: no podés leer ni escribir datos a su nombre)"}
+Dónde: ${lugar === "canal" ? "en un canal de Slack (lo ven otras personas; si para contestar usás algo que no es de tareas —números, agendas, otros canales, contratos—, el sistema le manda esa respuesta sólo a quien preguntó: contestale completo)" : "por mensaje privado"}
 ${config.escribeERP ? "" : "Escribir en el ERP: todavía NO habilitado (sección de tareas sin publicar).\n"}Equipo de Slack (código: nombre y puesto), para proponer tareas:
 ${lista}
 ${tablas ? `Tablas del ERP: ${tablas}` : ""}
@@ -1125,7 +1172,7 @@ ${contextoSlack}${automatico ? `\nEste mensaje lo mandás vos sola: tu respuesta
   }
   const ctx = { base, correrHabilidad, usadas: [], propuestas: [], borrados: [], tablas: new Set(), cambios: [], archivos: [], nombre: persona.nombre, miembroId, slackId, esDirector, mail: persona.mail,
     codigo, equipoSlack, autonomo: Boolean(directo), esAudio, audios, fuente: fuente || (lugar === "canal" ? "canal" : "privado"), capturas,
-    buscarCanales: esDirector ? buscarCanales : null, ventasCanal: esDirector ? ventasCanal : null, cerebro, cambiosDocs };
+    buscarCanales: esDirector ? buscarCanales : null, ventasCanal: esDirector ? ventasCanal : null, cerebro, cambiosDocs, sobreTareas };
   const todas = [...HERRAMIENTAS.filter((h) => !(directo && h.name === "proponer_tareas")), ...MEMORIA, ...RECORDATORIOS, ...FEEDBACK, ...(esDirector ? FEEDBACK_DIRECCION : []), AGENDA, ...AGENDAR, ...(esDirector ? [...APRENDER, ...CONTRATOS] : []), ...(base && cerebro ? HERR_CEREBRO : []),
     ...(base && cambiosDocs ? [HERR_BUSCAR_EXACTO, HERR_CAMBIOS] : []),
     ...(directo ? [CREAR_TAREAS] : []), ...(esDirector && buscarCanales ? [BUSCAR_CANALES] : []), ...(esDirector && ventasCanal ? [VENTAS_CANAL, PREPARAR_VENTA] : []), ...(base ? [CONTRATO_CLIENTE] : [])];
@@ -1140,6 +1187,7 @@ ${contextoSlack}${automatico ? `\nEste mensaje lo mandás vos sola: tu respuesta
   const usar = async (nombre, entrada) => {
     let res;
     try { res = await ejecutar(nombre, entrada ?? {}, ctx); } catch (e) { res = { error: e.message }; }
+    if (persona.baseCaida && /no tiene cuenta/.test(res?.error ?? "")) res = { error: "El ERP no está respondiendo en este momento: probar de nuevo en unos minutos." };
     ctx.usadas.push(`${nombre}${res?.error ? " (error)" : ""}`);
     return res;
   };
@@ -1164,6 +1212,7 @@ ${contextoSlack}${automatico ? `\nEste mensaje lo mandás vos sola: tu respuesta
       } while (controlar(final));
     } catch (e) {
       console.log(`Charla: la suscripción falló (${String(e.message).slice(0, 200)}); sigo por la API${e.hechas?.length ? `, con ${e.hechas.length} herramienta(s) ya usada(s)` : ""}.`);
+      avisarFalla("suscripcion", `la suscripción de Claude está fallando y estoy usando la API paga: ${String(e.message).slice(0, 160)}`);
       mensajes.push(...comoMensajes(e.hechas ?? []));
       final = "";
     }
@@ -1176,7 +1225,13 @@ ${contextoSlack}${automatico ? `\nEste mensaje lo mandás vos sola: tu respuesta
       tools: herramientas,
       output_config: { effort: "medium" },
       messages: mensajes,
+    }).catch((e) => {
+      /* Si ya hizo algo, «probá de nuevo» lo repetiría: se guarda lo hecho y se lo dice. */
+      if (!ctx.cambios.length || automatico || soporte) throw e;
+      avisarFalla("sin-modelo", `me quedé sin Claude en medio de una respuesta a ${persona.nombre} (ya había hecho: ${ctx.cambios.join(", ")}): ${String(e.message).slice(0, 160)}`);
+      return null;
     });
+    if (!r) { final = "uy, me trabé a mitad de camino 🙈\nalgo de lo que me pediste ya quedó hecho, así que no me lo mandes de nuevo entero\nen un ratito preguntame cómo quedó y sigo desde ahí"; break; }
     uso.input_tokens += r.usage?.input_tokens ?? 0;
     uso.output_tokens += r.usage?.output_tokens ?? 0;
     uso.cache_read_input_tokens += r.usage?.cache_read_input_tokens ?? 0;
@@ -1212,11 +1267,13 @@ ${contextoSlack}${automatico ? `\nEste mensaje lo mandás vos sola: tu respuesta
   /* «@p3» → la mención de Slack. */
   /* Lo que va debajo de «avisale a X:» es el mensaje literal para que Manu lo mande: no se retoca (tiene que poder
      parecerse a como escribe él, mayúsculas y signos incluidos). */
-  const texto0 = (automatico || soporte ? soloElMensaje(final) : final) || "listo";
+  const texto0 = ((automatico || soporte || /<mensaje>/i.test(final) ? soloElMensaje(final) : final) || "listo").replace(/\s*\(p\d{1,2}\)/gi, "");
   const corte = config.nivel < 2 ? texto0.search(/^\s*[*_>]*\s*avisale\s+a\s+[^:\n]{1,60}:/im) : -1;
   /* Y sin @: es un mensaje para que Manu lo mande por privado, va el nombre. */
   const sinArroba = (t) => t.replace(/<?@(p\d+)>?/gi, (m, c) => equipoSlack.find((p) => p.id === codigo.get(c.toLowerCase()))?.nombre.split(" ")[0] ?? m);
   const retocado = corte >= 0 ? `${humanizar(texto0.slice(0, corte), nombres, { sinCheInicial: true })}${sinArroba(texto0.slice(corte))}` : humanizar(texto0, nombres, { sinCheInicial: true });
   const conMenciones = retocado.replace(/@(p\d+)\b/gi, (m, c) => (codigo.get(c.toLowerCase()) ? `<@${codigo.get(c.toLowerCase())}>` : m));
-  return { texto: conMenciones, propuestas: soporte ? [] : propuestas, borrados: soporte ? [] : ctx.borrados, tablas: [...ctx.tablas], cambios: ctx.cambios, archivos: ctx.archivos, usadas: ctx.usadas, uso };
+  /* «@Ana Pérez» escrito así no le avisa a nadie. */
+  const conNombres = corte >= 0 ? conMenciones : equipoSlack.reduce((t, p) => (/\s/.test(p.nombre ?? "") ? t.replaceAll(`@${p.nombre}`, `<@${p.id}>`) : t), conMenciones);
+  return { texto: conNombres, propuestas: soporte ? [] : propuestas, borrados: soporte ? [] : ctx.borrados, tablas: [...ctx.tablas], cambios: ctx.cambios, archivos: ctx.archivos, usadas: ctx.usadas, uso };
 }

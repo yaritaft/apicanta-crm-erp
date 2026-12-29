@@ -93,7 +93,7 @@ export async function crearTarea(yo, t) {
     const id = await miembroPorMail(yo, mail);
     if (id && !responsables.includes(id)) responsables.push(id);
   }
-  const id = nuevoIdTarea();
+  const id = t.id || nuevoIdTarea(); // con id propio se puede reintentar sin duplicarla
   const fila = {
     id,
     proyectoId: t.proyectoId || config.proyectoPorDefecto,
@@ -113,7 +113,7 @@ export async function crearTarea(yo, t) {
   if (!fila.nombre) return { error: "la tarea no tiene nombre" };
   if (t.audios?.length) fila.adjuntos = await adjuntarAudios(id, t.audios, t.subidoPor ?? "");
   const r = await yo.pedir("tareas", { method: "POST", body: fila, prefer: "return=minimal" });
-  if (!r.ok) {
+  if (!r.ok && !(t.id && r.status === 409)) {
     if (fila.adjuntos?.length) await borrarArchivosDeTarea(id).catch(() => {});
     return { error: `la base no la aceptó (HTTP ${r.status})` };
   }
