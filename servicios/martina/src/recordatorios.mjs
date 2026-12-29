@@ -50,6 +50,7 @@ export async function programar({ para, paraNombre, texto, dia, hora, repetir = 
   if (!hayBase()) return { error: "La base no está conectada: no puedo guardar recordatorios." };
   const fila = { para, paraNombre, texto: String(texto).trim().slice(0, 1000), proximo: instanteAR(dia, hora), repetir,
     hasta: repetir === "no" ? null : hasta, tareaId: tareaId || null, creadoPor };
+  if (process.env.MARTINA_ENSAYO === "1") return { ok: true, ensayo: true, primero: `${dia} ${hora}` };
   const [r] = await rest("martina_recordatorios", { method: "POST", body: fila, prefer: "return=representation" });
   return { ok: true, id: r.id, primero: `${dia} ${hora}`, repetir, hasta: fila.hasta };
 }

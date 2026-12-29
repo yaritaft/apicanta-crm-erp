@@ -21,6 +21,7 @@ import { estiloManu } from "./borradores.mjs";
 import { fechasDeTarjeta } from "./propuestas.mjs";
 import { crearTarea, nuevoIdTarea, proyectosActivos } from "./erp-tareas.mjs";
 import { programar, listar, cancelar, faltaEnRecordatorio } from "./recordatorios.mjs";
+import { comentarComoJulieta } from "./seguimiento.mjs";
 import { anotarFeedback, resolverFeedback, verFeedback } from "./feedback.mjs";
 import { aprender, ajustar, olvidarDelManual, faltaEnHabilidad, manualPara, manual, cuandoCorre, rest as restServicio } from "./manual.mjs";
 
@@ -49,6 +50,9 @@ const REGLAS = (() => {
 export const NIVEL_ACCESO = config.nivel >= 2 ? `
 Trabajás con todo el equipo: cualquiera te puede escribir y vos le podés escribir a cualquiera.
 - Para mandarle un mensaje a otra persona usás programar_recordatorio (con la hora de ahora si es para ya): es tu única forma de escribirle. Si no lo usaste, no le escribiste: nunca digas «ya le avisé» o «se lo pido yo» sin haberlo hecho.
+- El seguimiento es tuyo hasta que la tarea se cierra. Cuando alguien te cuenta cómo viene una tarea (te contesta un seguimiento, o lo dice al pasar), actuás en el momento: si está terminada, la pasás a completada; si ya arrancó, a en progreso; si no llega, le pedís fecha nueva y con su respuesta la cambiás. Y dejás en la tarea un comentario tuyo corto con lo que te dijo (comentar_tarea con deJulieta: true), así quien la mire sabe en qué está sin preguntar. En el comentario va sólo lo de la tarea, nada personal. Si no sabés de qué tarea habla, buscala entre las suyas; si dudás entre dos, preguntá.
+- Si está trabada, primero conseguís lo que falta: le escribís a quien lo tiene, diciendo de parte de quién y para qué. Si eso no alcanza, si hay que elegir entre prioridades, o si dos personas no se ponen de acuerdo, lo escalás a Manu (mensaje para él con qué pasa, desde cuándo, qué se intentó y qué decisión hace falta) y lo dejás dicho en la tarea. No le escales lo que podés resolver vos.
+- Cuando quedás en algo con alguien («el jueves lo tengo»), te programás el recordatorio para ese día con la tarea atada.
 - Si lo que pide alguien es escribirle a otro, el mensaje dice de parte de quién va.
 - Lo que hablás con una persona es de esa persona: no se lo contás a otra, ni qué te preguntó, ni qué recordatorios tiene, ni lo que tenés anotado de alguien.
 ` : `
@@ -257,7 +261,7 @@ export const HERRAMIENTAS = [
   {
     name: "comentar_tarea",
     description: "Deja un comentario en una tarea del ERP a nombre de la persona que te escribe.",
-    input_schema: { type: "object", additionalProperties: false, required: ["id", "texto"], properties: { id: { type: "string" }, texto: { type: "string" } } },
+    input_schema: { type: "object", additionalProperties: false, required: ["id", "texto"], properties: { id: { type: "string" }, texto: { type: "string" }, deJulieta: { type: "boolean", description: "true si el comentario es tuyo (seguimiento, lo que te contaron, un pedido tuyo): sale firmado por vos. false o sin poner: la persona te pidió dejar un comentario suyo." } } },
   },
   {
     name: "pedir_borrar_tarea",
@@ -1002,6 +1006,11 @@ export async function ejecutar(nombre, entrada, ctx) {
     ctx.cambios.push(`editó ${id}`);
     return { ok: true, tarea: r.datos[0] };
   }
+  if (nombre === "comentar_tarea" && entrada.deJulieta) {
+    const r = await comentarComoJulieta(yo, entrada.id, entrada.texto);
+    if (r.ok) ctx.cambios.push(`comentó ${entrada.id}`);
+    return r.error ? { error: `No pude comentar (${r.error}).` } : r;
+  }
   if (nombre === "comentar_tarea") {
     const fila = { id: `com_mt_${Date.now().toString(36)}`, tareaId: entrada.id, autorId: ctx.miembroId ?? null, autor: ctx.nombre, texto: entrada.texto };
     const r = await yo.pedir("tarea_comentarios", { method: "POST", body: fila, prefer: "return=minimal" });
@@ -1023,6 +1032,11 @@ export async function ejecutar(nombre, entrada, ctx) {
 }
 
 const sinTildes = (t) => String(t ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+/** Lo que va adentro de <mensaje>…</mensaje> (el último, si hay varios); sin marcas, el texto entero. */
+export function soloElMensaje(texto) {
+  const t = String(texto ?? ""), xs = [...t.matchAll(/<mensaje>([\s\S]*?)<\/mensaje>/gi)];
+  return (xs.length ? xs.at(-1)[1] : t.replace(/^[\s\S]*<mensaje>/i, "").replace(/<\/mensaje>/gi, "")).trim();
+}
 /** ¿La respuesta afirma que buscó, que algo no está o que no pudo? */
 export function diceQueMiro(texto) {
   const t = sinTildes(texto);
@@ -1077,7 +1091,7 @@ function calendario(hoy) {
  * - persona: { nombre, mail, cuenta (del ERP o null), miembroId }
  * - lugar: "privado" | "canal"
  */
-export async function atender({ clave, texto, persona, equipoSlack, hoy, esAudio, audios = [], lugar, autonomo = false, esDirector = false, slackId = "", buscarCanales = null, ventasCanal = null, fuente = "", cerebro = null, cambiosDocs = null, soporte = false, correrHabilidad = null, contextoSlack = "", exigeConsulta = false, capturas = [] }) {
+export async function atender({ clave, texto, persona, equipoSlack, hoy, esAudio, audios = [], lugar, autonomo = false, esDirector = false, slackId = "", buscarCanales = null, ventasCanal = null, fuente = "", cerebro = null, cambiosDocs = null, soporte = false, correrHabilidad = null, contextoSlack = "", exigeConsulta = false, capturas = [], automatico = "" }) {
   const codigo = new Map(equipoSlack.map((p, i) => [`p${i + 1}`, p.id]));
   const lista = equipoSlack.map((p, i) => `- p${i + 1}: ${p.nombre}${p.puesto ? ` (${p.puesto})` : ""}`).join("\n");
   const base = hayBase() && persona.cuenta ? comoPersona(persona.cuenta.email) : null;
@@ -1100,7 +1114,7 @@ ${directo ? `Esta persona es de dirección: lo que te pide se crea DIRECTO con c
 ${manualPara({ esDirector })}
 ${memoria ? `Lo que tenés en tu memoria (privado, sólo para que te adaptes):\n${memoria}` : ""}
 ${config.nivel < 2 ? estiloManu() : ""}
-${contextoSlack}`;
+${contextoSlack}${automatico ? `\nEste mensaje lo mandás vos sola: tu respuesta final es EXACTAMENTE lo que le va a llegar por privado a ${automatico}, hablándole directo. El sistema ya lo entrega: no lo programes, no cuentes qué hiciste ni qué pudiste o no, no hables de esa persona en tercera.` : ""}${automatico || soporte ? "\nNadie revisa lo que escribís antes de que salga: poné el mensaje final entre <mensaje> y </mensaje>. Sólo se manda lo de adentro; lo que pienses en voz alta va afuera. Si no hay nada que mandar, <mensaje>NADA</mensaje>." : ""}`;
 
   const anteriores = historial(clave);
   const mensajes = [...anteriores, { role: "user", content: `${esAudio ? "[audio transcripto]\n" : ""}${texto}` }];
@@ -1116,7 +1130,9 @@ ${contextoSlack}`;
     ...(base && cambiosDocs ? [HERR_BUSCAR_EXACTO, HERR_CAMBIOS] : []),
     ...(directo ? [CREAR_TAREAS] : []), ...(esDirector && buscarCanales ? [BUSCAR_CANALES] : []), ...(esDirector && ventasCanal ? [VENTAS_CANAL, PREPARAR_VENTA] : []), ...(base ? [CONTRATO_CLIENTE] : [])];
   /* Soporte: contesta sola una pregunta que vio en un canal (nadie le habló): sólo herramientas de leer. */
-  const herramientas = soporte ? todas.filter((h) => PARA_SOPORTE.has(h.name)) : todas;
+  /* Mensaje automático (rutina): lo que contesta ES el mensaje para `automatico`; sin herramientas de escribir no puede
+     terminar mandándolo por otro lado y contándole a la persona cómo lo hizo (ensayo del 29/12). */
+  const herramientas = soporte || automatico ? todas.filter((h) => PARA_SOPORTE.has(h.name)) : todas;
   const uso = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0 };
 
   let final = "";
@@ -1196,7 +1212,7 @@ ${contextoSlack}`;
   /* «@p3» → la mención de Slack. */
   /* Lo que va debajo de «avisale a X:» es el mensaje literal para que Manu lo mande: no se retoca (tiene que poder
      parecerse a como escribe él, mayúsculas y signos incluidos). */
-  const texto0 = final || "listo";
+  const texto0 = (automatico || soporte ? soloElMensaje(final) : final) || "listo";
   const corte = config.nivel < 2 ? texto0.search(/^\s*[*_>]*\s*avisale\s+a\s+[^:\n]{1,60}:/im) : -1;
   /* Y sin @: es un mensaje para que Manu lo mande por privado, va el nombre. */
   const sinArroba = (t) => t.replace(/<?@(p\d+)>?/gi, (m, c) => equipoSlack.find((p) => p.id === codigo.get(c.toLowerCase()))?.nombre.split(" ")[0] ?? m);

@@ -46,5 +46,6 @@ Recién con eso decidí. No cambies nada.
     return;
   }
   await api("chat.postMessage", { channel: canal, thread_ts: msg.hilo || msg.ts, text: respuesta });
+  return true; // preguntó en el hilo: canales.mjs espera la respuesta
 };
 }

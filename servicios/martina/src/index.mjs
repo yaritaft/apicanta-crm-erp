@@ -467,6 +467,7 @@ conectar(async (sobre) => {
         manualVivo.alMensajeDeCanal(await nombreDeCanal(ev.channel), ev, autor).catch((e) => log(`Manual: ${e.message}`));
       }
     }
+    if (ev.type === "message" && ["channel", "group"].includes(ev.channel_type) && ev.user !== yo.user_id && canales.leContesta(ev)) { await atenderMensaje(ev); return; }
     const enCanalManu = Boolean(config.canalManu) && ev.channel === config.canalManu;
     if (ev.type === "app_mention" || (ev.type === "message" && (ev.channel_type === "im" || enCanalManu))) await atenderMensaje(ev);
   } else if (sobre.type === "interactive" && sobre.payload?.type === "block_actions") {

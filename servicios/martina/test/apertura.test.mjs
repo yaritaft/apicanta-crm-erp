@@ -48,8 +48,10 @@ const conf = (env) => JSON.parse(execFileSync(process.execPath, ["--input-type=m
   { env: { PATH: process.env.PATH, NODE_TEST_CONTEXT: "child", MARTINA_SOLO: "a@x.test,b@x.test", MARTINA_INFORMES: "a@x.test", ...env } }).toString());
 test("antes de la hora sigue en prueba; después abre y conserva quién audita", () => {
   const antes = conf({ MARTINA_ABRE: "2999-01-01T11:00:00-03:00" }), despues = conf({ MARTINA_ABRE: "2020-01-01T11:00:00-03:00" });
-  assert.deepEqual([antes.a, antes.n, antes.s.length], [false, 1, 2]);
-  assert.deepEqual([despues.a, despues.n, despues.s, despues.r, despues.v, despues.c, despues.i], [true, 2, [], "a@x.test", "prueba", false, ["a@x.test"]]);
+  assert.deepEqual([antes.a, antes.n, antes.s.length, antes.v, antes.c], [false, 1, 2, "prueba", false]);
+  const freno = conf({ MARTINA_ABRE: "2020-01-01T11:00:00-03:00", MARTINA_CANALES: "prueba", MARTINA_VERIFICAR: "prueba" });
+  assert.deepEqual([freno.a, freno.v, freno.c], [true, "prueba", false]);
+  assert.deepEqual([despues.a, despues.n, despues.s, despues.r, despues.v, despues.c, despues.i], [true, 2, [], "a@x.test", "si", true, ["a@x.test"]]);
   assert.equal(conf({}).a, false);
 });
 test("el feedback avisa aunque la base no ande, y no acepta uno vacío", async () => {
