@@ -21,6 +21,7 @@ import { estiloManu } from "./borradores.mjs";
 import { fechasDeTarjeta } from "./propuestas.mjs";
 import { crearTarea, nuevoIdTarea, proyectosActivos } from "./erp-tareas.mjs";
 import { programar, listar, cancelar, faltaEnRecordatorio } from "./recordatorios.mjs";
+import { anotarFeedback, resolverFeedback, verFeedback } from "./feedback.mjs";
 import { aprender, ajustar, olvidarDelManual, faltaEnHabilidad, manualPara, manual, cuandoCorre, rest as restServicio } from "./manual.mjs";
 
 /* Cada vuelta de la charla: con la suscripción de Claude si está, si no por la API (motor-charla.mjs). */
@@ -45,7 +46,12 @@ const REGLAS = (() => {
 })();
 
 /* Nivel 1 de acceso: no le escribe a nadie más que a Manu (y a Juan); lo demás se lo recuerda a Manu. */
-export const NIVEL_ACCESO = config.nivel >= 2 ? "" : `
+export const NIVEL_ACCESO = config.nivel >= 2 ? `
+Trabajás con todo el equipo: cualquiera te puede escribir y vos le podés escribir a cualquiera.
+- Para mandarle un mensaje a otra persona usás programar_recordatorio (con la hora de ahora si es para ya): es tu única forma de escribirle. Si no lo usaste, no le escribiste: nunca digas «ya le avisé» o «se lo pido yo» sin haberlo hecho.
+- Si lo que pide alguien es escribirle a otro, el mensaje dice de parte de quién va.
+- Lo que hablás con una persona es de esa persona: no se lo contás a otra, ni qué te preguntó, ni qué recordatorios tiene, ni lo que tenés anotado de alguien.
+` : `
 Nivel 1 de acceso (Juan, 10/12: «lo vamos abriendo de a poco»): por ahora trabajás sólo con Manu, Juan (que te audita) y Yari (el CEO), si te habla. A nadie más le escribís: ni por privado, ni en canales, ni lo mencionás con @ para que le llegue, ni en comentarios de tareas del ERP. Lo que haya que decirle a otra persona se lo pasás a Manu y él lo manda:
 - Formato: una línea «avisale a Dante:» y abajo los mensajes que le mandarías vos (sin @, con su nombre), LITERAL, tal cual le llegarían a Dante: sin comillas, sin «el mensaje sería», sin explicar nada adentro. Cada línea es un mensaje de Slack aparte, así que si vos se lo mandarías en tres mensajes, son tres líneas. Manu los copia y los manda como están, así que tienen que estar listos para mandar sin tocar nada, con tu tono y tu forma de empujar (no lo escribas como si fuera de Manu ni lo suavices).
 - El «avisale a X:» y sus mensajes van AL FINAL de tu respuesta: lo que le quieras decir a Manu va antes. Todo lo que está debajo de «avisale a X:» es para X. Si son dos personas, un «avisale a» para cada una, uno abajo del otro.
@@ -495,6 +501,28 @@ const MEMORIA = [
   },
 ];
 
+/* Lo que el equipo dice de cómo funciona ella (feedback.mjs). */
+const FEEDBACK = [{
+  name: "anotar_feedback",
+  description: "Le pasa a Juan Cruz lo que alguien dice de cómo funcionás VOS, Julieta: que te equivocaste, que algo no anduvo, una idea para mejorarte o algo que salió bien. Usala cada vez que te lo digan, aunque sea al pasar o enojado, sin que te pidan anotarlo. Si te corrigen un error tuyo, primero lo arreglás y además lo anotás. No es para feedback sobre otras personas, el ERP o el trabajo. Las capturas que mandó van solas.",
+  input_schema: {
+    type: "object", additionalProperties: false, required: ["tipo", "texto"],
+    properties: {
+      tipo: { type: "string", enum: ["falla", "idea", "bien"] },
+      texto: { type: "string", description: "Lo que dijo, con sus palabras." },
+      pidio: { type: "string", description: "Qué te había pedido, si se sabe por la charla." },
+      esperaba: { type: "string", description: "Qué esperaba que hicieras, si se sabe." },
+      de: { type: "string", description: "Sólo si dirección te pasa el feedback de otra persona: su código (p1, p2…)." },
+    },
+  },
+}];
+const FEEDBACK_DIRECCION = [
+  { name: "ver_feedback", description: "El feedback que dio el equipo sobre vos: lo nuevo (por defecto), lo resuelto o todo.",
+    input_schema: { type: "object", additionalProperties: false, properties: { estado: { type: "string", enum: ["nuevo", "resuelto", "todos"] } } } },
+  { name: "resolver_feedback", description: "Marca un feedback como resuelto, con una nota de qué se hizo.",
+    input_schema: { type: "object", additionalProperties: false, required: ["id"], properties: { id: { type: "integer" }, nota: { type: "string" } } } },
+];
+
 /* Sólo con dirección, y sólo de los canales en los que esa persona está. */
 const BUSCAR_CANALES = {
   name: "buscar_en_canales",
@@ -608,13 +636,15 @@ export async function ejecutar(nombre, entrada, ctx) {
   }
   if (nombre === "olvidar") {
     const slackId = ctx.codigo.get(String(entrada.persona ?? "").trim().toLowerCase()) ?? null;
+    if (!ctx.esDirector && slackId !== ctx.slackId) return { error: "Sólo puedo borrar lo que anoté de vos." };
     return { ok: olvidar({ slackId, texto: entrada.texto }) };
   }
   if (nombre === "programar_recordatorio" || nombre === "ver_recordatorios") {
     const quien = String(entrada.para ?? "").trim().toLowerCase();
     const slackId = !quien ? null : quien === "yo" ? ctx.slackId : ctx.codigo.get(quien);
     if (quien && !slackId) return { error: "Decime a quién: código p1, p2… o «yo»." };
-    if (nombre === "ver_recordatorios") return { recordatorios: await listar(slackId) };
+    /* Con todo el equipo adentro, cada uno ve sólo los suyos (los de los demás, sólo dirección). */
+    if (nombre === "ver_recordatorios") return !ctx.esDirector && slackId && slackId !== ctx.slackId ? { error: "Los recordatorios de otra persona no los puedo mostrar." } : { recordatorios: await listar(ctx.esDirector ? slackId : ctx.slackId) };
     const p = ctx.equipoSlack.find((x) => x.id === slackId);
     /* Nivel 1: sólo les escribís a quienes te prueban; al resto se lo pasa Manu. */
     if (config.soloPara.length && !config.soloPara.includes(String(p?.mail ?? "").toLowerCase()))
@@ -627,7 +657,18 @@ export async function ejecutar(nombre, entrada, ctx) {
     if (r.ok) ctx.cambios.push(`programó el recordatorio ${r.id}`);
     return r;
   }
-  if (nombre === "cancelar_recordatorio") return await cancelar(entrada.id);
+  if (nombre === "anotar_feedback") {
+    const id = ctx.esDirector && entrada.de ? ctx.codigo.get(String(entrada.de).trim().toLowerCase()) : null;
+    const p = id ? ctx.equipoSlack.find((x) => x.id === id) : null;
+    const r = await anotarFeedback({ ...entrada, quien: p?.nombre ?? ctx.nombre, email: p?.mail ?? ctx.mail, origen: ctx.fuente || "privado", capturas: ctx.capturas });
+    if (r.ok) ctx.cambios.push("anotó feedback");
+    return r;
+  }
+  if (nombre === "ver_feedback" || nombre === "resolver_feedback") {
+    if (!ctx.esDirector) return { error: "El feedback de todos lo ve dirección." };
+    return nombre === "ver_feedback" ? { feedback: await verFeedback(entrada) } : await resolverFeedback(entrada.id, entrada.nota);
+  }
+  if (nombre === "cancelar_recordatorio") return await cancelar(entrada.id, ctx.esDirector ? null : { slackId: ctx.slackId, nombre: ctx.nombre });
   if (nombre === "correr_habilidad") {
     if (!ctx.esDirector) return { error: "Las habilidades las corre dirección." };
     if (!ctx.correrHabilidad) return { error: "Desde acá no puedo correr habilidades." };
@@ -1000,12 +1041,12 @@ export function diceQueHizo(texto) {
     || /\b(el (lunes|martes|miercoles|jueves|viernes|sabado|domingo)|manana|mas tarde|despues) te (aviso|escribo|pregunto|recuerdo)\b/.test(t);
 }
 /** Las que sólo miran: usar una de éstas no prueba que haya hecho un cambio. */
-const SOLO_MIRAN = new Set([...PARA_SOPORTE, "ver_recordatorios", "ver_aprendido", "buscar_eventos", "estado_calendarios", "buscar_en_canales", "ventas_canal_vs_erp"]);
+const SOLO_MIRAN = new Set([...PARA_SOPORTE, "ver_recordatorios", "ver_aprendido", "ver_feedback", "buscar_eventos", "estado_calendarios", "buscar_en_canales", "ventas_canal_vs_erp"]);
 export function faltoUsar(respuesta, usadas, { exigeConsulta = false, puedeEscribir = true } = {}) {
   if (!usadas.length && (exigeConsulta || diceQueMiro(respuesta))) return true;
   return puedeEscribir && diceQueHizo(respuesta) && !usadas.some((u) => !SOLO_MIRAN.has(u.replace(" (error)", "")));
 }
-const CONTROL = `[Control automático, no lo escribió la persona] Ese mensaje NO se mandó: decís que buscaste, que hiciste un cambio o que algo no se pudo, y en este mensaje no usaste la herramienta que hace falta. Las herramientas funcionan. Usala ahora (por ejemplo: consultar la tarea y pasarla a completada, o programar el recordatorio si prometés preguntar o avisar otro día) y contestá con lo que devuelva. Si de verdad no hace falta ninguna (lo que decís ya salió de un resultado de más arriba, o es un borrador para otra persona), escribí de nuevo el mensaje. No menciones este control.`;
+const CONTROL = `[Control automático, no lo escribió la persona] Ese mensaje NO se mandó: decís que buscaste, que hiciste un cambio o que algo no se pudo, y en este mensaje no usaste la herramienta que hace falta. Las herramientas funcionan. Usala ahora (por ejemplo: consultar la tarea y pasarla a completada, o programar el recordatorio si prometés preguntar o avisar otro día) y contestá con lo que devuelva. Si de verdad no hace falta ninguna (lo que decís ya salió de un resultado de más arriba, o es un borrador para otra persona), escribí de nuevo el mensaje. La persona NO vio el mensaje anterior: tu respuesta tiene que ser completa y entenderse sola (nada de «lo que te dije» ni de contar si buscaste o no). No menciones este control.`;
 
 /** Una conversación por hilo, para que se acuerde de lo que se habló (2 h, 30 mensajes). */
 const charlas = new Map();
@@ -1036,14 +1077,15 @@ function calendario(hoy) {
  * - persona: { nombre, mail, cuenta (del ERP o null), miembroId }
  * - lugar: "privado" | "canal"
  */
-export async function atender({ clave, texto, persona, equipoSlack, hoy, esAudio, audios = [], lugar, autonomo = false, esDirector = false, slackId = "", buscarCanales = null, ventasCanal = null, fuente = "", cerebro = null, cambiosDocs = null, soporte = false, correrHabilidad = null, contextoSlack = "", exigeConsulta = false }) {
+export async function atender({ clave, texto, persona, equipoSlack, hoy, esAudio, audios = [], lugar, autonomo = false, esDirector = false, slackId = "", buscarCanales = null, ventasCanal = null, fuente = "", cerebro = null, cambiosDocs = null, soporte = false, correrHabilidad = null, contextoSlack = "", exigeConsulta = false, capturas = [] }) {
   const codigo = new Map(equipoSlack.map((p, i) => [`p${i + 1}`, p.id]));
   const lista = equipoSlack.map((p, i) => `- p${i + 1}: ${p.nombre}${p.puesto ? ` (${p.puesto})` : ""}`).join("\n");
   const base = hayBase() && persona.cuenta ? comoPersona(persona.cuenta.email) : null;
   const tablas = base ? Object.keys(await catalogoDeTablas(persona.cuenta.email).catch(() => ({}))).join(", ") : "";
   const proyectos = base && config.escribeERP ? await proyectosActivos(base).catch(() => []) : [];
   /* La memoria de quien escribe y de quien se nombra en el mensaje. */
-  const nombrados = equipoSlack.filter((p) => p.id === slackId || texto.toLowerCase().includes(p.nombre.split(" ")[0].toLowerCase())).map((p) => p.id);
+  /* Lo anotado de otra persona sólo entra cuando habla dirección: a los demás, sólo lo suyo. */
+  const nombrados = equipoSlack.filter((p) => p.id === slackId || esDirector && texto.toLowerCase().includes(p.nombre.split(" ")[0].toLowerCase())).map((p) => p.id);
   const memoria = memoriaPara({ slackIds: nombrados, quienEscribe: slackId, conDecisiones: esDirector });
   const directo = autonomo && config.escribeERP && base;
 
@@ -1068,9 +1110,9 @@ ${contextoSlack}`;
     miembroId = a?.ok ? a.datos?.miembroId ?? null : null;
   }
   const ctx = { base, correrHabilidad, usadas: [], propuestas: [], borrados: [], tablas: new Set(), cambios: [], archivos: [], nombre: persona.nombre, miembroId, slackId, esDirector, mail: persona.mail,
-    codigo, equipoSlack, autonomo: Boolean(directo), esAudio, audios, fuente: fuente || (lugar === "canal" ? "canal" : "privado"),
+    codigo, equipoSlack, autonomo: Boolean(directo), esAudio, audios, fuente: fuente || (lugar === "canal" ? "canal" : "privado"), capturas,
     buscarCanales: esDirector ? buscarCanales : null, ventasCanal: esDirector ? ventasCanal : null, cerebro, cambiosDocs };
-  const todas = [...HERRAMIENTAS.filter((h) => !(directo && h.name === "proponer_tareas")), ...MEMORIA, ...RECORDATORIOS, AGENDA, ...AGENDAR, ...(esDirector ? [...APRENDER, ...CONTRATOS] : []), ...(base && cerebro ? HERR_CEREBRO : []),
+  const todas = [...HERRAMIENTAS.filter((h) => !(directo && h.name === "proponer_tareas")), ...MEMORIA, ...RECORDATORIOS, ...FEEDBACK, ...(esDirector ? FEEDBACK_DIRECCION : []), AGENDA, ...AGENDAR, ...(esDirector ? [...APRENDER, ...CONTRATOS] : []), ...(base && cerebro ? HERR_CEREBRO : []),
     ...(base && cambiosDocs ? [HERR_BUSCAR_EXACTO, HERR_CAMBIOS] : []),
     ...(directo ? [CREAR_TAREAS] : []), ...(esDirector && buscarCanales ? [BUSCAR_CANALES] : []), ...(esDirector && ventasCanal ? [VENTAS_CANAL, PREPARAR_VENTA] : []), ...(base ? [CONTRATO_CLIENTE] : [])];
   /* Soporte: contesta sola una pregunta que vio en un canal (nadie le habló): sólo herramientas de leer. */

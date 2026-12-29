@@ -38,12 +38,18 @@ const env = EN_PRUEBA
   ? { ...process.env, SUPABASE_URL: "", NEXT_PUBLIC_SUPABASE_URL: "", SUPABASE_SERVICE_ROLE_KEY: "", SLACK_BOT_TOKEN: "", SLACK_APP_TOKEN: "" }
   : { ...leerEnv(archivoEnv), ...process.env };
 
+/* Apertura a todo el equipo (apertura.mjs): desde MARTINA_ABRE deja de estar en prueba y pasa a nivel 2. */
+const abreEn = Date.parse(env.MARTINA_ABRE ?? "") || 0;
+const abierta = abreEn > 0 && Date.now() >= abreEn;
+const probadores = (env.MARTINA_SOLO ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+
 export const config = {
+  abreEn, abierta, probadores,
   slackApp: env.SLACK_APP_TOKEN ?? "",
   slackBot: env.SLACK_BOT_TOKEN ?? "",
   /* Mientras se prueba, Julieta sólo le contesta a estas personas (mails de Slack, separados por coma).
      Vacío = le contesta a cualquiera del Slack. */
-  soloPara: (env.MARTINA_SOLO ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean),
+  soloPara: abierta ? [] : probadores,
   /* Quiénes reciben los informes de prueba (canales, reuniones): por defecto los mismos de MARTINA_SOLO. Así se puede
      sumar a alguien para que hable con ella (Yari, 10/12) sin que le lleguen los informes. */
   informesPara: (env.MARTINA_INFORMES ?? env.MARTINA_SOLO ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean),
@@ -74,11 +80,13 @@ export const config = {
      ffmpeg (atempo: más rápido sin cambiar el tono). Juan eligió 1,18 de oído (opción A). */
   vozVelocidad: Math.min(1.4, Math.max(0.8, Number(env.MARTINA_VOZ_VELOCIDAD || 1.18))),
   rutinaHora: Number(env.MARTINA_RUTINA_HORA || 9),
-  rutinaComo: (env.MARTINA_RUTINA_COMO || "").toLowerCase(),
+  rutinaComo: (env.MARTINA_RUTINA_COMO || probadores[0] || "").toLowerCase(),
+  /* Días (AAAA-MM-DD, separados por coma) sin rutina: feriados. Nadie quiere que lo persigan el 1 de enero. */
+  sinRutina: (env.MARTINA_SIN_RUTINA ?? "2027-01-01").split(",").map((s) => s.trim()).filter(Boolean),
   cooMail: (env.MARTINA_COO || "").toLowerCase(),
   /* Nivel de acceso (Juan, 10/12: «vamos abriéndolo de forma granular»). 1: sólo habla con quienes la prueban; a los demás
      les habla Manu, ella le recuerda a quién y qué. 2: ya les escribe ella. */
-  nivel: Math.max(1, Math.min(2, Number(env.MARTINA_NIVEL || 1))),
+  nivel: abierta ? 2 : Math.max(1, Math.min(2, Number(env.MARTINA_NIVEL || 1))),
   /* El canal privado con Manu (#test-julieta, Juan 10/12): ahí le escribe lo de la rutina y los recordatorios, y Juan
      audita y corrige. Le contesta todo lo que se escriba ahí, sin hace falta mencionarla, como en un privado. */
   canalManu: (env.MARTINA_CANAL_MANU || "").trim(),
@@ -95,6 +103,9 @@ export const config = {
   /* El modelo chico que lee los canales y las reuniones en segundo plano (barato: corre todo el día). */
   vigiaModelo: env.MARTINA_VIGIA_MODELO || "claude-haiku-5-5",
   leerCanales: env.MARTINA_LEER_CANALES !== "0",
+  /* Lo que hace sola en los canales sin que nadie la llame (contestar, cerrar y crear tareas): "si" lo hace; si no, sigue
+     en prueba y le cuenta a Juan qué habría hecho, aunque ya esté abierta para charlar con todos. */
+  canalesSola: env.MARTINA_CANALES === "si",
   /* Chequear contra la app lo que se afirma en los canales (11/12, como hizo Lili con el teléfono de una venta):
      "prueba" (por defecto) = se lo cuenta sólo a quienes reciben los informes; "si" = pregunta en el hilo; "no" = apagado. */
   verificar: ["si", "no"].includes(env.MARTINA_VERIFICAR) ? env.MARTINA_VERIFICAR : "prueba",

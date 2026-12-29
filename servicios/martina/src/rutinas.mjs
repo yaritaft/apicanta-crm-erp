@@ -107,7 +107,7 @@ export function crearRutinas({ api, elEquipo, log }) {
       else if (ahora.hora >= config.seguimientoHora && estado.ultimaTarde !== ahora.fecha && estado.ultima === ahora.fecha) tipo = "tarde";
       else return null;
     }
-    if (!forzar && ahora.finde) return null;
+    if (!forzar && (ahora.finde || config.sinRutina.includes(ahora.fecha))) return null;
     const semanal = tipo === "semanal" || (tipo === "manana" && ahora.lunes);
     if (!hayBase()) return "sin base";
     corriendo = true;

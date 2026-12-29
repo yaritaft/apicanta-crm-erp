@@ -60,8 +60,13 @@ export async function listar(para) {
   return ((await rest(`martina_recordatorios?${q}`)) ?? []).map((r) => ({ ...r, proximo: `${diaAR(new Date(r.proximo))} ${new Intl.DateTimeFormat("es-AR", { timeZone: config.zona, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(r.proximo))}` }));
 }
 
-export async function cancelar(id) {
+/** `duenio` ({ slackId, nombre }): si viene, sólo apaga los que son para esa persona o los que programó ella. */
+export async function cancelar(id, duenio = null) {
   if (!hayBase()) return { error: "La base no está conectada." };
+  if (duenio) {
+    const [x] = (await rest(`martina_recordatorios?select=para,creadoPor&id=eq.${Number(id)}`)) ?? [];
+    if (!x || (x.para !== duenio.slackId && x.creadoPor !== duenio.nombre)) return { error: "No encontré ese recordatorio entre los tuyos." };
+  }
   const r = await rest(`martina_recordatorios?id=eq.${Number(id)}`, { method: "PATCH", body: { activo: false }, prefer: "return=representation" });
   return r?.length ? { ok: true } : { error: "No encontré ese recordatorio." };
 }

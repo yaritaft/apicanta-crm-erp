@@ -2,7 +2,7 @@
    audios y se los pasa al agente (agente.mjs), que contesta, lee el ERP con los permisos de
    quien escribe y propone tareas con botones. */
 import { config, enLista, faltantes, hoyAR } from "./config.mjs";
-import { api, bajarArchivo, conectar, equipoDeSlack, idDeManu, subirArchivo } from "./slack.mjs";
+import { abrirPrivado, api, bajarArchivo, conectar, equipoDeSlack, idDeManu, subirArchivo } from "./slack.mjs";
 import { iniciarMemoria } from "./memoria.mjs";
 import { contextoDeSlack } from "./contexto-slack.mjs";
 import { crearVerificador } from "./verificar.mjs";
@@ -27,6 +27,8 @@ import { crearQcAnalisis } from "./qc-analisis.mjs";
 import { crearFollowUps } from "./follow-ups.mjs";
 import { adjuntarAudios, borrarArchivosDeTarea } from "./erp-tareas.mjs";
 import { crearNotasDeVoz } from "./notas-de-voz.mjs";
+import { abrir, vigilarApertura } from "./apertura.mjs";
+import { anotarFeedback, iniciarFeedback } from "./feedback.mjs";
 import { bloquesDeTarea, textoPlano, vistaEditar, leerVistaEditar, bloquesBorrar } from "./mensajes.mjs";
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
@@ -160,9 +162,41 @@ async function responderPregunta({ canal, nombreCanal, msg, pregunta, prueba, te
 }
 const legibleCorto = (t) => String(t ?? "").replace(/\n/g, " ").slice(0, 400);
 
+/* Les escribe a quienes reciben los informes (Juan), con capturas si las hay. */
+async function avisarInforme(texto, capturas = []) {
+  const para = (await elEquipo()).filter((g) => config.informesPara.includes(g.mail));
+  if (!para.length) throw new Error("no encuentro en Slack a quien recibe los informes");
+  for (const p of para) {
+    const dm = (await api("conversations.open", { users: p.id })).channel.id;
+    await api("chat.postMessage", { channel: dm, text: texto });
+    for (const c of capturas) await subirArchivo({ canal: dm, nombre: c.name ?? "captura.png", bytes: await bajarArchivo(c.url_private_download ?? c.url_private) }).catch((e) => log(`Feedback: no pude pasar la captura (${e.message})`));
+  }
+}
+iniciarFeedback({ avisar: avisarInforme });
+
+/* Las últimas capturas que mandó cada uno (30 min): suelen venir en un mensaje y la explicación en el siguiente. */
+const capturasDe = new Map();
+function capturasRecientes(user, nuevas) {
+  const vivas = (capturasDe.get(user) ?? []).filter((c) => Date.now() - c.en < 30 * 60_000);
+  capturasDe.set(user, [...vivas, ...nuevas.map((f) => ({ en: Date.now(), f }))].slice(-5));
+  return capturasDe.get(user).map((c) => c.f);
+}
+
+/* Cuántos mensajes está contestando: para no reiniciarse a la hora de abrir en medio de una respuesta. */
+let atendiendo = 0;
+async function atenderMensaje(ev) {
+  atendiendo++;
+  try { await contestarMensaje(ev); } catch (e) {
+    log(`Error contestando un mensaje: ${e.stack ?? e.message}`);
+    const autor = equipo.find((p) => p.id === ev.user);
+    await api("chat.postMessage", { channel: ev.channel, thread_ts: ev.thread_ts ?? ev.ts, text: "uy, me trabé con esto\nya le avisé a Juan Cruz, probá de nuevo en un ratito" }).catch(() => {});
+    await anotarFeedback({ tipo: "falla", texto: `Me trabé contestándole: ${e.message}`, quien: autor?.nombre, email: autor?.mail, origen: "error" }, log);
+  } finally { atendiendo--; }
+}
+
 const verificarDatos = crearVerificador({ api, elEquipo, log, cerebro, cambiosDocs });
 
-async function atenderMensaje(ev) {
+async function contestarMensaje(ev) {
   if (ev.bot_id || ev.user === yo.user_id) return;
   if (ev.subtype && ev.subtype !== "file_share") return;
   /* Dónde lo escribió de verdad: si contestó en un hilo del privado, ese hilo es parte del contexto. */
@@ -192,6 +226,15 @@ async function atenderMensaje(ev) {
     return;
   }
 
+  /* Abierta para todo el equipo = quien tiene cuenta en el ERP. En Slack quedan cuentas de gente que ya no está o de afuera. */
+  if (config.abierta && hayBase()) {
+    const sinCuenta = await cuentaDe(autor?.mail).then((c) => !c, () => false);
+    if (sinCuenta) {
+      await api("chat.postMessage", { channel: ev.channel, thread_ts: ev.thread_ts ?? ev.ts, text: "hola! para que te pueda ayudar necesitás tener cuenta en el ERP\npedísela a Juan Cruz y arrancamos 🫶" });
+      return;
+    }
+  }
+
   const hilo = ev.thread_ts ?? ev.ts;
   await api("reactions.add", { channel: ev.channel, timestamp: ev.ts, name: "eyes" }).catch(() => {});
 
@@ -213,11 +256,19 @@ async function atenderMensaje(ev) {
     }
   }
   if (transcripto) texto = [texto, transcripto].filter(Boolean).join("\n\n");
+  const capturas = (ev.files ?? []).filter((f) => /^image\//.test(f.mimetype ?? ""));
+  const recientes = capturasRecientes(ev.user, capturas);
+  if (!texto && capturas.length) {
+    await api("chat.postMessage", { channel: ev.channel, thread_ts: hilo, text: "me llegó la imagen, pero todavía no sé leer imágenes 🙈\ncontame en palabras qué necesitás\nsi es algo que hice mal, decime qué pasó y se lo paso a Juan Cruz con la captura" });
+    await api("reactions.remove", { channel: ev.channel, timestamp: ev.ts, name: "eyes" }).catch(() => {});
+    return;
+  }
   if (!texto) return;
+  if (capturas.length) texto += `\n\n[Mandó ${capturas.length} imagen(es) que no podés ver; si es feedback sobre vos, a Juan Cruz le llegan solas]`;
 
   /* Para probar las rutinas sin esperar a la mañana: «rutina ya» (sólo quien la está probando). */
   const manual = texto.match(/^(rutina|rutinas|semanal|seguimiento|reuniones|qc|analisis|análisis|archivo|cerebro|notas)\s+(ya|ahora)\W*$/i);
-  if (manual && config.soloPara.includes(autor?.mail ?? "")) {
+  if (manual && config.probadores.includes(autor?.mail ?? "")) {
     const que = manual[1].toLowerCase();
     const r = que === "reuniones" ? await reuniones.correr() : que === "qc" ? await qc.correr() : que === "archivo" ? await archivo.correr() : que === "cerebro" ? await cerebro.correr() : que.startsWith("an") ? await qcAnalisis.correr() : que === "notas" ? await notasDeVoz.correr()
       : await rutinas.correr({ forzar: true, tipo: que === "semanal" ? "semanal" : que === "seguimiento" ? "tarde" : "manana" });
@@ -248,7 +299,7 @@ async function atenderMensaje(ev) {
   const r = await atender({
     clave: `${ev.channel}:${hilo}`, texto, contextoSlack, esAudio: Boolean(transcripto), audios: crudos, lugar, hoy: hoyAR(), equipoSlack: gente,
     slackId: ev.user, autonomo: enLista(config.autonomos, autor), esDirector: enLista(config.directores, autor),
-    buscarCanales: buscarEn(ev.user), ventasCanal: ventasDe(ev.user), cerebro, cambiosDocs, correrHabilidad: (id) => manualVivo.correrAhora(id),
+    buscarCanales: buscarEn(ev.user), ventasCanal: ventasDe(ev.user), cerebro, cambiosDocs, correrHabilidad: (id) => manualVivo.correrAhora(id), capturas: recientes,
     persona: { nombre: autor?.nombre ?? "alguien del equipo", mail: autor?.mail ?? "", cuenta },
   });
   log(`Mensaje de ${autor?.nombre ?? ev.user} (${lugar}): ${r.propuestas.length} propuesta(s), tablas [${r.tablas.join(", ")}]${r.cambios.length ? `, ${r.cambios.join(", ")}` : ""}, herramientas [${r.usadas.join(", ")}]. Tokens: ${r.uso.input_tokens} entrada (${r.uso.cache_read_input_tokens} de caché), ${r.uso.output_tokens} salida.`);
@@ -425,6 +476,9 @@ conectar(async (sobre) => {
   }
 }, log);
 rutinas.arrancar();
+/* La apertura a todo el equipo (apertura.mjs): espera la hora o, si ya abrió, da las bienvenidas. */
+vigilarApertura({ log, ocupada: () => atendiendo > 0 });
+abrir({ log, elEquipo, cuentaDe, abrirPrivado, subir: subirArchivo, avisar: avisarInforme }).catch((e) => log(`Apertura: ${e.message}`));
 canales.arrancar();
 archivoSlack.arrancar();
 /* Lo nuevo que aprendió, se lo cuenta a Manu (una vez), un rato después de arrancar. */
