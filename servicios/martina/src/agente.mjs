@@ -155,8 +155,8 @@ const OPERADORES = ["eq", "neq", "gt", "gte", "lt", "lte", "ilike", "is", "in"];
 export const HERRAMIENTAS = [
   {
     name: "alumnos_por_situacion",
-    description: "Cuántos alumnos hay activos, en reserva, pausados, egresados y de baja, con LA regla de la app (la misma que las pantallas: cruza Follow Up, ventas y cuotas, sin límite de filas). Usala SIEMPRE para cualquier pregunta de alumnos activos, bajas, reservas o egresados, en vez de contar a mano con consultar. Con 'situacion' te lista hasta 50 de esa situación (y 'buscar' filtra por nombre, plan o cohorte).",
-    input_schema: { type: "object", properties: { situacion: { type: "string", enum: ["activo", "reserva", "pausado", "egresado", "baja"] }, buscar: { type: "string" } }, additionalProperties: false },
+    description: "Cuántos alumnos hay activos, en reserva, pausados, egresados, de baja y del equipo (fueron alumnos y ahora trabajan en Apicanta: no son baja, no se los sigue y conservan los accesos), con LA regla de la app (la misma que las pantallas: cruza Follow Up, ventas y cuotas, sin límite de filas). Usala SIEMPRE para cualquier pregunta de alumnos activos, bajas, reservas o egresados, en vez de contar a mano con consultar. Con 'situacion' te lista hasta 50 de esa situación (y 'buscar' filtra por nombre, plan o cohorte).",
+    input_schema: { type: "object", properties: { situacion: { type: "string", enum: ["activo", "reserva", "pausado", "egresado", "baja", "equipo"] }, buscar: { type: "string" } }, additionalProperties: false },
   },
   {
     name: "numeros_erp",
