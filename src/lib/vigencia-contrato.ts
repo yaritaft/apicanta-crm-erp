@@ -75,7 +75,7 @@ export interface DatosDelContrato {
 /** El estado del contrato de un alumno hoy. Una sola regla: la usan la ficha, Clientes, la cartera y Mi panel. */
 export function estadoDelContrato({ situacion, egreso, seg }: DatosDelContrato, hoy: string): EstadoDelContrato {
   const es = (id: IdEstadoContrato, aMano = false): EstadoDelContrato => ({ id, texto: TEXTO_ESTADO_CONTRATO[id], hasta: egreso, aMano });
-  if (situacion === "baja" || situacion === "graduado") return es("finalizado");
+  if (situacion === "baja" || situacion === "graduado" || situacion === "equipo") return es("finalizado");
   if (situacion === "reserva") return es("reserva");
   if (!egreso) return es("sinFecha");
   if (egreso >= hoy) return es("vigente");

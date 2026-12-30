@@ -513,7 +513,7 @@ export interface FilaCliente {
 }
 
 export const ESTADO_ALUMNO_TEXTO: Record<Alumno["estado"], string> = {
-  activo: "Activo", pausado: "Pausado", graduado: "Egresado", baja: "Baja",
+  activo: "Activo", pausado: "Pausado", graduado: "Egresado", baja: "Baja", equipo: "Equipo",
 };
 export const SIN_TESTIMONIO = "Sin testimonio";
 
@@ -773,6 +773,7 @@ export type EscrituraCliente =
 export const OPCIONES_ESTADO_ALUMNO: { valor: Alumno["estado"]; texto: string }[] = [
   { valor: "activo", texto: "Activo" }, { valor: "pausado", texto: "Pausado" },
   { valor: "graduado", texto: "Egresado" }, { valor: "baja", texto: "Baja" },
+  { valor: "equipo", texto: "Equipo" },
 ];
 
 const esDia = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v);

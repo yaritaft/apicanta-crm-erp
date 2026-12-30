@@ -91,8 +91,9 @@ test("en servicio son los activos de la regla única (Liliana, 02/12); el de con
   assert.equal(p.desactualizados, 0, "sólo cuenta reservas viejas: el activo vencido hace rato ya no queda escondido acá");
   assert.equal(p.enOutboarding, 1, "outb: en el Follow Up de Lili ya cerró; el estado del alumno no se toca");
   const todos = p.secciones.filter((s) => s.id !== "renovar").flatMap((s) => nombres(s));
-  assert.ok(!todos.includes("Historico"), "no llena las listas de contacto");
-  assert.ok(nombres(seccion(p, "renovar")).includes("Historico"), "pero aparece para renovar o dar de baja");
+  /* Liliana, 30/12: el contrato vencido no lo saca del seguimiento (pruebas/seguimiento-sin-huecos-30-12.test.ts). */
+  assert.ok(nombres(seccion(p, "contactar")).includes("Historico"), "sigue activo: se lo contacta");
+  assert.ok(nombres(seccion(p, "renovar")).includes("Historico"), "y además aparece para renovar o dar de baja");
   assert.ok(!todos.includes("Egresada"));
   assert.ok(!todos.includes("Outboarding"), "ni en Nuevos ni en ninguna otra lista");
   assert.equal(DIAS_DE_GRACIA, 45);
@@ -100,11 +101,12 @@ test("en servicio son los activos de la regla única (Liliana, 02/12); el de con
 
 test("A contactar hoy: sólo a quien se le venció el seguimiento, con los días de atraso", () => {
   const s = seccion(panelDeServicio(estado(), HOY, AHORA), "contactar");
-  assert.deepEqual(nombres(s), ["Atrasada"]);
-  assert.equal(s.items[0].dias, 10);
-  assert.equal(s.items[0].tono, "rojo", "una semana o más de atraso");
-  assert.equal(s.items[0].cuando, "hace 10 d");
-  assert.match(s.items[0].detalle, /Último contacto el 25 sep/);
+  assert.deepEqual(nombres(s), ["Historico", "Atrasada"], "lo más vencido arriba; el de contrato vencido también entra (Liliana, 30/12)");
+  const atrasada = s.items[1];
+  assert.equal(atrasada.dias, 10);
+  assert.equal(atrasada.tono, "rojo", "una semana o más de atraso");
+  assert.equal(atrasada.cuando, "hace 10 d");
+  assert.match(atrasada.detalle, /Último contacto el 25 sep/);
 });
 
 test("Alumnos nuevos (día 1): sin la bienvenida; desde el día siguiente a la entrada está en rojo y va primero", () => {
@@ -185,8 +187,8 @@ test("Contrato sin firmar: el que ya recibió el contrato aparece desde el día 
 
 test("el resumen de arriba cuenta lo que está en rojo", () => {
   const p = panelDeServicio(estado(), HOY, AHORA);
-  /* contactar 1 + nuevos 2 + renovar 2 (termino e historico) + resells 1 + testimonios 1 + reportes 1 + contratos 1 */
-  assert.equal(p.urgentes, 9);
+  /* contactar 2 (Atrasada e Historico) + nuevos 2 + renovar 2 (termino e historico) + resells 1 + testimonios 1 + reportes 1 + contratos 1 */
+  assert.equal(p.urgentes, 10);
 });
 
 test("CV y LinkedIn: cuántas revisiones siguen en curso por estado, y las que no tienen alumno", () => {
@@ -238,7 +240,8 @@ test("Lili 10/11: marcar «Caso de éxito» en el Follow Up no anula el próximo
   const contactar = nombres(seccion(hoy, "contactar"));
   assert.ok(contactar.includes("Caso Exito"), "el próximo contacto sigue: le toca hablarle");
   assert.ok(!contactar.includes("Outb Dos"), "outboarding sí lo saca (como siempre)");
-  assert.ok(!contactar.includes("Caso Viejo"), "con el contrato terminado hace meses sale como cualquier otro, por el egreso");
+  /* Hasta el 30/12 salía por el egreso (más de 45 días vencido) y nadie se enteraba de que había que hablarle (Liliana, 30/12). */
+  assert.ok(contactar.includes("Caso Viejo"), "con el contrato terminado hace meses sigue activo: se lo contacta hasta que renueve o pase a baja");
   assert.equal(hoy.enOutboarding, 1, "sólo cuenta el de outboarding");
   const fila = hoy.cartera.find((f) => f.nombre === "Caso Exito")!;
   assert.equal(fila.etapa, "exito", "sigue figurando como caso de éxito en la cartera");
@@ -274,7 +277,7 @@ test("cada fila trae a quién escribirle: teléfono y mail para copiar, y el pro
     leads: [{ id: "l1", nombre: "Atrasada", email: "atrasada@mail.com", contactoId: "c1" }] as never,
   });
   e.alumnos = e.alumnos.map((a) => (a.id === "atrasada" ? { ...a, leadId: "l1" } : a));
-  const i = seccion(panelDeServicio(e, HOY, AHORA), "contactar").items[0];
+  const i = seccion(panelDeServicio(e, HOY, AHORA), "contactar").items.find((x) => x.alumnoId === "atrasada")!;
   assert.equal(i.nombre, "Atrasada");
   assert.equal(i.telefono, "+54 9 11 5555 1111");
   assert.equal(i.email, "atrasada@mail.com");
@@ -348,7 +351,7 @@ test("los números del servicio salen de los mismos datos", () => {
   assert.equal(p.numeros.enServicio, p.activos);
   assert.deepEqual(p.numeros.reportando, { si: 0, de: 1 }, "Atrasada es la única con el dato del reporte, y está inactiva");
   /* Contactos en los últimos 30 días: vence (15/10), termino (12/10), atrasada (25/09) y sinfirma (15/10). */
-  assert.deepEqual(p.numeros.contactados30, { si: 4, de: 6 });
+  assert.deepEqual(p.numeros.contactados30, { si: 4, de: 7 }, "también cuenta al de contrato vencido: hay que seguirlo (Liliana, 30/12)");
   /* Casos de éxito = los testimonios cargados (Liliana, 11/12: «son 219»), no los Follow Up «Caso de éxito». */
   assert.equal(p.numeros.casosDeExito, (estado().testimonios ?? []).length);
   assert.equal(p.numeros.testimoniosConVideo, 0);

@@ -17,7 +17,9 @@ import { esVentaDeBaja } from "./contratos-de-baja";
    pasa a alguien a Outboarding, o una reserva paga lo que falta, o Finanzas da de baja una venta, el número cambia solo.
 
      · Su Follow Up dice Outboarding → baja, diga lo que diga el estado (terminó o se fue: lo cierra Lili).
-     · Lo que se marcó a mano en el estado (pausado, egresado, baja) manda sobre todo lo demás.
+     · Lo que se marcó a mano en el estado (pausado, egresado, baja, equipo) manda sobre todo lo demás.
+     · «Equipo» es quien fue alumno y ahora trabaja en Apicanta (Liliana, 30/12: un alumno que pasó a ser socio): no se lo sigue ni se le
+       pide el reporte, y conserva los accesos. No es activo ni baja: pasarlo a baja o a Outboarding le sacaría los accesos.
      · Figura activo pero su venta se canceló o se reembolsó  → baja (devolvió la plata, o el closer pidió la baja de la reserva).
      · Figura activo, sólo dejó la reserva y el closer dio por incobrable lo que faltaba → baja (la compra está cerrada: Liliana, 11/12).
      · Figura activo y sólo pagó la reserva (o el Follow Up dice Reserva) → reserva: todavía no arrancó; no es activo ni baja.
@@ -32,10 +34,10 @@ import { esVentaDeBaja } from "./contratos-de-baja";
    en ese SQL).
    ================================================================== */
 
-export type SituacionAlumno = "activo" | "reserva" | "pausado" | "graduado" | "baja";
+export type SituacionAlumno = "activo" | "reserva" | "pausado" | "graduado" | "baja" | "equipo";
 
 /** En el orden en que se muestran los filtros. */
-export const SITUACIONES_ALUMNO: readonly SituacionAlumno[] = ["activo", "reserva", "pausado", "graduado", "baja"];
+export const SITUACIONES_ALUMNO: readonly SituacionAlumno[] = ["activo", "reserva", "pausado", "graduado", "baja", "equipo"];
 
 export const SITUACION_ALUMNO: Record<SituacionAlumno, { texto: string; plural: string; variante: "success" | "warning" | "brand" | "neutral" | "info"; ayuda: string }> = {
   activo: { texto: "Activo", plural: "Activos", variante: "success", ayuda: "Cursan hoy: sin las reservas, sin los que están en Outboarding y sin las ventas canceladas o reembolsadas." },
@@ -43,6 +45,7 @@ export const SITUACION_ALUMNO: Record<SituacionAlumno, { texto: string; plural: 
   pausado: { texto: "Pausado", plural: "Pausados", variante: "warning", ayuda: "Marcados como pausados en su ficha." },
   graduado: { texto: "Egresado", plural: "Egresados", variante: "brand", ayuda: "Marcados como egresados en su ficha y sin Outboarding en el Follow Up (los de Outboarding son bajas)." },
   baja: { texto: "Baja", plural: "Bajas", variante: "neutral", ayuda: "Dados de baja: con el Follow Up en Outboarding (aunque figuren egresados), con la venta cancelada o reembolsada, o marcados como baja en su ficha." },
+  equipo: { texto: "Equipo", plural: "Equipo", variante: "info", ayuda: "Fueron alumnos y ahora trabajan en Apicanta: no se les hace seguimiento ni se les pide el reporte, y conservan todos los accesos. No cuentan como activos ni como bajas." },
 };
 
 /** Lili ya lo pasó a «outboarding» en el Follow Up (como en su Airtable): terminó el programa, aunque el campo `estado` siga «activo».
@@ -74,6 +77,7 @@ export function situacionDelAlumno(d: DatosDeSituacion): SituacionAlumno {
     const e = String(d.estado ?? "").toLowerCase().trim();
     if (e === "pausado") return "pausado";
     if (e === "graduado" || e === "egresado") return "graduado";
+    if (e === "equipo") return "equipo";
     return "baja";
   }
   if (d.ventaDeBaja || d.reservaIncobrable) return "baja";
@@ -123,7 +127,7 @@ export function indiceDeSituaciones(e: Omit<BaseDeSituaciones, "alumnos">): (a: 
 /** Cuántos alumnos hay en cada situación. */
 export function cuentaPorSituacion(e: BaseDeSituaciones): Record<SituacionAlumno, number> {
   const de = indiceDeSituaciones(e);
-  const n: Record<SituacionAlumno, number> = { activo: 0, reserva: 0, pausado: 0, graduado: 0, baja: 0 };
+  const n: Record<SituacionAlumno, number> = { activo: 0, reserva: 0, pausado: 0, graduado: 0, baja: 0, equipo: 0 };
   for (const a of e.alumnos) n[de(a)] += 1;
   return n;
 }

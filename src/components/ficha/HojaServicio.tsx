@@ -311,6 +311,8 @@ function HojaDeUnServicio({ e, p, f, venta, producto, conChat, reserva }: {
       ? (terminoElServicio(f.followUp)
         /* Primero el Outboarding: desde el 27/11 el estado también dice baja, y «Está baja» solo no explica por qué. */
         ? `Su Follow Up dice «${f.followUp}»: terminó el programa, cuenta como baja y no entra en «A contactar hoy». Si seguís en contacto, cambiá el Follow Up.`
+        : f.situacionAlumno === "equipo"
+          ? "Es del equipo: no se le hace seguimiento y conserva sus accesos."
         : alumno.estado !== "activo"
           ? `Está ${f.estadoAlumno.toLowerCase()}: no entra al seguimiento.`
           : f.venta && esVentaDeBaja(f.venta.estado)

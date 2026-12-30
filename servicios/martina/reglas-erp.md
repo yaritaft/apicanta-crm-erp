@@ -33,10 +33,10 @@ Si una cuenta tuya no coincide con la pantalla, la que está mal es tu cuenta. V
 
 ### 3.1 Situación del alumno (la regla madre)
 
-- **Definición.** Cada alumno está en una sola situación: activo, reserva, pausado, egresado o baja. "Activos" en cualquier pantalla (Servicio, Mi panel, MRR, s_activos) es esta regla y nada más (situacion-alumno.ts).
+- **Definición.** Cada alumno está en una sola situación: activo, reserva, pausado, egresado, baja o equipo (fue alumno y ahora trabaja en Apicanta: no se lo sigue y conserva los accesos). "Activos" en cualquier pantalla (Servicio, Mi panel, MRR, s_activos) es esta regla y nada más (situacion-alumno.ts).
 - **Cómo se calcula.** Se evalúa en este orden y gana la primera condición que se cumple:
   1. Si el Follow Up (`seguimiento_alumnos."followUp"` del alumno) empieza con "outboarding" u "outbording", sin importar mayúsculas ni tildes, es **baja**.
-  2. Si `alumnos.estado` no es `activo`: `pausado` es **pausado**; `graduado` o `egresado` es **egresado** (en pantalla dice "Egresado"); cualquier otro valor es **baja**.
+  2. Si `alumnos.estado` no es `activo`: `pausado` es **pausado**; `graduado` o `egresado` es **egresado** (en pantalla dice "Egresado"); `equipo` es **equipo**; cualquier otro valor es **baja**.
   3. Si la venta de `alumnos."ventaId"` está `cancelada` o `reembolsada`, es **baja**.
   4. Si está en reserva (ver 3.2), es **reserva**.
   5. Si nada de lo anterior aplica, es **activo**.

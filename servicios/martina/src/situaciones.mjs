@@ -22,6 +22,7 @@ export function situacionDelAlumno({ estado, followUp, enReserva, ventaDeBaja })
     const e = sinTildes(estado);
     if (e === "pausado") return "pausado";
     if (e === "graduado" || e === "egresado") return "egresado";
+    if (e === "equipo") return "equipo";
     return "baja";
   }
   if (ventaDeBaja) return "baja";
@@ -54,7 +55,7 @@ export async function alumnosPorSituacion(yo, { situacion, buscar } = {}) {
   const lista = new Map(productos.map((p) => [p.id, Number(p.precioLista) || 0]));
   const porVenta = new Map();
   for (const c of cuotas) { const l = porVenta.get(c.ventaId); if (l) l.push(c); else porVenta.set(c.ventaId, [c]); }
-  const cuenta = { activo: 0, reserva: 0, pausado: 0, egresado: 0, baja: 0 };
+  const cuenta = { activo: 0, reserva: 0, pausado: 0, egresado: 0, baja: 0, equipo: 0 };
   const elegidos = [];
   const b = sinTildes(buscar);
   for (const a of alumnos) {

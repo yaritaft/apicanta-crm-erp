@@ -269,7 +269,12 @@ export function panelDeServicio(e: EstadoApp, hoy: string, ahora: Date = new Dat
     return fin !== null && diasEntre(hoy, fin) < -DIAS_DE_GRACIA;
   };
   const activos = activosTodos.filter((c) => !vencidoHaceMucho(c));
-  /* Los activos con el contrato vencido hace rato siguen en servicio (cuentan y tienen acceso): no entran a las listas de contacto, pero sí a
+  /* A quién se le hace seguimiento: TODOS los activos, tenga el contrato como lo tenga, más las reservas recientes (que reciben la
+     bienvenida). Liliana, 30/12: un alumno tenía el próximo contacto vencido hacía 15 días y no estaba en «Seguimiento 20D». Las listas de
+     contacto salían de `activos`, que saca a los de contrato vencido hace más de `DIAS_DE_GRACIA` días: 54 activos con el seguimiento
+     vencido no aparecían, mientras «A contactar hoy» sí los mostraba. El contrato vencido decide si renueva, no si se lo contacta. */
+  const enSeguimiento = activosTodos.filter((c) => c.situacionAlumno === "activo" || !vencidoHaceMucho(c));
+  /* Los activos con el contrato vencido hace rato siguen en servicio (cuentan y tienen acceso): se los contacta como a todos y además están en
      «Se les termina el contrato», para renovarlos o darlos de baja. Antes quedaban en un número suelto al pie y no se veían (Liliana, 02/12). */
   const vencidosHaceRato = activosTodos.filter((c) => c.situacionAlumno === "activo" && vencidoHaceMucho(c));
   const desactualizados = activosTodos.filter((c) => c.situacionAlumno === "reserva" && vencidoHaceMucho(c)).length;
@@ -278,8 +283,8 @@ export function panelDeServicio(e: EstadoApp, hoy: string, ahora: Date = new Dat
   const reservas = clientes.filter((c) => c.situacionAlumno === "reserva").length;
 
   /* Los dos primeros contactos que faltan (más abajo): el que ya está en «Alumnos nuevos» no se repite en «Arrancan o retoman». */
-  const completo = new Map(activos.map((c) => [c.id, diaQueCompletoLaReserva(c.venta)] as const));
-  const deIngreso = new Map(activos.map((c) => [c.id, contactosDeIngreso({ ...c, completoReserva: completo.get(c.id) }, hoy)] as const));
+  const completo = new Map(enSeguimiento.map((c) => [c.id, diaQueCompletoLaReserva(c.venta)] as const));
+  const deIngreso = new Map(enSeguimiento.map((c) => [c.id, contactosDeIngreso({ ...c, completoReserva: completo.get(c.id) }, hoy)] as const));
 
   /* ---------- Arrancan o retoman (demora de inicio, pausas e inicio más adelante, lib/pausas.ts) ----------
      El día en que termina la demora o la pausa hay que hablarle para que arranque: aparece unos días antes y queda hasta
@@ -291,7 +296,7 @@ export function panelDeServicio(e: EstadoApp, hoy: string, ahora: Date = new Dat
     const d = diasEntre(dia, hoy);
     return d >= -DIAS_ANTES_DE_RETOMAR && d <= 7 && !(c.ultimoContacto && c.ultimoContacto >= dia);
   };
-  for (const c of activos) {
+  for (const c of enSeguimiento) {
     for (const p of c.seg.pausas ?? []) {
       if (enEstosDias(c, p.hasta)) vuelve.set(c.id, { tipo: p.tipo, hasta: p.hasta, dias: diasDe(p) });
     }
@@ -301,7 +306,7 @@ export function panelDeServicio(e: EstadoApp, hoy: string, ahora: Date = new Dat
     const masAdelante = c.inicio > hoy || (compra !== "" && diasEntre(compra, c.inicio) > DIAS_ANTES_DE_RETOMAR && !deIngreso.get(c.id)!.inicial);
     if (masAdelante) vuelve.set(c.id, { tipo: "inicio", hasta: c.inicio });
   }
-  const vuelven = activos.filter((c) => vuelve.has(c.id)).map((c): ItemServicio => {
+  const vuelven = enSeguimiento.filter((c) => vuelve.has(c.id)).map((c): ItemServicio => {
     const v = vuelve.get(c.id)!;
     const d = diasEntre(v.hasta, hoy);
     const cuando = d === 0 ? "hoy" : d < 0 ? `el ${formatoDia(v.hasta, hoy)}` : `desde el ${formatoDia(v.hasta, hoy)}`;
@@ -318,7 +323,7 @@ export function panelDeServicio(e: EstadoApp, hoy: string, ahora: Date = new Dat
      Lili, 13/11: «los dos primeros son los más importantes y necesitamos tenerlos bien identificados para no dejar pasar ningún
      ingreso ni el primer seguimiento». La bienvenida es de TODOS, también de las reservas (el 12/11 entraron cuatro reservas y la
      lista decía «1»: las reservas estaban excluidas). El semanal y el de cada 20 días sí esperan a que pague lo que falta. */
-  const nuevos = activos.filter((c) => deIngreso.get(c.id)!.inicial)
+  const nuevos = enSeguimiento.filter((c) => deIngreso.get(c.id)!.inicial)
     .map((c): ItemServicio => {
       const d = deIngreso.get(c.id)!.desdeElIngreso;
       return {
@@ -328,7 +333,7 @@ export function panelDeServicio(e: EstadoApp, hoy: string, ahora: Date = new Dat
         tono: d >= 1 ? "rojo" : "ambar",
       };
     });
-  const semanal = activos.filter((c) => !c.enReserva && deIngreso.get(c.id)!.semanal)
+  const semanal = enSeguimiento.filter((c) => !c.enReserva && deIngreso.get(c.id)!.semanal)
     .map((c): ItemServicio => {
       const d = deIngreso.get(c.id)!.desdeElInicio - DIA_CONTACTO_SEMANAL;
       return {
@@ -340,9 +345,9 @@ export function panelDeServicio(e: EstadoApp, hoy: string, ahora: Date = new Dat
   const enIngreso = new Set([...nuevos, ...semanal].map((i) => i.clave));
 
   /* ---------- Seguimiento 20D (los que ya pasaron el ingreso) ---------- */
-  const contactar = activos.filter((c) => (c.situacion === "vencido" || c.situacion === "hoy") && !vuelve.has(c.id) && !enIngreso.has(c.id)).map((c): ItemServicio => ({
+  const contactar = enSeguimiento.filter((c) => (c.situacion === "vencido" || c.situacion === "hoy") && !vuelve.has(c.id) && !enIngreso.has(c.id)).map((c): ItemServicio => ({
     clave: c.id, alumnoId: c.id, nombre: c.nombre, dias: c.atraso, cuando: cuandoEs(c.atraso), ...contactoDe(c),
-    detalle: `${c.ultimoContacto ? `Último contacto el ${formatoDia(c.ultimoContacto, hoy)}` : "Sin contacto registrado"}${c.intentos > 0 ? ` · ${c.intentos} ${c.intentos === 1 ? "intento" : "intentos"} sin respuesta` : ""}`,
+    detalle: `${c.ultimoContacto ? `Último contacto el ${formatoDia(c.ultimoContacto, hoy)}` : "Sin contacto registrado"}${c.egreso && c.egreso < hoy ? ` · contrato vencido el ${formatoDia(c.egreso, hoy)}` : ""}${c.intentos > 0 ? ` · ${c.intentos} ${c.intentos === 1 ? "intento" : "intentos"} sin respuesta` : ""}`,
     tono: tonoPorDias(c.atraso, 7),
   }));
 
@@ -533,7 +538,7 @@ export function panelDeServicio(e: EstadoApp, hoy: string, ahora: Date = new Dat
     seccion({ id: "reanudar", titulo: "Pagaron estando afuera", corto: "Volvieron", vacio: "Nadie en Outboarding se puso al día con los pagos.", regla: "Estaba en Outboarding (o de baja), se cargó el pago de una cuota atrasada y ya no debe nada vencido. Si vuelve, en su ficha → Accesos tocá «Reanudar accesos»: vuelve a activo con las mismas fechas, le damos los accesos y te queda el mensaje para mandarle. Sale de acá cuando lo reanudás (o a los 30 días del pago).", verTodos: { texto: "Ver Clientes del programa", href: "/alumnos?seccion=clientes" } }, reanudar, masViejoPrimero),
     seccion({ id: "nuevos", titulo: "Alumnos nuevos", corto: "Nuevos", vacio: "No entró nadie nuevo sin su bienvenida.", regla: `Día 1: el día que entra se le da la bienvenida y se hace el primer contacto (también las reservas). Queda acá hasta que se lo contacta, hasta ${DIAS_NUEVO} días después de entrar.`, verTodos: { texto: "Ver Clientes del programa", href: "/alumnos?seccion=clientes" } }, nuevos, masViejoPrimero),
     seccion({ id: "semanal", titulo: "Contacto semanal", corto: "Semanal", vacio: "Nadie cumplió la primera semana sin su contacto.", regla: `Día ${DIA_CONTACTO_SEMANAL}: a los ${DIA_CONTACTO_SEMANAL} días de haber arrancado se le hace el seguimiento de la primera semana. Las reservas esperan a pagar lo que falta.`, verTodos: { texto: "Ver Clientes del programa", href: "/alumnos?seccion=clientes" } }, semanal, masViejoPrimero),
-    seccion({ id: "contactar", titulo: "Seguimiento 20D", corto: "20D", regla: "Después del día 1 y del día 7, se los contacta cada 20 días desde el último contacto: su próximo seguimiento ya venció o toca hoy.", vacio: "Nadie para el seguimiento de hoy. La lista se llena a medida que vencen los 20 días de cada alumno.", verTodos: { texto: "Ver la lista completa", href: "/alumnos?seccion=hoy" } }, contactar, masViejoPrimero),
+    seccion({ id: "contactar", titulo: "Seguimiento 20D", corto: "20D", regla: "Después del día 1 y del día 7, se los contacta cada 20 días desde el último contacto: su próximo seguimiento ya venció o toca hoy. Entran todos los activos, también los que tienen el contrato vencido.", vacio: "Nadie para el seguimiento de hoy. La lista se llena a medida que vencen los 20 días de cada alumno.", verTodos: { texto: "Ver la lista completa", href: "/alumnos?seccion=hoy" } }, contactar, masViejoPrimero),
     seccion({ id: "vuelven", titulo: "Arrancan o retoman", corto: "Retoman", regla: "Termina su demora de inicio o su pausa, o llega la fecha de inicio de su contrato: hablale para que arranque.", vacio: "Nadie arranca ni retoma en estos días.", verTodos: { texto: "Ver Clientes del programa", href: "/alumnos?seccion=clientes" } }, vuelven, masViejoPrimero),
     seccion({ id: "esperanVenta", titulo: "Esperan la venta del closer", corto: "Sin venta", regla: "Los diste de alta antes de que el closer cargara la venta: se unen solos cuando la carga. A los 3 días queda en rojo: avisale al closer.", vacio: "Todos los alumnos tienen su venta cargada.", verTodos: { texto: "Ver Clientes del programa", href: "/alumnos?seccion=clientes" } }, esperanVenta, masViejoPrimero),
     seccion({ id: "renovar", titulo: "Se les termina el contrato", corto: "Renovar", vacio: "Ningún contrato por vencer en los próximos 30 días.", regla: `Les quedan ${DIAS_PARA_RENOVAR} días o menos, o ya terminó y siguen activos (aunque haya sido hace meses: siguen con acceso y cuentan como en servicio): renovar o dar de baja.`, porPrograma: partesPorPrograma(renovar), porVigencia: partesPorVigencia(renovar), verTodos: { texto: "Ver Clientes del programa", href: "/alumnos?seccion=clientes" } }, renovar, masCercanoPrimero),
@@ -564,7 +569,7 @@ export function panelDeServicio(e: EstadoApp, hoy: string, ahora: Date = new Dat
   const numeros: NumerosDeServicio = {
     enServicio: enServicio.size,
     reportando: { si: conReporte.filter((c) => c.reporte.estado !== "Inactivo").length, de: conReporte.length },
-    contactados30: { si: activos.filter((c) => c.ultimoContacto && diasEntre(c.ultimoContacto, hoy) <= 30).length, de: activos.length },
+    contactados30: { si: enSeguimiento.filter((c) => c.ultimoContacto && diasEntre(c.ultimoContacto, hoy) <= 30).length, de: enSeguimiento.length },
     casosDeExito: (e.testimonios ?? []).length,
     casosDeExitoAlumnos: new Set((e.testimonios ?? []).map((t) => t.alumnoId)).size,
     testimoniosConVideo: (e.testimonios ?? []).filter((t) => String((t as { link?: string }).link ?? "").trim()).length,

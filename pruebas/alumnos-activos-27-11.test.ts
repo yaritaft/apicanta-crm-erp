@@ -99,7 +99,7 @@ test("con los datos de la base, cada alumno cae donde dice Lili", () => {
     egresado: "baja", baja: "baja", pausa: "pausado",
   });
   /* El egresado con el Follow Up en Outboarding es baja (Liliana, 27/11 a la tarde: pruebas/outboarding-es-baja-27-11.test.ts). */
-  assert.deepEqual(cuentaPorSituacion(e), { activo: 2, reserva: 2, pausado: 1, graduado: 0, baja: 5 });
+  assert.deepEqual(cuentaPorSituacion(e), { activo: 2, reserva: 2, pausado: 1, graduado: 0, equipo: 0, baja: 5 });
   assert.deepEqual(alumnosActivos(e).map((a) => a.id), ["cursa", "cursa2"]);
 });
 

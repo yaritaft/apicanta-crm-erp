@@ -125,7 +125,7 @@ export default function Alumnos() {
   }, [e.alumnos, q, estado, programa, carteraDe, situacionDe]);
 
   const porSituacion = useMemo(() => {
-    const n: Record<SituacionAlumno, number> = { activo: 0, reserva: 0, pausado: 0, graduado: 0, baja: 0 };
+    const n: Record<SituacionAlumno, number> = { activo: 0, reserva: 0, pausado: 0, graduado: 0, baja: 0, equipo: 0 };
     for (const a of e.alumnos) n[situacionDe(a)] += 1;
     return n;
   }, [e.alumnos, situacionDe]);

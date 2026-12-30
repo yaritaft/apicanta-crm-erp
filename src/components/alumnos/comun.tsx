@@ -9,11 +9,12 @@ import type { EstadoAlumno, EtapaServicio } from "@/lib/types";
 /* Piezas que comparten las pantallas de alumnos: la lista, el pipeline de
    servicio, el asistente de alta y las etapas en Ajustes. */
 
-export const ESTADO_ALUMNO: Record<EstadoAlumno, { texto: string; variante: "success" | "warning" | "brand" | "neutral" }> = {
+export const ESTADO_ALUMNO: Record<EstadoAlumno, { texto: string; variante: "success" | "warning" | "brand" | "neutral" | "info" }> = {
   "activo": { texto: "Activo", variante: "success" },
   "pausado": { texto: "Pausado", variante: "warning" },
   "graduado": { texto: "Graduado", variante: "brand" },
   "baja": { texto: "Baja", variante: "neutral" },
+  "equipo": { texto: "Equipo", variante: "info" },
 };
 
 export const ESTADOS_ALUMNO = Object.keys(ESTADO_ALUMNO) as EstadoAlumno[];

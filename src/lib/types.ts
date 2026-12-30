@@ -274,7 +274,8 @@ export interface Webinar {
 
 /* ---------- Alumnos ---------- */
 
-export type EstadoAlumno = "activo" | "pausado" | "graduado" | "baja";
+/* «equipo»: fue alumno y pasó a trabajar en Apicanta (Liliana, 30/12). Sale del seguimiento y conserva los accesos. */
+export type EstadoAlumno = "activo" | "pausado" | "graduado" | "baja" | "equipo";
 
 export interface Alumno {
   id: ID;

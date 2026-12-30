@@ -258,6 +258,7 @@ export function cruzarConWisboo(d: DatosDelCruce): ResultadoCruce {
     const s = f.alumno.situacion;
     if (s === "activo") conWisbooActivo.add(f.alumno.id);
     else if (s === "reserva") cuadre.reservas.push(quien(f, `Sólo pagó la reserva${f.alumno.followUp ? ` · ${f.alumno.followUp}` : ""}`));
+    else if (s === "equipo") cuadre.equipo.push(quien(f, "Es del equipo: conserva el acceso"));
     else if (s === "pausado") cuadre.pausados.push(quien(f, "Pausado en su ficha"));
     else cuadre.bajas.push(quien(f, `${s === "graduado" ? "Egresado" : "De baja"}${f.alumno.followUp ? ` · ${f.alumno.followUp}` : ""}: sigue con acceso`));
   }
