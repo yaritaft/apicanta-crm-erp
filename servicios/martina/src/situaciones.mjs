@@ -16,7 +16,17 @@ export function reservaSinCompletar(cuotas, precio) {
   return true;
 }
 
-export function situacionDelAlumno({ estado, followUp, enReserva, ventaDeBaja }) {
+const esIncobrable = (c) => c.estado === "cancelada" && String(c.notas ?? "").startsWith("Incobrable");
+
+/** Sólo pagó la reserva y todo lo que faltaba quedó cancelado como incobrable: la compra está cerrada, es baja
+ *  (reservas.ts → reservaCerradaPorIncobrable). */
+export function reservaCerradaPorIncobrable(cuotas) {
+  if (!reservaSinCompletar(cuotas)) return false;
+  const faltan = cuotas.filter((c) => !c.esReserva && c.estado !== "pagada");
+  return faltan.some(esIncobrable) && faltan.every((c) => c.estado === "cancelada");
+}
+
+export function situacionDelAlumno({ estado, followUp, enReserva, ventaDeBaja, reservaIncobrable = false }) {
   if (terminoElServicio(followUp)) return "baja";
   if (estado !== "activo") {
     const e = sinTildes(estado);
@@ -25,7 +35,7 @@ export function situacionDelAlumno({ estado, followUp, enReserva, ventaDeBaja })
     if (e === "equipo") return "equipo";
     return "baja";
   }
-  if (ventaDeBaja) return "baja";
+  if (ventaDeBaja || reservaIncobrable) return "baja";
   if (enReserva) return "reserva";
   return "activo";
 }
@@ -47,7 +57,7 @@ export async function alumnosPorSituacion(yo, { situacion, buscar } = {}) {
     todo(yo, "alumnos", "id,nombre,estado,ventaId,plan,cohorte"),
     todo(yo, "seguimiento_alumnos", "alumnoId,followUp"),
     todo(yo, "ventas", "id,estado,productoId"),
-    todo(yo, "cuotas", "id,ventaId,monto,esReserva,estado"),
+    todo(yo, "cuotas", "id,ventaId,monto,esReserva,estado,notas"),
     todo(yo, "productos", "id,precioLista"),
   ]);
   const followUp = new Map(seguimientos.map((s) => [s.alumnoId, s.followUp]));
@@ -62,8 +72,9 @@ export async function alumnosPorSituacion(yo, { situacion, buscar } = {}) {
     const fu = followUp.get(a.id);
     const v = a.ventaId ? venta.get(a.ventaId) : null;
     const precio = v?.productoId ? lista.get(v.productoId) || null : null;
+    const suyas = (a.ventaId && porVenta.get(a.ventaId)) || [];
     const s = situacionDelAlumno({ estado: a.estado, followUp: fu, ventaDeBaja: Boolean(v && esVentaDeBaja(v.estado)),
-      enReserva: followUpDeReserva(fu) || Boolean(a.ventaId && reservaSinCompletar(porVenta.get(a.ventaId) ?? [], precio)) });
+      enReserva: followUpDeReserva(fu) || reservaSinCompletar(suyas, precio), reservaIncobrable: reservaCerradaPorIncobrable(suyas) });
     cuenta[s]++;
     if (situacion && s === situacion && (!b || sinTildes(`${a.nombre} ${a.plan} ${a.cohorte}`).includes(b))) elegidos.push({ nombre: a.nombre, plan: a.plan, cohorte: a.cohorte, followUp: fu ?? null });
   }

@@ -38,8 +38,9 @@ Si una cuenta tuya no coincide con la pantalla, la que está mal es tu cuenta. V
   1. Si el Follow Up (`seguimiento_alumnos."followUp"` del alumno) empieza con "outboarding" u "outbording", sin importar mayúsculas ni tildes, es **baja**.
   2. Si `alumnos.estado` no es `activo`: `pausado` es **pausado**; `graduado` o `egresado` es **egresado** (en pantalla dice "Egresado"); `equipo` es **equipo**; cualquier otro valor es **baja**.
   3. Si la venta de `alumnos."ventaId"` está `cancelada` o `reembolsada`, es **baja**.
-  4. Si está en reserva (ver 3.2), es **reserva**.
-  5. Si nada de lo anterior aplica, es **activo**.
+  4. Si sólo pagó la reserva y todo lo que faltaba quedó cancelado como incobrable, es **baja**: la compra está cerrada, aunque el Follow Up diga "Reserva" (reservas.ts, reservaCerradaPorIncobrable).
+  5. Si está en reserva (ver 3.2), es **reserva**.
+  6. Si nada de lo anterior aplica, es **activo**.
 - **Trampa.** Contar `alumnos.estado = 'activo'` da de más (dio 520 cuando la pantalla mostraba bastante menos), porque mete reservas, gente en Outboarding y ventas canceladas o reembolsadas. Para contar activos tenés que cruzar tres tablas: `alumnos`, `seguimiento_alumnos` y `ventas`.
 - **Lo que no es baja.** "Caso de éxito" no es Outboarding. "No renueva" tampoco: mientras no pase a Outboarding, sigue activo.
 - **Trigger en la base.** Poner el Follow Up en Outboarding fuerza `estado = baja`. Sacarlo de Outboarding lo devuelve a `activo`, salvo que la venta esté de baja. Una renovación pasa el Follow Up de Outboarding a "Onboarding" (supabase/outboarding-es-baja-27-11.sql).

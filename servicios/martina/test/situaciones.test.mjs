@@ -17,3 +17,16 @@ test("cuenta y lista a los del equipo aparte", async () => {
   assert.deepEqual(r.porSituacion, { activo: 1, reserva: 0, pausado: 0, egresado: 0, baja: 1, equipo: 1 });
   assert.deepEqual(r.equipo.map((x) => x.nombre), ["Beto"]);
 });
+
+test("la reserva dada por incobrable es baja; con algo por cobrar sigue siendo reserva", async () => {
+  const cuota = (ventaId, n, esReserva, estado, notas) => ({ id: `${ventaId}${n}`, ventaId, monto: 100, esReserva, estado, notas });
+  const tablas = {
+    alumnos: ["a", "b"].map((id) => ({ id, nombre: id, estado: "activo", ventaId: `v${id}` })),
+    seguimiento_alumnos: ["a", "b"].map((alumnoId) => ({ alumnoId, followUp: "RESERVA" })),
+    ventas: ["va", "vb"].map((id) => ({ id, estado: "activa" })),
+    cuotas: [cuota("va", 1, true, "pagada"), cuota("va", 2, false, "cancelada", "Incobrable: no contesta"),
+      cuota("vb", 1, true, "pagada"), cuota("vb", 2, false, "cancelada", "Incobrable: no contesta"), cuota("vb", 3, false, "pendiente")],
+  };
+  const r = await alumnosPorSituacion({ pedir: async (t) => ({ ok: true, datos: tablas[t] ?? [] }) });
+  assert.deepEqual([r.porSituacion.baja, r.porSituacion.reserva, r.porSituacion.activo], [1, 1, 0]);
+});
