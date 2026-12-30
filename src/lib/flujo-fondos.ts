@@ -3,6 +3,7 @@ import { fechaDeAcreditacion, retenciones } from "./acreditacion";
 import { saldoDeCuota } from "./conciliacion";
 import { diaDeNegocio } from "./dia-negocio";
 import { fueraDelResultado, fechaDePago } from "./gastos";
+import { noSalioDeLaCaja } from "./bolsillo";
 import type { SaldoDeCuenta } from "./saldos-vista";
 
 /* ==================================================================
@@ -161,7 +162,7 @@ export function flujoDeFondos(
   const porCategoria = new Map<string, SalidaDelMesBase>();
   const porDiaYCategoria = new Map<string, number>();
   for (const g of e.gastos) {
-    if (fueraDelResultado(g.grupo) || esPublicidad(g.categoria)) continue;
+    if (fueraDelResultado(g.grupo) || esPublicidad(g.categoria) || noSalioDeLaCaja(g)) continue;
     const pagado = diaDeNegocio(fechaDePago(g));
     if (pagado.slice(0, 7) !== mesBase) continue;
     const s = porCategoria.get(g.categoria) ?? { categoria: g.categoria, monto: 0, veces: 0 };
@@ -183,7 +184,7 @@ export function flujoDeFondos(
   /* ---------- Sale: la publicidad, al ritmo de los últimos días ---------- */
   const desdePub = sumarDias(hoy, -DIAS_DE_PUBLICIDAD);
   const deMeta = (e.adInsights ?? []).filter((a) => a.dia >= desdePub && a.dia < hoy).reduce((a, x) => a + (x.inversion ?? 0), 0);
-  const cargada = e.gastos.filter((g) => esPublicidad(g.categoria) && diaDeNegocio(fechaDePago(g)) >= desdePub && diaDeNegocio(fechaDePago(g)) < hoy).reduce((a, g) => a + g.monto, 0);
+  const cargada = e.gastos.filter((g) => esPublicidad(g.categoria) && !noSalioDeLaCaja(g) && diaDeNegocio(fechaDePago(g)) >= desdePub && diaDeNegocio(fechaDePago(g)) < hoy).reduce((a, g) => a + g.monto, 0);
   const publicidadDiaria = r2((deMeta > 0 ? deMeta : cargada) / DIAS_DE_PUBLICIDAD);
   if (publicidadDiaria > 0) {
     for (let dia = sumarDias(hoy, 1); dia <= hasta; dia = sumarDias(dia, 1)) {

@@ -9,6 +9,7 @@ import { fechaHora, fechaLarga, money, num } from "@/lib/format";
 import { gastosDelMes } from "@/lib/finanzas";
 import { GRUPOS_GASTO, fechaDePago, infoGrupo, montoOriginal, normalizar, pagadoEnOtroMes } from "@/lib/gastos";
 import { esIngreso } from "@/lib/carga-gasto";
+import { bolsilloDe, esDescuentoDeBolsillo, estadoDeBolsillo } from "@/lib/bolsillo";
 import type { RangoMes } from "@/lib/metricas";
 import type { EstadoApp, Gasto, GrupoGasto } from "@/lib/types";
 import { ordenAURL, ordenDeURL, paginaDeURL, useBusquedaURL, useParamsURL } from "@/lib/useParamsURL";
@@ -109,7 +110,8 @@ export function ListaGastos({ e, mes, onNuevo, onVer, onEditar, onBorrar }: {
       clave: "concepto", titulo: "Concepto", tipo: "primary", orden: (g) => g.concepto,
       celda: (g) => (
         <span className="truncate" style={{ display: "block", maxWidth: 300 }} title={g.concepto}>
-          {esIngreso(g) && <><Badge variante="success">Ingreso</Badge>{" "}</>}{g.concepto || g.categoria}
+          {esIngreso(g) && !esDescuentoDeBolsillo(g) && <><Badge variante="success">Ingreso</Badge>{" "}</>}
+          {(bolsilloDe(g) || esDescuentoDeBolsillo(g)) && <><Badge variante="info">{estadoDeBolsillo(g)}</Badge>{" "}</>}{g.concepto || g.categoria}
         </span>
       ),
     },
@@ -128,7 +130,9 @@ export function ListaGastos({ e, mes, onNuevo, onVer, onEditar, onBorrar }: {
     },
     pago: { clave: "pago", titulo: "Se pagó", tipo: "secondary", orden: (g) => fechaDePago(g), celda: (g) => fechaLarga(fechaDePago(g)) },
     cargado: { clave: "cargado", titulo: "Cargado", tipo: "secondary", orden: (g) => g.creadoEn ?? "", celda: (g) => fechaHora(g.creadoEn) },
-    monto: { clave: "monto", titulo: "Monto", tipo: "num", orden: (g) => g.monto, celda: (g) => (esIngreso(g)
+    monto: { clave: "monto", titulo: "Monto", tipo: "num", orden: (g) => g.monto, celda: (g) => (esDescuentoDeBolsillo(g)
+      ? <span title="Baja los honorarios: el CEO pagó un gasto con su plata. No es plata que entró">−{M(-g.monto)}</span>
+      : esIngreso(g)
       ? <span style={{ color: "var(--success)" }} title="Plata que volvió: resta del gasto de su categoría">+{M(-g.monto)}</span>
       : M(g.monto)) },
     original: {
@@ -202,7 +206,7 @@ export function ListaGastos({ e, mes, onNuevo, onVer, onEditar, onBorrar }: {
           acciones={(g) => (
             <>
               <IconButton etiqueta="Editar" onClick={() => onEditar(g)}><Pencil size={15} /></IconButton>
-              <IconButton etiqueta="Eliminar" onClick={() => onBorrar(g)}><Trash2 size={15} /></IconButton>
+              {!esDescuentoDeBolsillo(g) && <IconButton etiqueta="Eliminar" onClick={() => onBorrar(g)}><Trash2 size={15} /></IconButton>}
             </>
           )}
           vacio={delPeriodo.length === 0 ? (

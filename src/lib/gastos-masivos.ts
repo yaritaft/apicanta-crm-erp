@@ -1,7 +1,7 @@
 import type { EstadoApp, Gasto, GrupoGasto, Moneda } from "./types";
 import type { CategoriaGasto } from "./seed";
 import { aMonedaBase, categoriasDisponibles, fechaDePago, leerMonto, escribirMonto, montoOriginal, normalizar, sugerirCategoria } from "./gastos";
-import { datosDelGasto, opcionesProveedor, problemasDelGasto, tipoCambioDeAjustes, type BorradorGasto, type ProblemasGasto } from "./carga-gasto";
+import { SIN_BOLSILLO, datosDelGasto, opcionesProveedor, problemasDelGasto, tipoCambioDeAjustes, type BorradorGasto, type ProblemasGasto } from "./carga-gasto";
 import { diaDeNegocio } from "./dia-negocio";
 import { cuentaDeGasto } from "./traspasos";
 import { esComisionDelBanco, leerExportDeBofa, limpiarDescripcionBofa, queEsBofa, refDeBofa, type FilaBofa } from "./gastos-bofa";
@@ -486,7 +486,7 @@ const borradorDe = (f: FilaMasiva, e: EstadoApp, cat: Catalogo): BorradorGasto =
   categoriaElegida: true, nueva: false,
   monto: f.monto, moneda: f.moneda, tipoCambio: tipoCambioDeAjustes(e.ajustes),
   fecha: f.fecha ? `${f.fecha}T15:00:00.000Z` : "", fechaPago: "", recurrente: false,
-  proveedor: f.proveedor, webinarId: "", embudoId: "", notas: f.notas, ingreso: f.ingreso, cuenta: f.cuenta,
+  proveedor: f.proveedor, webinarId: "", embudoId: "", notas: f.notas, ingreso: f.ingreso, cuenta: f.cuenta, ...SIN_BOLSILLO,
 });
 
 /** Lo que está mal de una fila, campo por campo (vacío si se puede cargar). Una categoría que no existe también cuenta. */

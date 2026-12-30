@@ -5,6 +5,7 @@ import { esDevolucionConfirmada } from "./devoluciones";
 import { medioDeMovimiento } from "./conciliacion";
 import { motivoDeDescarte } from "./motivos";
 import { quienDelReembolso } from "./reembolsos";
+import { estadoDeBolsillo, noSalioDeLaCaja } from "./bolsillo";
 
 /* ==================================================================
    Transacciones: todo lo que entró y salió, de todas las cuentas, en una
@@ -21,6 +22,10 @@ import { quienDelReembolso } from "./reembolsos";
    - Ingreso · devuelta: lo que volvió (un reembolso de un hotel): un gasto
      cargado como ingreso (monto negativo).
    - Egreso · gasto: lo que se pagó, el día que se pagó.
+   - De su bolsillo: un gasto de la empresa que pagó alguien con su plata y no
+     salió de ninguna cuenta (lib/bolsillo.ts), y lo que eso baja de los
+     honorarios del CEO. Se ven y cuentan en su categoría, pero no son plata que
+     entró ni salió: no suman en los totales.
    - Egreso · devolución: la plata que se le devolvió a un cliente.
    - Entre cuentas: un pase de una cuenta propia a otra. No es ingreso ni
      egreso: se ve, pero no entra en los totales.
@@ -32,7 +37,7 @@ import { quienDelReembolso } from "./reembolsos";
    ================================================================== */
 
 export type TipoTransaccion = "ingreso" | "egreso" | "pase";
-export type OrigenTransaccion = "cobro" | "sin-conciliar" | "sin-venta" | "ingreso-cargado" | "gasto" | "devolucion" | "reembolso-propuesto" | "sin-devolucion" | "pase";
+export type OrigenTransaccion = "cobro" | "sin-conciliar" | "sin-venta" | "ingreso-cargado" | "gasto" | "bolsillo" | "devolucion" | "reembolso-propuesto" | "sin-devolucion" | "pase";
 
 export interface Transaccion {
   /* «origen:id», único en toda la lista. */
@@ -70,6 +75,7 @@ export const ESTADO_DE_ORIGEN: Record<OrigenTransaccion, string> = {
   "sin-venta": "Sin venta",
   "ingreso-cargado": "Devuelto a la empresa",
   gasto: "Pagado",
+  bolsillo: "De su bolsillo",
   devolucion: "Devuelto al cliente",
   "reembolso-propuesto": "Por confirmar",
   "sin-devolucion": "Sin devolución",
@@ -133,13 +139,14 @@ function delReembolsoDePasarela(e: EstadoApp, d: Devolucion, procs: Map<ID, stri
 function delGasto(g: Gasto): Transaccion {
   const ingreso = g.monto < 0;
   const f = fechaDePago(g);
+  const deBolsillo = noSalioDeLaCaja(g);
   return {
-    id: `gasto:${g.id}`, tipo: ingreso ? "ingreso" : "egreso", origen: ingreso ? "ingreso-cargado" : "gasto",
+    id: `gasto:${g.id}`, tipo: ingreso ? "ingreso" : "egreso", origen: deBolsillo ? "bolsillo" : ingreso ? "ingreso-cargado" : "gasto",
     dia: diaDeNegocio(f), fecha: f, titulo: g.concepto || g.categoria,
     detalle: [g.categoria, g.proveedor].filter(Boolean).join(" · "), cuenta: cuentaDeGasto(g),
     ...(g.categoria ? { categoria: g.categoria } : {}), ...(g.proveedor?.trim() ? { proveedor: g.proveedor.trim() } : {}),
     monto: r2(Math.abs(g.monto)), moneda: g.moneda,
-    estado: g.grupo === "caja" ? "Sólo en la caja" : ingreso ? ESTADO_DE_ORIGEN["ingreso-cargado"] : g.grupo === "retiro" ? "Retiro del dueño" : ESTADO_DE_ORIGEN.gasto,
+    estado: estadoDeBolsillo(g) ?? (g.grupo === "caja" ? "Sólo en la caja" : ingreso ? ESTADO_DE_ORIGEN["ingreso-cargado"] : g.grupo === "retiro" ? "Retiro del dueño" : ESTADO_DE_ORIGEN.gasto),
     gastoId: g.id,
   };
 }
@@ -217,7 +224,7 @@ export function resumenDe(filas: readonly Transaccion[]): ResumenTransacciones {
     if (f.tipo === "pase") pasesN++;
     else if (f.origen === "sin-conciliar") { sinConciliar += f.monto; sinConciliarN++; }
     else if (f.origen === "sin-venta") { sinVenta += f.monto; sinVentaN++; if (f.detalle.startsWith("Falta escribir")) sinMotivoN++; }
-    else if (f.origen === "reembolso-propuesto" || f.origen === "sin-devolucion") { /* se ven, con su motivo, y no suman */ }
+    else if (f.origen === "reembolso-propuesto" || f.origen === "sin-devolucion" || f.origen === "bolsillo") { /* se ven, con su motivo, y no suman */ }
     else if (f.tipo === "ingreso") ingresos += f.monto;
     else egresos += f.monto;
   }
@@ -235,7 +242,7 @@ export function cuentasDe(filas: readonly Transaccion[]): { cuenta: string; n: n
 export function categoriasDe(filas: readonly Transaccion[]): { categoria: string; n: number; total: number }[] {
   const m = new Map<string, { n: number; total: number }>();
   for (const f of filas) {
-    if (!f.categoria || f.origen !== "gasto" && f.origen !== "ingreso-cargado") continue;
+    if (!f.categoria || f.origen !== "gasto" && f.origen !== "ingreso-cargado" && f.origen !== "bolsillo") continue;
     const x = m.get(f.categoria) ?? { n: 0, total: 0 };
     x.n++; x.total += f.tipo === "egreso" ? f.monto : -f.monto;
     m.set(f.categoria, x);
@@ -246,7 +253,7 @@ export function categoriasDe(filas: readonly Transaccion[]): { categoria: string
 /** Los proveedores de los gastos de la lista, con cuántos gastos tiene cada uno. */
 export function proveedoresDe(filas: readonly Transaccion[]): { proveedor: string; n: number }[] {
   const m = new Map<string, number>();
-  for (const f of filas) if (f.proveedor && (f.origen === "gasto" || f.origen === "ingreso-cargado")) m.set(f.proveedor, (m.get(f.proveedor) ?? 0) + 1);
+  for (const f of filas) if (f.proveedor && (f.origen === "gasto" || f.origen === "ingreso-cargado" || f.origen === "bolsillo")) m.set(f.proveedor, (m.get(f.proveedor) ?? 0) + 1);
   return [...m.entries()].map(([proveedor, n]) => ({ proveedor, n })).sort((a, b) => b.n - a.n || a.proveedor.localeCompare(b.proveedor, "es"));
 }
 
@@ -255,7 +262,7 @@ export function csvDeTransacciones(filas: readonly Transaccion[]): string {
   const q = (t: string | number | undefined) => `"${String(t ?? "").replace(/"/g, '""')}"`;
   const cab = ["Fecha", "Tipo", "Qué", "Categoría", "Proveedor", "Cuenta", "Estado", "Monto", "Moneda", "Comisión"];
   const lineas = filas.map((f) => [
-    f.dia, f.tipo === "egreso" ? "Egreso" : f.tipo === "ingreso" ? "Ingreso" : "Entre cuentas", q(f.titulo), q(f.categoria), q(f.proveedor), q(f.cuenta), q(f.estado),
+    f.dia, f.origen === "bolsillo" ? "De su bolsillo" : f.tipo === "egreso" ? "Egreso" : f.tipo === "ingreso" ? "Ingreso" : "Entre cuentas", q(f.titulo), q(f.categoria), q(f.proveedor), q(f.cuenta), q(f.estado),
     (f.tipo === "egreso" ? -f.monto : f.monto).toFixed(2), f.moneda, f.comision !== undefined ? f.comision.toFixed(2) : "",
   ].join(","));
   return "\ufeff" + [cab.join(","), ...lineas].join("\n");

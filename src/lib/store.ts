@@ -22,6 +22,7 @@ import { cobroDeLaLlegada, conciliarPuntas, esMotivoDeMovimiento, motivoDelMovim
 import { gastoAprobado, loPagaLaLiquidacion, plantillasDesdeGastos } from "./gastos-recurrentes";
 import { cobrosAnulados, NOTA_ANULADO } from "./mercury";
 import { MOTIVO_ANULADO } from "./motivos";
+import { bolsilloDe, gastoQueManda, sincronizarDescuentos } from "./bolsillo";
 import { categoriaDe } from "./gastos";
 import { esPagoDeTarjeta, problemaDelReparto, type CompraDeTarjeta } from "./reparto-tarjeta";
 import { conAdelantoEnExtra, conExtraEnMes, conPagadoPorFuera, historialParaFinanzas, mismasTasas, mismoHistorial, nombrePeriodo, sinExtraEnLiquidacion, tasaParaFinanzas, tasasPorServicio } from "./honorarios";
@@ -1661,9 +1662,12 @@ export const acciones = {
       const lead = s.estado !== "cancelada" ? leadDeSesion(e.leads, s) : undefined;
       if (lead) moverEnTanda(t, e, lead, s.estado === "hecha" ? ["agendo", "llamada-hecha"] : ["agendo"], "agendó una llamada");
     }
-    const siguiente = { ...e, [coleccion]: [nuevo, ...(e[coleccion] as unknown as T[])], actividad: lista } as EstadoApp;
+    let siguiente = { ...e, [coleccion]: [nuevo, ...(e[coleccion] as unknown as T[])], actividad: lista } as EstadoApp;
+    /* Lo que puso el CEO de su bolsillo baja sus honorarios: el descuento nace con el gasto (lib/bolsillo.ts). */
+    const desc = coleccion === "gastos" ? sincronizarDescuentos(siguiente.gastos, [nuevo.id]) : null;
+    if (desc) siguiente = { ...siguiente, gastos: desc.gastos };
     guardar(t.leads.size ? conTanda(siguiente, t) : siguiente);
-    empujar({ tipo: "upsert", tabla: coleccion, filas: [nuevo] });
+    empujar({ tipo: "upsert", tabla: coleccion, filas: [nuevo, ...(desc?.guardar ?? [])] });
     empujar({ tipo: "upsert", tabla: "actividad", filas: [act] });
     if (t.leads.size) empujarTanda(t);
     return nuevo.id;
@@ -1721,7 +1725,8 @@ export const acciones = {
      que se cargaron como gasto y ya se calculan de cada cobro). Devuelve cuántos se quitaron. */
   quitarGastos(ids: readonly ID[], motivo: string): number {
     const e = snapshot();
-    const set = new Set(ids);
+    /* Con un gasto que alguien pagó de su bolsillo se va también lo que bajaba de los honorarios. */
+    const set = new Set([...ids, ...sincronizarDescuentos(e.gastos.filter((g) => !ids.includes(g.id)), ids).borrar]);
     const quitar = e.gastos.filter((g) => set.has(g.id));
     if (quitar.length === 0) return 0;
     const total = quitar.reduce((a, g) => a + g.monto, 0);
@@ -1742,7 +1747,7 @@ export const acciones = {
   marcarPagosDeEquipo(ids: readonly ID[], marcar: boolean): number {
     const e = snapshot();
     const set = new Set(ids);
-    const cambian = e.gastos.filter((g) => set.has(g.id) && g.grupo !== "dueno" && (g.extra?.pagoDeEquipo === true) !== marcar);
+    const cambian = e.gastos.filter((g) => set.has(g.id) && g.grupo !== "dueno" && !(marcar && bolsilloDe(g)) && (g.extra?.pagoDeEquipo === true) !== marcar);
     if (cambian.length === 0) return 0;
     const total = cambian.reduce((a, g) => a + g.monto, 0);
     const lista = cambian.slice(0, 12).map((g) => `${g.proveedor || g.concepto} ${g.monto.toLocaleString("es-AR", { minimumFractionDigits: 2 })}`).join(", ");
@@ -1795,6 +1800,9 @@ export const acciones = {
     if (baja) lista = (lista as unknown as Venta[]).map((v) => (v.id === id ? baja.venta : v)) as unknown as T[];
     const cuotasPorId = new Map((baja?.cuotas ?? []).map((c) => [c.id, c] as const));
     const alumnosPorId = new Map((baja?.alumnos ?? []).map((a) => [a.id, a] as const));
+    /* El gasto que alguien pagó de su bolsillo lleva atado su descuento en honorarios: cambia con él. */
+    const desc = coleccion === "gastos" ? sincronizarDescuentos(lista as unknown as Gasto[], [id]) : null;
+    if (desc) lista = desc.gastos as unknown as T[];
     guardar({
       ...e, [coleccion]: lista, actividad: act,
       ...(baja ? {
@@ -1803,7 +1811,8 @@ export const acciones = {
       } : {}),
     } as EstadoApp);
     const fila = lista.find((x) => x.id === id);
-    if (fila) empujar({ tipo: "upsert", tabla: coleccion, filas: [fila] });
+    if (fila) empujar({ tipo: "upsert", tabla: coleccion, filas: [fila, ...((desc?.guardar ?? []) as unknown as T[])] });
+    if (desc?.borrar.length) empujar({ tipo: "delete", tabla: coleccion, ids: desc.borrar });
     if (baja?.cuotas.length) empujarEnLotes("cuotas", baja.cuotas);
     if (baja?.alumnos.length) empujar({ tipo: "upsert", tabla: "alumnos", filas: baja.alumnos });
     empujar({ tipo: "upsert", tabla: "actividad", filas: [nuevo] });
@@ -2269,10 +2278,19 @@ export const acciones = {
 
   eliminar(coleccion: Coleccion, id: ID, etiqueta: string) {
     const e = snapshot();
-    const lista = (e[coleccion] as unknown as { id: ID }[]).filter((x) => x.id !== id);
+    let lista = (e[coleccion] as unknown as { id: ID }[]).filter((x) => x.id !== id);
+    let ids = [id];
+    if (coleccion === "gastos") {
+      /* El descuento en honorarios no se borra suelto: se borra su gasto. */
+      const g = e.gastos.find((x) => x.id === id);
+      if (g && gastoQueManda(e.gastos, g).id !== id) return;
+      const desc = sincronizarDescuentos(lista as Gasto[], [id]);
+      lista = desc.gastos;
+      ids = [id, ...desc.borrar];
+    }
     const { lista: act, nuevo } = registrar(e, ENTIDAD_DE[coleccion] ?? "config", id, etiqueta, "elimino", `Se eliminó «${etiqueta}».`);
     guardar({ ...e, [coleccion]: lista, actividad: act } as EstadoApp);
-    empujar({ tipo: "delete", tabla: coleccion, ids: [id] });
+    empujar({ tipo: "delete", tabla: coleccion, ids });
     empujar({ tipo: "upsert", tabla: "actividad", filas: [nuevo] });
   },
 

@@ -2,6 +2,7 @@ import type { EstadoApp, Gasto, GrupoGasto, Moneda } from "./types";
 import { CATEGORIAS_GASTO, type CategoriaGasto } from "./seed";
 import { periodoDeFecha } from "./periodos";
 import { isoDia } from "./format";
+import { esDescuentoDeBolsillo } from "./bolsillo";
 
 /* ==================================================================
    Gastos: los tres bloques del P&L, qué categoría le corresponde a lo
@@ -73,7 +74,7 @@ export function categoriasDisponibles(e: EstadoApp): CategoriaGasto[] {
   const conocidas = new Set(CATEGORIAS_GASTO.map((c) => c.categoria));
   const extra = new Map<string, CategoriaGasto>();
   for (const g of [...e.gastos].sort(masReciente)) {
-    if (!g.categoria || conocidas.has(g.categoria) || extra.has(g.categoria)) continue;
+    if (!g.categoria || esDescuentoDeBolsillo(g) || conocidas.has(g.categoria) || extra.has(g.categoria)) continue;
     /* El grupo lo decide el gasto más reciente con esa categoría. */
     extra.set(g.categoria, { categoria: g.categoria, grupo: g.grupo, ayuda: "Categoría que ya usaste" });
   }
@@ -106,7 +107,7 @@ export function sugerirCategoria(texto: string, e: EstadoApp): CategoriaGasto | 
   if (t.length < 2) return null;
   const disponibles = categoriasDisponibles(e);
 
-  const previo = [...e.gastos].sort(masReciente).find((g) => normalizar(g.concepto) === t);
+  const previo = [...e.gastos].sort(masReciente).find((g) => !esDescuentoDeBolsillo(g) && normalizar(g.concepto) === t);
   const dePrevio = previo && disponibles.find((c) => c.categoria === previo.categoria);
   if (dePrevio) return dePrevio;
 
@@ -128,7 +129,7 @@ export function gastosParecidos(texto: string, e: EstadoApp, max = 5): Gasto[] {
   const out: Gasto[] = [];
   for (const g of [...e.gastos].sort(masReciente)) {
     const c = normalizar(g.concepto);
-    if (!c || vistos.has(c)) continue;
+    if (!c || esDescuentoDeBolsillo(g) || vistos.has(c)) continue;
     if (t.length >= 2 ? !c.includes(t) : !g.recurrente) continue;
     vistos.add(c);
     out.push(g);

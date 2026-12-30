@@ -1,6 +1,7 @@
 import type { Arqueo, EstadoApp, Gasto, ID } from "./types";
 import { arqueoVivo } from "./arqueo";
 import { fechaDePago } from "./gastos";
+import { noSalioDeLaCaja } from "./bolsillo";
 
 /* ==================================================================
    Qué le hace a la caja cargar (o corregir) un gasto con una fecha vieja.
@@ -49,7 +50,7 @@ export interface EfectoEnCaja {
   cierres: CierreQueCambia[];
 }
 
-const esPago = (g: Pick<Gasto, "extra">) => !g.extra?.liquidacionId && !g.extra?.traspasoId;
+const esPago = (g: Pick<Gasto, "extra">) => !g.extra?.liquidacionId && !g.extra?.traspasoId && !noSalioDeLaCaja(g);
 
 /**
  * Lo que cambia en la caja si se cargan `nuevos` y dejan de estar `sacar` (al corregir un gasto, su versión de antes).

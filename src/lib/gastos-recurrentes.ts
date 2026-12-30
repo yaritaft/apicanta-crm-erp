@@ -1,6 +1,7 @@
 import type { EstadoApp, Gasto, GastoRecurrente, ID, MiembroEquipo } from "./types";
 import { fueraDelResultado, normalizar } from "./gastos";
 import { coincideConNombre } from "./pagos-equipo";
+import { esDescuentoDeBolsillo } from "./bolsillo";
 
 /* ==================================================================
    Gastos que se repiten todos los meses (software, abonos).
@@ -173,7 +174,7 @@ export function plantillasDesdeGastos(
   const ya = new Set((e.gastosRecurrentes ?? []).map((t) => normalizar(t.concepto)));
   const porConcepto = new Map<string, Gasto>();
   for (const g of e.gastos) {
-    if (!g.recurrente || g.extra?.traspasoId || g.extra?.liquidacionId || g.grupo === "dueno" || fueraDelResultado(g.grupo)) continue;
+    if (!g.recurrente || g.extra?.traspasoId || g.extra?.liquidacionId || esDescuentoDeBolsillo(g) || g.grupo === "dueno" || fueraDelResultado(g.grupo)) continue;
     if (!g.concepto.trim() || !(g.monto > 0) || mesDe(g.fecha) < sumarMeses(hoy, -MESES_VIGENCIA)) continue;
     /* Los sueldos van por la liquidación: de un pago al equipo o de un gasto «Equipo…» (la planilla vieja los resumía
        como «Equipo / Salarios (No comercial)») no se arma un fijo, que los contaría dos veces. */

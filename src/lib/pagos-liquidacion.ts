@@ -3,6 +3,7 @@ import { cuentasConSaldo } from "./cuenta-unificada";
 import { esDeLaLiquidacion } from "./caja";
 import { fueraDelResultado, aMonedaBase, categoriaDe, fechaDePago } from "./gastos";
 import { coincideConNombre, NUNCA } from "./pagos-equipo";
+import { bolsilloDe } from "./bolsillo";
 import { cuentaDeGasto } from "./traspasos";
 import { nombrePeriodo } from "./periodos";
 import { instanteDePlata } from "./dia-negocio";
@@ -57,7 +58,7 @@ export function candidatosDePago(e: Pick<EstadoApp, "gastos" | "liquidaciones">,
   const enlazados = gastosEnlazados(e, liq.id, persona.miembroId);
   const out: PagoCandidato[] = [];
   for (const g of e.gastos) {
-    if (esDeLaLiquidacion(g) || g.extra?.traspasoId || g.grupo === "dueno" || fueraDelResultado(g.grupo) || NUNCA.has(g.categoria) || enlazados.has(g.id)) continue;
+    if (esDeLaLiquidacion(g) || bolsilloDe(g) || g.extra?.traspasoId || g.grupo === "dueno" || fueraDelResultado(g.grupo) || NUNCA.has(g.categoria) || enlazados.has(g.id)) continue;
     if (Date.parse(fechaDePago(g)) < desde) continue;
     const texto = `${g.proveedor ?? ""} ${g.concepto}`;
     const motivo: PagoCandidato["motivo"] | null = g.extra?.proveedorEquipoId === persona.miembroId ? "id"

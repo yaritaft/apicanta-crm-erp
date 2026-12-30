@@ -5,6 +5,7 @@ import { esDevolucionConfirmada, pesosQueSalieron } from "./devoluciones";
 import { aMonedaBase, fechaDePago, montoOriginalConSigno } from "./gastos";
 import { FUENTES_DE_SALDO } from "./saldos-reales";
 import { cuentaDeGasto } from "./traspasos";
+import { noSalioDeLaCaja } from "./bolsillo";
 
 /* ==================================================================
    Lo que se cargó después de contar una cuenta, con fecha de antes.
@@ -100,7 +101,7 @@ export function cargadosDespuesDeContar(e: EstadoApp, ahoraIso: string, desde: s
 
   for (const g of x.gastos) {
     /* El costo de un pase ya está en el pase; el cierre de una liquidación no sale de ninguna cuenta; un ajuste es la respuesta, no la pregunta. */
-    if (g.extra?.traspasoId || g.extra?.liquidacionId || g.extra?.ajusteDe) continue;
+    if (g.extra?.traspasoId || g.extra?.liquidacionId || g.extra?.ajusteDe || noSalioDeLaCaja(g)) continue;
     const cuenta = cuentaDeGasto(g, x.procesadores);
     mirar("gasto", g.id, g.concepto || g.categoria, cuenta, fechaDePago(g), g.creadoEn, cuenta ? -efectoDeGasto(g, monedaDe(cuenta), tc) : NaN);
   }

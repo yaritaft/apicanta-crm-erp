@@ -2,6 +2,7 @@ import { fechaDeAcreditacion, retenciones } from "./acreditacion";
 import type { Arqueo, EstadoApp, Gasto, ID, Moneda, Movimiento, Traspaso } from "./types";
 import { aMonedaBase, categoriaDe, fechaDePago, montoOriginalConSigno, normalizar } from "./gastos";
 import { esDevolucionConfirmada, pesosQueSalieron } from "./devoluciones";
+import { noSalioDeLaCaja } from "./bolsillo";
 import { arqueoEnSuCuenta, enSuCuenta } from "./cuenta-unificada";
 
 /* ==================================================================
@@ -761,7 +762,7 @@ export function resumenDePases(traspasos: Traspaso[], ahora = Date.now()): Resum
 }
 
 /** Los gastos pagados en ese período que no dicen de qué cuenta salieron: la plata se fue de alguna cuenta y el control por cuenta no la ve.
- *  Los del cierre de la liquidación no: no son un pago, no salieron de ninguna cuenta (lib/caja.ts). */
+ *  Los del cierre de la liquidación no: no son un pago, no salieron de ninguna cuenta (lib/caja.ts). Lo que alguien pagó de su bolsillo, tampoco (lib/bolsillo.ts). */
 export function gastosSinCuenta(
   e: Pick<EstadoApp, "procesadores" | "gastos">, desdeIso: string | null, hastaIso: string,
 ): { n: number; total: number } {
@@ -769,7 +770,7 @@ export function gastosSinCuenta(
   const hasta = Date.parse(hastaIso);
   let n = 0, total = 0;
   for (const g of e.gastos) {
-    if (g.extra?.traspasoId || g.extra?.liquidacionId || cuentaDeGasto(g, e.procesadores) || !entre(fechaDePago(g), desde, hasta)) continue;
+    if (g.extra?.traspasoId || g.extra?.liquidacionId || noSalioDeLaCaja(g) || cuentaDeGasto(g, e.procesadores) || !entre(fechaDePago(g), desde, hasta)) continue;
     n++; total += g.monto;
   }
   return { n, total: r2(total) };

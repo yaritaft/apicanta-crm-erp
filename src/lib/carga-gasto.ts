@@ -6,6 +6,7 @@ import { fechaLarga, isoDia } from "./format";
 import { sinAdelantarse } from "./dia-negocio";
 import { moverPeriodo, nombrePeriodo, periodoDe, periodoDeFecha } from "./periodos";
 import { primerDiaDe } from "./mes-cerrado";
+import { bolsilloDe, comoPorDefecto, manerasDeDevolver, type ComoSeDevuelve } from "./bolsillo";
 
 /* ==================================================================
    Cargar un gasto: lo que decide el asistente, sin React, para poder
@@ -21,7 +22,7 @@ import { primerDiaDe } from "./mes-cerrado";
 
 /* ---------- Los pasos ---------- */
 
-export type PasoId = "concepto" | "categoria" | "proveedor" | "monto" | "fecha" | "revisar";
+export type PasoId = "concepto" | "categoria" | "proveedor" | "monto" | "origen" | "fecha" | "revisar";
 
 /* nuevo: de cero · repetir: se eligió «ya cargaste algo parecido» · editar: ya existía */
 export type ModoCarga = "nuevo" | "repetir" | "editar";
@@ -33,6 +34,7 @@ const PASO: Record<PasoId, PasoCarga> = {
   categoria: { id: "categoria", titulo: "Categoría" },
   proveedor: { id: "proveedor", titulo: "Proveedor" },
   monto:     { id: "monto",     titulo: "Monto" },
+  origen:    { id: "origen",    titulo: "De dónde salió" },
   fecha:     { id: "fecha",     titulo: "Fecha" },
   revisar:   { id: "revisar",   titulo: "Revisá y cargá" },
 };
@@ -50,7 +52,7 @@ export function pasosDeCarga(modo: ModoCarga): PasoCarga[] {
   switch (modo) {
     case "editar": return [{ ...PASO.revisar, titulo: "Revisá y guardá" }];
     case "repetir": return [PASO.concepto, PASO.revisar];
-    default: return [PASO.concepto, PASO.categoria, PASO.proveedor, PASO.monto, PASO.fecha, PASO.revisar];
+    default: return [PASO.concepto, PASO.categoria, PASO.proveedor, PASO.monto, PASO.origen, PASO.fecha, PASO.revisar];
   }
 }
 
@@ -94,6 +96,12 @@ export interface BorradorGasto {
   ingreso: boolean;
   /* De qué cuenta salió (o a cuál volvió) la plata: el nombre, como en Transacciones. Vacío: no se sabe. */
   cuenta: string;
+  /* La puso alguien de su bolsillo y no una cuenta de la empresa (lib/bolsillo.ts): quién, y cómo se le devuelve. */
+  bolsillo: boolean;
+  persona: ID;
+  como: ComoSeDevuelve | "";
+  /* Lo que se le devolvió, en la moneda de la cuenta de la que salió, cuando el gasto se pagó en otra (pagó pesos, se le devolvieron dólares). */
+  devuelto: string;
   /* El gasto anterior del que se copió, para marcarlo en la lista. */
   copiadoDe?: string;
   /* El movimiento del banco del que sale («mercury:<id>»): queda en el gasto para que la pantalla de la cuenta lo marque como cargado. */
@@ -112,6 +120,9 @@ export const mediodia = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.g
 export const tipoCambioDeAjustes = (a: Pick<Ajustes, "tipoCambio">): string =>
   a.tipoCambio > 0 ? escribirMonto(a.tipoCambio) : "";
 
+/* Lo de siempre: salió de una cuenta de la empresa. */
+export const SIN_BOLSILLO = { bolsillo: false, persona: "", como: "", devuelto: "" } as const;
+
 /** El borrador con el que arranca el asistente: vacío, o el gasto que se edita. */
 export function borradorInicial(
   ajustes: Pick<Ajustes, "monedaBase" | "tipoCambio">, gasto?: Gasto | null, hoy: Date = new Date(),
@@ -123,11 +134,17 @@ export function borradorInicial(
     return {
       concepto: "", categoria: "", grupo: "operativo", categoriaElegida: false, nueva: false,
       monto: "", moneda: base, tipoCambio: tc, fecha: mediodia(hoy), fechaPago: "", recurrente: false,
-      proveedor: "", webinarId: "", embudoId: "", notas: "", ingreso: false, cuenta: "",
+      proveedor: "", webinarId: "", embudoId: "", notas: "", ingreso: false, cuenta: "", ...SIN_BOLSILLO,
     };
   }
   const orig = montoOriginal(gasto);
+  const puso = bolsilloDe(gasto);
   return {
+    ...SIN_BOLSILLO,
+    ...(puso ? {
+      bolsillo: true, persona: puso.miembroId ?? "", como: puso.como,
+      devuelto: puso.como === "devuelto" && orig ? escribirMonto(Math.abs(gasto.monto)) : "",
+    } : {}),
     concepto: gasto.concepto, categoria: gasto.categoria, grupo: gasto.grupo,
     categoriaElegida: true, nueva: false,
     monto: escribirMonto(orig ? orig.monto : Math.abs(gasto.monto)),
@@ -170,7 +187,7 @@ export function cambiosAlRepetir(g: Gasto, tipoCambioDeHoy: string): Partial<Bor
 
 /* ---------- Lo que falta para poder cargarlo ---------- */
 
-export type CampoGasto = "concepto" | "categoria" | "proveedor" | "monto" | "tipoCambio" | "fecha" | "fechaPago" | "cuenta";
+export type CampoGasto = "concepto" | "categoria" | "proveedor" | "monto" | "tipoCambio" | "fecha" | "fechaPago" | "cuenta" | "persona" | "como" | "devuelto";
 export type ProblemasGasto = Partial<Record<CampoGasto, string>>;
 
 /* Una sola letra no es un nombre: seguro es un error de tipeo. */
@@ -189,7 +206,7 @@ export const puedeSeguirSinCuenta = (e: Pick<EstadoApp, "arqueos">, g: Gasto): b
 /** Todo lo que falta o está mal, campo por campo. Sirve para pintar cada
  *  casillero y para decidir si se puede cargar. */
 export function problemasDelGasto(
-  b: Pick<BorradorGasto, "concepto" | "categoria" | "proveedor" | "monto" | "moneda" | "tipoCambio" | "fecha"> & Partial<Pick<BorradorGasto, "fechaPago" | "cuenta">>,
+  b: Pick<BorradorGasto, "concepto" | "categoria" | "proveedor" | "monto" | "moneda" | "tipoCambio" | "fecha"> & Partial<Pick<BorradorGasto, "fechaPago" | "cuenta" | "bolsillo" | "persona" | "como" | "devuelto">>,
   base: Moneda,
   cuentas?: readonly Pick<Procesador, "id" | "nombre" | "moneda">[],
   /* Un gasto de antes que nunca dijo su cuenta se puede corregir sin inventarle una. */
@@ -200,16 +217,76 @@ export function problemasDelGasto(
   if (!b.categoria.trim()) p.categoria = "Elegí una categoría";
   if (!esProveedorValido(b.proveedor)) p.proveedor = MENSAJE_PROVEEDOR;
   if (!(leerMonto(b.monto) > 0)) p.monto = "Escribí cuánto fue";
-  if (b.moneda !== base && !(leerMonto(b.tipoCambio) > 0)) p.tipoCambio = "Escribí el tipo de cambio";
+  /* Si se le devolvió en otra moneda, el cambio sale solo de lo que pagó y lo que se le devolvió. */
+  const conDevuelto = pideLoDevuelto(b, base, cuentas);
+  if (b.moneda !== base && !conDevuelto && !(leerMonto(b.tipoCambio) > 0)) p.tipoCambio = "Escribí el tipo de cambio";
   if (Number.isNaN(new Date(b.fecha).getTime())) p.fecha = "Elegí la fecha";
   if (b.fechaPago && Number.isNaN(new Date(b.fechaPago).getTime())) p.fechaPago = "Elegí el día que se pagó";
   /* Lo que sale de una cuenta en pesos se carga en pesos: si no, la cuenta no sabe cuántos salieron y el arqueo no da (03/11: el pago a ARCA,
      US$ 3.311,69 desde la Financiera ARS, no la bajaba). */
   /* Sin cuenta, la plata se fue de alguna y ninguna lo sabe: la cuenta da de más y la diferencia no se explica (Aldana, 28/11: la comisión de la red). */
-  if (cuentas?.length && !b.cuenta?.trim() && !o.sinCuentaSePuede) p.cuenta = MENSAJE_SIN_CUENTA;
+  if (b.bolsillo) {
+    if (!b.persona) p.persona = "Elegí quién lo pagó";
+    else if (!b.como) p.como = "Elegí cómo se le devuelve";
+    else if (b.como === "devuelto" && cuentas?.length && !b.cuenta?.trim()) p.cuenta = "Elegí de qué cuenta se le devolvió";
+    else if (conDevuelto && !(leerMonto(b.devuelto ?? "") > 0)) p.devuelto = "Escribí cuánto se le devolvió";
+  } else if (cuentas?.length && !b.cuenta?.trim() && !o.sinCuentaSePuede) p.cuenta = MENSAJE_SIN_CUENTA;
+  if (!seUsaLaCuenta(b)) return p;
   const id = cuentas && b.cuenta ? cuentaDeGasto({ extra: { cuenta: b.cuenta } }, cuentas) : undefined;
   if (id && cuentas?.find((c) => c.id === id)?.moneda === "ARS" && b.moneda !== "ARS") p.cuenta = MENSAJE_CUENTA_EN_PESOS;
   return p;
+}
+
+/** ¿La plata pasó por una cuenta de la empresa? No, si la puso alguien y no se le devolvió. */
+export const seUsaLaCuenta = (b: Partial<Pick<BorradorGasto, "bolsillo" | "como">>): boolean => !b.bolsillo || b.como === "devuelto";
+
+/** ¿Hay que preguntar cuánto se le devolvió? Sólo si pagó en una moneda y se le devolvió en otra: lo que le costó a la empresa es lo que se le
+ *  devolvió (Aldana, 29/12: pagó $ 1.110.000 y se le transfirieron US$ 641,60). */
+export function pideLoDevuelto(
+  b: Partial<Pick<BorradorGasto, "bolsillo" | "como" | "cuenta" | "moneda">>, base: Moneda, cuentas?: readonly Pick<Procesador, "id" | "nombre" | "moneda">[],
+): boolean {
+  if (!b.bolsillo || b.como !== "devuelto" || !b.moneda || b.moneda === base || !b.cuenta?.trim()) return false;
+  const id = cuentaDeGasto({ extra: { cuenta: b.cuenta } }, cuentas ?? []);
+  return (cuentas?.find((c) => c.id === id)?.moneda ?? base) !== b.moneda;
+}
+
+/** Lo que el gasto le cuesta a la empresa en la moneda base, y a qué cambio quedó. */
+export function costoDelGasto(
+  b: Pick<BorradorGasto, "monto" | "moneda" | "tipoCambio"> & Partial<Pick<BorradorGasto, "bolsillo" | "como" | "cuenta" | "devuelto">>,
+  base: Moneda, cuentas?: readonly Pick<Procesador, "id" | "nombre" | "moneda">[],
+): { monto: number; tipoCambio: number } {
+  const monto = leerMonto(b.monto) || 0;
+  if (pideLoDevuelto(b, base, cuentas)) {
+    const devuelto = leerMonto(b.devuelto ?? "") || 0;
+    const tc = devuelto > 0 && monto > 0 ? (base === "USD" ? monto / devuelto : devuelto / monto) : 0;
+    return { monto: redondear(devuelto), tipoCambio: Math.round(tc * 10000) / 10000 };
+  }
+  const tc = leerMonto(b.tipoCambio) || 0;
+  return { monto: redondear(aMonedaBase(monto, b.moneda, base, tc)), tipoCambio: tc };
+}
+
+/** Pasar de «salió de una cuenta» a «lo pagó alguien de su bolsillo». Si como proveedor estaba puesta una persona del equipo (viene de una
+ *  transferencia que vio el banco), es ella la que puso la plata: el proveedor es a quién le pagó, y hay que decirlo. */
+export function alPagarloAlguien(
+  b: Pick<BorradorGasto, "proveedor" | "categoria" | "grupo">, equipo: readonly Pick<MiembroEquipo, "id" | "nombre" | "rol">[], yaSalioDelBanco = false,
+): Partial<BorradorGasto> {
+  const q = normalizar(b.proveedor);
+  const persona = q ? equipo.find((m) => normalizar(m.nombre) === q) : undefined;
+  return {
+    bolsillo: true, ingreso: false, persona: persona?.id ?? "",
+    como: persona ? (yaSalioDelBanco ? "devuelto" : comoPorDefecto(persona)) : "",
+    ...(persona ? { proveedor: "" } : {}),
+  };
+}
+
+/** Elegir quién lo pagó: queda puesta la manera de siempre de devolvérselo, y la que estaba si a esa persona también le sirve. */
+export function alElegirPersona(
+  b: Pick<BorradorGasto, "como">, m: Pick<MiembroEquipo, "id" | "rol"> | undefined, yaSalioDelBanco = false,
+): Partial<BorradorGasto> {
+  if (!m) return { persona: "", como: "" };
+  const maneras = manerasDeDevolver(m, yaSalioDelBanco);
+  const porDefecto = comoPorDefecto(m);
+  return { persona: m.id, como: maneras.includes(porDefecto) ? porDefecto : maneras.includes(b.como as ComoSeDevuelve) ? b.como : maneras[0] };
 }
 
 export const MENSAJE_SIN_CUENTA = "Elegí de qué cuenta salió o a cuál entró la plata";
@@ -226,8 +303,9 @@ export function problemaDelPaso(
     case "categoria": return p.categoria ?? null;
     case "proveedor": return p.proveedor ?? null;
     case "monto": return p.monto ?? p.tipoCambio ?? null;
+    case "origen": return p.persona ?? p.como ?? p.cuenta ?? p.devuelto ?? null;
     case "fecha": return p.fecha ?? p.fechaPago ?? null;
-    default: return p.concepto ?? p.categoria ?? p.monto ?? p.tipoCambio ?? p.fecha ?? p.fechaPago ?? p.proveedor ?? p.cuenta ?? null;
+    default: return p.concepto ?? p.categoria ?? p.monto ?? p.tipoCambio ?? p.fecha ?? p.fechaPago ?? p.proveedor ?? p.persona ?? p.como ?? p.cuenta ?? p.devuelto ?? null;
   }
 }
 
@@ -281,11 +359,15 @@ export function mesesParaElegir(fechaDelGasto: string, hoy: Date = new Date()): 
 
 /** Una línea que dice qué hace cada fecha, para leerla antes de cargar. Un
  *  retiro del dueño no resta del estado de resultados: sólo sale de la caja. */
-export function resumenDeFechas(b: Pick<BorradorGasto, "fecha" | "fechaPago" | "grupo"> & Partial<Pick<BorradorGasto, "ingreso">>): string {
+export function resumenDeFechas(b: Pick<BorradorGasto, "fecha" | "fechaPago" | "grupo"> & Partial<Pick<BorradorGasto, "ingreso" | "bolsillo" | "como">>): string {
   if (b.ingreso) {
     const entra = `entra a la caja el ${fechaLarga(b.fechaPago || b.fecha)}`;
     if (fueraDelResultado(b.grupo)) return `No suma al estado de resultados: ${entra}.`;
     return `Descuenta del gasto de ${nombrePeriodo(periodoDeFecha(b.fecha) || periodoDe(new Date()))} y ${entra}.`;
+  }
+  if (!seUsaLaCuenta(b)) {
+    const mes = nombrePeriodo(periodoDeFecha(b.fecha) || periodoDe(new Date()));
+    return `Resta del estado de resultados de ${mes}. De la caja no sale nada: lo pagó alguien de su bolsillo.`;
   }
   const sale = `sale de la caja el ${fechaLarga(b.fechaPago || b.fecha)}`;
   if (fueraDelResultado(b.grupo)) return `No resta del estado de resultados: ${sale}.`;
@@ -490,25 +572,33 @@ const vaciar = (antes: unknown) => (antes ? (null as unknown as undefined) : und
  *  de resultados. */
 export function datosDelGasto(
   b: BorradorGasto,
-  c: { base: Moneda; previo?: Gasto | null; opciones: readonly OpcionProveedor[]; ahora?: string; cuentas?: readonly Pick<Procesador, "id" | "nombre">[] },
+  c: { base: Moneda; previo?: Gasto | null; opciones: readonly OpcionProveedor[]; ahora?: string; cuentas?: readonly Pick<Procesador, "id" | "nombre" | "moneda">[]; equipo?: readonly Pick<MiembroEquipo, "id" | "nombre">[] },
 ): Omit<Gasto, "id"> {
   const previo = c.previo ?? undefined;
   const ahora = c.ahora ? new Date(c.ahora) : new Date();
   const montoNum = leerMonto(b.monto) || 0;
-  const tc = leerMonto(b.tipoCambio) || 0;
+  const costo = costoDelGasto(b, c.base, c.cuentas);
+  const tc = costo.tipoCambio;
   /* Lo que volvió se guarda en negativo: todo lo que suma gastos (estado de resultados, caja, liquidaciones) lo resta solo. */
   const signo = b.ingreso ? -1 : 1;
-  const convertido = redondear(aMonedaBase(montoNum, b.moneda, c.base, tc)) * signo;
+  const convertido = costo.monto * signo;
   const prov = resolverProveedor(b.proveedor, c.opciones);
 
   /* Lo que maneja este asistente se rearma de cero; el resto del `extra`
      (de dónde vino el gasto, qué liquidación lo cargó) se conserva. */
   const {
-    montoOriginal: _m, monedaOriginal: _o, tipoCambio: _t, embudoId: _e, proveedorEquipoId: _p, ingreso: _i, cuenta: _c, ...extraLimpio
+    montoOriginal: _m, monedaOriginal: _o, tipoCambio: _t, embudoId: _e, proveedorEquipoId: _p, ingreso: _i, cuenta: _c, bolsillo: _b, ...extraLimpio
   } = previo?.extra ?? {};
   const propio: Record<string, unknown> = { ...extraLimpio };
   if (b.ingreso) propio.ingreso = true;
-  if (b.cuenta.trim()) propio.cuenta = b.cuenta.trim();
+  if (b.cuenta.trim() && seUsaLaCuenta(b)) propio.cuenta = b.cuenta.trim();
+  if (b.bolsillo && b.como && !b.ingreso) {
+    const quien = c.equipo?.find((m) => m.id === b.persona)?.nombre ?? (previo ? bolsilloDe(previo)?.nombre : undefined) ?? "";
+    propio.bolsillo = { miembroId: b.persona, nombre: quien, como: b.como };
+    /* Devolverle lo que puso no es pagarle el sueldo: suma como costo en su categoría. */
+    delete propio.pagoDeEquipo;
+    if (!seUsaLaCuenta(b)) delete propio.cuentaId;
+  }
   /* El que se había cargado por su id: si se le cambia la cuenta, cambia el id (es el que manda). */
   if (propio.cuentaId && c.cuentas && b.cuenta.trim()) {
     const id = cuentaDeGasto({ extra: { cuenta: b.cuenta } }, c.cuentas);
@@ -536,7 +626,7 @@ export function datosDelGasto(
     /* Sólo se guarda si se pagó otro día: sin ella es el mismo (así están los
        gastos de siempre, y no se agrega un dato que no dice nada). Al editar,
        volver a una sola fecha la borra. */
-    fechaPago: b.fechaPago && isoDia(b.fechaPago) !== isoDia(b.fecha) ? sinAdelantarse(b.fechaPago, ahora) : vaciar(previo?.fechaPago),
+    fechaPago: b.fechaPago && seUsaLaCuenta(b) && isoDia(b.fechaPago) !== isoDia(b.fecha) ? sinAdelantarse(b.fechaPago, ahora) : vaciar(previo?.fechaPago),
     /* Un ingreso es de esa vez: no se repite todos los meses. */
     recurrente: b.ingreso ? false : b.recurrente,
     webinarId: b.webinarId || vaciar(previo?.webinarId),

@@ -7,7 +7,7 @@ import { AvisoMesCerrado } from "@/components/ui/AvisoMesCerrado";
 import { isoDia } from "@/lib/format";
 import { periodoDeFecha } from "@/lib/periodos";
 import {
-  alElegirMes, conOtraFechaDePago, mediodia, mesesParaElegir, pasarAlMes, resumenDeFechas, sinOtraFechaDePago,
+  alElegirMes, conOtraFechaDePago, mediodia, mesesParaElegir, pasarAlMes, resumenDeFechas, seUsaLaCuenta, sinOtraFechaDePago,
   type BorradorGasto, type ProblemasGasto,
 } from "@/lib/carga-gasto";
 
@@ -47,7 +47,10 @@ export function CampoFechasGasto({ b, set, problemas, id = "gasto" }: {
   /* Para que los casilleros de la revisión y del paso no repitan id. */
   id?: string;
 }) {
-  const dos = b.fechaPago !== "";
+  /* Lo que alguien pagó de su bolsillo y no se le devolvió no sale de la caja: tiene una sola fecha. */
+  const conCaja = seUsaLaCuenta(b);
+  const dos = conCaja && b.fechaPago !== "";
+  const devuelto = b.bolsillo && b.como === "devuelto";
   const atajos = atajosDeFecha();
   const meses = useMemo(() => mesesParaElegir(b.fecha), [b.fecha]);
 
@@ -66,9 +69,9 @@ export function CampoFechasGasto({ b, set, problemas, id = "gasto" }: {
               <Chip key={a.texto} activo={isoDia(b.fecha) === isoDia(a.fecha)} onClick={() => set({ fecha: a.fecha })}>{a.texto}</Chip>
             ))}
           </div>
-          <button type="button" className="link t-sm gasto-fechas__otra" onClick={() => set(conOtraFechaDePago(b))}>
-            <CalendarClock size={14} aria-hidden /> Es de otro mes o se pagó otro día
-          </button>
+          {conCaja && <button type="button" className="link t-sm gasto-fechas__otra" onClick={() => set(conOtraFechaDePago(b))}>
+            <CalendarClock size={14} aria-hidden /> {devuelto ? "Es de otro mes o se le devolvió otro día" : "Es de otro mes o se pagó otro día"}
+          </button>}
         </div>
       ) : (
         <div className="gasto-fechas__dos">
@@ -82,9 +85,9 @@ export function CampoFechasGasto({ b, set, problemas, id = "gasto" }: {
             <span className="hk-help">Decide en qué mes resta del estado de resultados.</span>
           </div>
           <div className="hk-field">
-            <label className="hk-label" htmlFor={`${id}-pago`}>Día que se pagó</label>
+            <label className="hk-label" htmlFor={`${id}-pago`}>{devuelto ? "Día que se le devolvió" : "Día que se pagó"}</label>
             <Input
-              id={`${id}-pago`} type="date" value={isoDia(b.fechaPago)} aria-label="Día que se pagó el gasto"
+              id={`${id}-pago`} type="date" value={isoDia(b.fechaPago)} aria-label={devuelto ? "Día que se le devolvió" : "Día que se pagó el gasto"}
               error={Boolean(problemas?.fechaPago)}
               onChange={(ev) => { if (ev.target.value) set({ fechaPago: fechaDelCalendario(ev.target.value) }); }}
             />
@@ -102,7 +105,7 @@ export function CampoFechasGasto({ b, set, problemas, id = "gasto" }: {
         </div>
       )}
 
-      <AvisoMesCerrado fecha={b.fecha} que="gasto" onPasar={(fecha) => set(pasarAlMes(b, fecha))} />
+      <AvisoMesCerrado fecha={b.fecha} que={conCaja ? "gasto" : "gasto-de-bolsillo"} onPasar={(fecha) => set(pasarAlMes(b, fecha))} />
     </div>
   );
 }

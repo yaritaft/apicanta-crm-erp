@@ -15,6 +15,7 @@ import { Confirmar } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import { ListaGastos, PARAMS_GASTOS } from "@/components/finanzas/ListaGastos";
 import { FichaGasto } from "@/components/finanzas/FichaGasto";
+import { gastoQueManda, textoDeBorrarGasto } from "@/lib/bolsillo";
 import { cartelDeBorrarRetiro } from "@/lib/retiros";
 import { AsistenteGasto } from "@/components/finanzas/AsistenteGasto";
 import { GastosFijos } from "@/components/finanzas/GastosFijos";
@@ -391,7 +392,7 @@ export function DetalleVista({ embebido = false, seccion: seccionFija, rangoFijo
           e={e} mes={mes}
           onNuevo={() => setAsistente({ gasto: null })}
           onVer={(g) => setVerId(g.id)}
-          onEditar={(g) => setAsistente({ gasto: g })}
+          onEditar={(g) => setAsistente({ gasto: gastoQueManda(e.gastos, g) })}
           onBorrar={(g) => setBorrar(g)}
         />
       )}
@@ -526,7 +527,8 @@ export function DetalleVista({ embebido = false, seccion: seccionFija, rangoFijo
         <FichaGasto
           gasto={gVista} e={e}
           onCerrar={() => setVerId(null)}
-          onEditar={() => setAsistente({ gasto: gVista })}
+          onEditar={() => setAsistente({ gasto: gastoQueManda(e.gastos, gVista) })}
+          onVer={setVerId}
           onBorrar={() => setBorrar(gVista)}
         />
       )}
@@ -550,7 +552,7 @@ export function DetalleVista({ embebido = false, seccion: seccionFija, rangoFijo
       <Confirmar
         abierto={borrar !== null} onCerrar={() => setBorrar(null)}
         titulo={borrar?.grupo === "retiro" ? "¿Eliminar este retiro?" : "¿Eliminar este gasto?"}
-        texto={borrar?.grupo === "retiro" ? cartelDeBorrarRetiro(borrar, e.procesadores).texto : `Se borra «${borrar?.concepto}» y el estado de resultados se recalcula.`}
+        texto={borrar?.grupo === "retiro" ? cartelDeBorrarRetiro(borrar, e.procesadores).texto : textoDeBorrarGasto(borrar)}
         onConfirmar={() => {
           if (!borrar) return;
           acciones.eliminar("gastos", borrar.id, borrar.concepto);

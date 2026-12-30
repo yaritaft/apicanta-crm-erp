@@ -1793,6 +1793,12 @@ button.cuadro-com__persona:hover { color: var(--brand); text-decoration: underli
 .gasto-chips > .t-sm { margin-left: var(--space-1); }
 /* Lo opcional va aparte, con una línea arriba, para que no parezca que falta. */
 .gasto-opcional { margin-top: var(--space-2); padding-top: var(--space-3); border-top: 1px solid var(--border); }
+/* De dónde salió la plata de un gasto: una cuenta de la empresa o el bolsillo de alguien. */
+.gasto-origen { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+.gasto-origen > .opciones:not(.opciones--lista) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.gasto-origen__dos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); align-items: start; }
+.gasto-origen__dos > :only-child { grid-column: 1 / -1; }
+@media (max-width: 560px) { .gasto-origen__dos, .gasto-origen > .opciones:not(.opciones--lista) { grid-template-columns: minmax(0, 1fr); } }
 /* Las dos fechas de un gasto: el mes al que corresponde (estado de resultados) y
    el día que se pagó (caja). Una sola fecha casi siempre; se abren si hace falta. */
 .gasto-fechas { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }

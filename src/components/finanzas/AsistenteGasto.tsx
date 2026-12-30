@@ -6,20 +6,20 @@ import { Asistente, Opcion, Pregunta } from "@/components/ui/Asistente";
 import { Button, Chip, Input, Select, Textarea } from "@/components/ui/ui";
 import { InputMonto } from "@/components/ui/InputMonto";
 import { acciones, useEstado } from "@/lib/store";
-import { cuentasConSaldo } from "@/lib/cuenta-unificada";
 import { fechaLarga, money } from "@/lib/format";
 import { fueraDelResultado,
-  GRUPOS_GASTO, aMonedaBase, categoriaDe, categoriasDisponibles, gastosParecidos, infoGrupo, leerMonto, normalizar, sugerirCategoria,
+  GRUPOS_GASTO, categoriaDe, categoriasDisponibles, gastosParecidos, infoGrupo, leerMonto, normalizar, sugerirCategoria,
 } from "@/lib/gastos";
 import {
-  borradorInicial, cambiosAlRepetir, datosDelGasto, esCategoriaDeEquipo, esProveedorValido, mediodia, modoDeCarga,
-  mostrarGrilla, opcionesProveedor, pasosDeCarga, problemaDelPaso, problemasDelGasto, puedeSeguirSinCuenta, textoParaCategoria, tipoCambioDeAjustes,
+  borradorInicial, cambiosAlRepetir, costoDelGasto, datosDelGasto, esCategoriaDeEquipo, esProveedorValido, mediodia, modoDeCarga,
+  mostrarGrilla, opcionesProveedor, pasosDeCarga, pideLoDevuelto, problemaDelPaso, problemasDelGasto, puedeSeguirSinCuenta, textoParaCategoria, tipoCambioDeAjustes,
   type BorradorGasto, type ModoCarga, type OpcionProveedor, type PasoId,
 } from "@/lib/carga-gasto";
 import type { CategoriaGasto } from "@/lib/seed";
 import type { EstadoApp, Gasto, Moneda } from "@/lib/types";
 import { CampoProveedor } from "./CampoProveedor";
 import { CampoFechasGasto } from "./CampoFechasGasto";
+import { CampoOrigen } from "./CampoOrigen";
 import { AvisoDeCaja } from "./AvisoDeCaja";
 import { efectoEnCaja, hayQueAvisarDeCaja } from "@/lib/efecto-en-caja";
 
@@ -27,7 +27,8 @@ import { efectoEnCaja, hayQueAvisarDeCaja } from "@/lib/efecto-en-caja";
    Cargar un gasto (o un ingreso: plata que volvió), una pregunta por pantalla.
 
    Los ingresos entran solos con las ventas; los egresos se cargan acá.
-   Un gasto nuevo se carga en seis pasos: qué, categoría, a quién, cuánto,
+   Un gasto nuevo se carga en siete pasos: qué, categoría, a quién, cuánto,
+   de dónde salió la plata (una cuenta de la empresa o el bolsillo de alguien),
    cuándo y una revisión donde van los opcionales.
 
    No se vuelve a preguntar lo que ya se sabe:
@@ -43,8 +44,6 @@ import { efectoEnCaja, hayQueAvisarDeCaja } from "@/lib/efecto-en-caja";
    cargar. Qué pasos tiene cada camino y qué falta para cargar se decide en
    lib/carga-gasto.ts.
    ================================================================== */
-
-const redondear = (n: number) => Math.round(n * 100) / 100;
 
 export function AsistenteGasto({ gasto, inicial, onCerrar, onListo }: {
   /* Con un gasto, se edita; sin, se carga uno nuevo. */
@@ -90,8 +89,9 @@ export function AsistenteGasto({ gasto, inicial, onCerrar, onListo }: {
   );
 
   const montoNum = leerMonto(b.monto) || 0;
-  const tc = leerMonto(b.tipoCambio) || 0;
-  const convertido = redondear(aMonedaBase(montoNum, b.moneda, base, tc));
+  const convertido = costoDelGasto(b, base, e.procesadores).monto;
+  /* Si el gasto viene del banco, la plata ya salió de una cuenta. */
+  const yaSalioDelBanco = Boolean(b.bancoRef || gasto?.extra?.bancoRef);
 
   const irA = (k: number) => {
     const id = pasos[k]?.id;
@@ -113,7 +113,7 @@ export function AsistenteGasto({ gasto, inicial, onCerrar, onListo }: {
   const [regularizo, setRegularizo] = useState(false);
   const avisoDeCaja = useMemo(() => {
     if (!enRevision || !(montoNum > 0)) return null;
-    const datos = datosDelGasto(b, { base, previo: gasto, opciones, cuentas: e.procesadores });
+    const datos = datosDelGasto(b, { base, previo: gasto, opciones, cuentas: e.procesadores, equipo: e.equipo });
     const efecto = efectoEnCaja(e, [{ ...datos, id: gasto?.id ?? "gasto_por_cargar" } as Gasto], gasto ? [gasto.id] : []);
     /* Al corregir un gasto ya cargado sólo se avisa si de verdad mueve un cierre (cambió el día, el monto o la cuenta): abrirlo para tocarle
        el nombre no tiene que decir nada. */
@@ -129,7 +129,7 @@ export function AsistenteGasto({ gasto, inicial, onCerrar, onListo }: {
 
   function guardar() {
     if (problemaDelPaso("revisar", b, base, e.procesadores, reglas)) return;
-    const datos = datosDelGasto(b, { base, previo: gasto, opciones, cuentas: e.procesadores });
+    const datos = datosDelGasto(b, { base, previo: gasto, opciones, cuentas: e.procesadores, equipo: e.equipo });
     if (gasto) {
       acciones.actualizar<Gasto>("gastos", gasto.id, datos, datos.concepto);
       onListo({ ...gasto, ...datos }, true);
@@ -158,9 +158,10 @@ export function AsistenteGasto({ gasto, inicial, onCerrar, onListo }: {
       {paso.id === "categoria" && <PasoCategoria b={b} set={set} e={e} />}
       {paso.id === "proveedor" && <PasoProveedor b={b} set={set} opciones={opciones} />}
       {paso.id === "monto" && <PasoMonto b={b} set={set} base={base} convertido={convertido} M={M} />}
+      {paso.id === "origen" && <PasoOrigen b={b} set={set} e={e} base={base} yaSalioDelBanco={yaSalioDelBanco} />}
       {paso.id === "fecha" && <PasoFecha b={b} set={set} />}
       {paso.id === "revisar" && (
-        <PasoRevisar b={b} set={set} e={e} M={M} base={base} convertido={convertido} modo={modo} opciones={opciones} reglas={reglas} avisoDeCaja={avisoDeCaja} />
+        <PasoRevisar yaSalioDelBanco={yaSalioDelBanco} b={b} set={set} e={e} M={M} base={base} convertido={convertido} modo={modo} opciones={opciones} reglas={reglas} avisoDeCaja={avisoDeCaja} />
       )}
       {volverARevisar}
     </Asistente>
@@ -177,6 +178,7 @@ type Fmt = (n: number, d?: number) => string;
 function TipoDeMovimiento({ b, set, e }: { b: BorradorGasto; set: Poner; e: EstadoApp }) {
   /* Mientras nadie eligió la categoría a mano, sigue a lo escrito: y lo escrito se lee distinto si es un ingreso. */
   const cambiar = (ingreso: boolean) => {
+    if (ingreso && b.bolsillo) set({ bolsillo: false, persona: "", como: "", devuelto: "" });
     if (b.categoriaElegida) { set(ingreso ? { ingreso, recurrente: false } : { ingreso }); return; }
     const s = sugerirCategoria(textoParaCategoria(b.concepto, ingreso), e);
     set({ ingreso, ...(ingreso ? { recurrente: false } : {}), categoria: s?.categoria ?? "", grupo: s?.grupo ?? "operativo", nueva: false });
@@ -482,14 +484,34 @@ function PasoMonto({ b, set, base, convertido, M }: {
   );
 }
 
-/* ---------- 5. Fecha y si se repite ---------- */
+/* ---------- 5. De dónde salió la plata ---------- */
+
+function PasoOrigen({ b, set, e, base, yaSalioDelBanco }: { b: BorradorGasto; set: Poner; e: EstadoApp; base: Moneda; yaSalioDelBanco: boolean }) {
+  return (
+    <>
+      <Pregunta
+        texto={b.ingreso ? "¿A qué cuenta volvió la plata?" : "¿De dónde salió la plata?"}
+        sub={b.ingreso
+          ? "Entra en esa cuenta en la Caja y en el arqueo."
+          : "Si alguien lo pagó con su plata, decilo acá: el gasto queda cargado igual y la caja no se desarma."}
+      />
+      <CampoOrigen b={b} set={set} e={e} base={base} problemas={{}} yaSalioDelBanco={yaSalioDelBanco} enPaso />
+    </>
+  );
+}
+
+/* ---------- 6. Fecha y si se repite ---------- */
 
 function PasoFecha({ b, set }: { b: BorradorGasto; set: Poner }) {
   return (
     <>
       <Pregunta
         texto={b.ingreso ? "¿Cuándo te lo devolvieron?" : "¿Cuándo lo pagaste?"}
-        sub={b.fechaPago
+        sub={b.bolsillo
+          ? b.como === "devuelto"
+            ? "El día del gasto decide en qué mes resta. Si se le devolvió otro día, decilo abajo: ahí sale de la caja."
+            : "Decide en qué mes resta del estado de resultados. De la caja no sale nada."
+          : b.fechaPago
           ? "Un mes decide dónde resta del estado de resultados; el día que se pagó, cuándo sale de la caja."
           : "Decide en qué mes resta del estado de resultados y cuándo sale de la caja. Casi siempre es el mismo día."}
       />
@@ -507,15 +529,15 @@ function PasoFecha({ b, set }: { b: BorradorGasto; set: Poner }) {
   );
 }
 
-/* ---------- 6. Revisá y cargá ----------
+/* ---------- 7. Revisá y cargá ----------
    Todo junto y editable ahí mismo: es donde cae quien repite un gasto (con
    todo ya puesto), quien edita uno y quien terminó de contestar las
    preguntas. Cada casillero que falta se pinta de error; mientras falte
    algo, el botón de cargar queda trabado. */
 
-function PasoRevisar({ b, set, e, M, base, convertido, modo, opciones, avisoDeCaja, reglas }: {
+function PasoRevisar({ b, set, e, M, base, convertido, modo, opciones, avisoDeCaja, reglas, yaSalioDelBanco }: {
   b: BorradorGasto; set: Poner; e: EstadoApp; M: Fmt; base: Moneda; convertido: number;
-  modo: ModoCarga; opciones: OpcionProveedor[]; avisoDeCaja?: React.ReactNode; reglas: { sinCuentaSePuede: boolean };
+  modo: ModoCarga; opciones: OpcionProveedor[]; avisoDeCaja?: React.ReactNode; reglas: { sinCuentaSePuede: boolean }; yaSalioDelBanco: boolean;
 }) {
   const [cambiando, setCambiando] = useState(false);
   const webinars = useMemo(
@@ -523,14 +545,11 @@ function PasoRevisar({ b, set, e, M, base, convertido, modo, opciones, avisoDeCa
     [e.webinars],
   );
   const embudos = useMemo(() => e.embudos.filter((x) => x.activo || x.id === b.embudoId).sort((a, c) => a.orden - c.orden), [e.embudos, b.embudoId]);
-  /* Las cuentas de la app; si el gasto trae otra (una de la planilla de Transacciones), también se ve. */
-  const cuentasParaElegir = useMemo(() => {
-    const nombres = cuentasConSaldo(e.procesadores).filter((p) => p.activo).map((p) => p.nombre);
-    if (b.cuenta && !nombres.includes(b.cuenta)) nombres.push(b.cuenta);
-    return nombres.map((n) => ({ valor: n, texto: n }));
-  }, [e.procesadores, b.cuenta]);
   const problemas = problemasDelGasto(b, base, e.procesadores, reglas);
-  const otra = b.moneda !== base;
+  /* Con lo que se le devolvió escrito, el cambio sale solo: no se pregunta (está en «De dónde salió la plata»). */
+  const otra = b.moneda !== base && !pideLoDevuelto(b, base, e.procesadores);
+  /* Venía en dólares del banco y en realidad se pagó en pesos: lo que salió del banco es lo que se le devolvió. */
+  const aPesos = () => set(b.bolsillo && b.como === "devuelto" && b.moneda === base && !b.devuelto ? { moneda: "ARS", devuelto: b.monto, monto: "" } : { moneda: "ARS" });
   const origen = modo === "repetir" ? e.gastos.find((x) => x.id === b.copiadoDe) : undefined;
 
   /* Al repetir un gasto lo que casi siempre falta es el proveedor (los de la
@@ -598,7 +617,7 @@ function PasoRevisar({ b, set, e, M, base, convertido, modo, opciones, avisoDeCa
           />
           <div className="row-wrap">
             <Chip activo={b.moneda === "USD"} onClick={() => set({ moneda: "USD" })}>Dólares (US$)</Chip>
-            <Chip activo={b.moneda === "ARS"} onClick={() => set({ moneda: "ARS" })}>Pesos ($)</Chip>
+            <Chip activo={b.moneda === "ARS"} onClick={aPesos}>Pesos ($)</Chip>
           </div>
         </div>
 
@@ -633,15 +652,8 @@ function PasoRevisar({ b, set, e, M, base, convertido, modo, opciones, avisoDeCa
         </div>
 
         <div className="hk-field span-2">
-          <label className="hk-label" htmlFor="gasto-cuenta">{b.ingreso ? "A qué cuenta volvió" : "De qué cuenta salió"}</label>
-          <Select
-            id="gasto-cuenta" value={b.cuenta} placeholder="Elegí la cuenta" error={Boolean(problemas.cuenta)}
-            onChange={(ev) => set({ cuenta: ev.target.value })}
-            opciones={cuentasParaElegir}
-          />
-          {problemas.cuenta
-            ? <span className="hk-help" role="alert" data-error="cuenta" style={{ color: "var(--danger, #e5484d)" }}>{problemas.cuenta}</span>
-            : <span className="hk-help">{b.cuenta ? `${b.ingreso ? "Entra en" : "Sale de"} esta cuenta en la Caja y en el arqueo.` : "Un gasto de antes: puede quedar sin cuenta."}</span>}
+          <span className="hk-label">{b.ingreso ? "A dónde volvió la plata" : "De dónde salió la plata"}</span>
+          <CampoOrigen b={b} set={set} e={e} base={base} problemas={problemas} yaSalioDelBanco={yaSalioDelBanco} sinCuentaSePuede={reglas.sinCuentaSePuede} />
         </div>
 
         {!b.ingreso && (

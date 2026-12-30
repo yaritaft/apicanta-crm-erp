@@ -2,7 +2,7 @@
 
 import React, { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, ArrowLeftRight, ChevronDown, ClipboardPaste, CreditCard, Download, Plus, Search } from "lucide-react";
+import { AlertTriangle, ArrowLeftRight, HandCoins, ChevronDown, ClipboardPaste, CreditCard, Download, Plus, Search } from "lucide-react";
 import { InfoMetrica } from "@/components/ui/InfoMetrica";
 import { Cascada } from "@/components/finanzas/visual/visual";
 import { CabeceraVista } from "@/components/finanzas/vistas/CabeceraVista";
@@ -21,8 +21,9 @@ import { acciones, useEstado } from "@/lib/store";
 import { diaDeNegocio } from "@/lib/dia-negocio";
 import { fechaLarga, money, num } from "@/lib/format";
 import { nombrePeriodo } from "@/lib/periodos";
-import { categoriasDe, csvDeTransacciones, cuentasDe, proveedoresDe, resumenDe, transaccionesDe, type Transaccion } from "@/lib/transacciones";
+import { ESTADO_DE_ORIGEN, categoriasDe, csvDeTransacciones, cuentasDe, proveedoresDe, resumenDe, transaccionesDe, type Transaccion } from "@/lib/transacciones";
 import { normalizar } from "@/lib/gastos";
+import { bolsilloDe, gastoQueManda, porDevolver, textoDeBorrarGasto } from "@/lib/bolsillo";
 import { esPagoDeTarjeta } from "@/lib/reparto-tarjeta";
 import { esGastoDeComisionDeProcesador } from "@/lib/gastos-mercury";
 import { useBusquedaURL, useParamsURL, useTablaURL } from "@/lib/useParamsURL";
@@ -37,7 +38,7 @@ import type { Gasto } from "@/lib/types";
    Lo que se mira vive en la URL (se puede mandar el link):
    - mes: aaaa-mm, o «todos»; vacío es el mes en curso
    - dia: aaaa-mm-dd; un solo día (los ingresos de hoy, de ayer), sin importar el mes
-   - tipo: entradas (todo lo que entró, también lo que todavía espera su venta), ingresos, egresos, pases, sin-conciliar o sin-venta
+   - tipo: entradas (todo lo que entró, también lo que todavía espera su venta), ingresos, egresos, pases, sin-conciliar, sin-venta o bolsillo
    - cuenta: el nombre de la cuenta, o «sin-cuenta»
    - q: lo que se busca
    ================================================================== */
@@ -51,25 +52,27 @@ const TIPOS = [
   ["sin-conciliar", "Sin conciliar"],
   ["sin-venta", "Sin venta"],
   ["pases", "Entre cuentas"],
+  ["bolsillo", "De su bolsillo"],
 ] as const;
 type FiltroTipo = (typeof TIPOS)[number][0];
 const SIN_CUENTA = "sin-cuenta";
 
 const pasaTipo = (f: Transaccion, t: FiltroTipo): boolean => {
   switch (t) {
-    case "entradas": return f.tipo === "ingreso" && f.origen !== "sin-venta";
-    case "ingresos": return f.tipo === "ingreso" && f.origen !== "sin-conciliar";
-    case "egresos": return f.tipo === "egreso";
+    case "entradas": return f.tipo === "ingreso" && f.origen !== "sin-venta" && f.origen !== "bolsillo";
+    case "ingresos": return f.tipo === "ingreso" && f.origen !== "sin-conciliar" && f.origen !== "bolsillo";
+    case "egresos": return f.tipo === "egreso" && f.origen !== "bolsillo";
     case "sin-conciliar": return f.origen === "sin-conciliar" || f.origen === "reembolso-propuesto";
     case "sin-venta": return f.origen === "sin-venta" || f.origen === "sin-devolucion";
     case "pases": return f.tipo === "pase";
+    case "bolsillo": return f.origen === "bolsillo";
     default: return true;
   }
 };
 
 const VARIANTE_ESTADO: Record<Transaccion["origen"], "success" | "warning" | "neutral" | "info"> = {
   cobro: "success", "ingreso-cargado": "success", "sin-conciliar": "warning", "reembolso-propuesto": "warning",
-  "sin-venta": "neutral", "sin-devolucion": "neutral", gasto: "neutral", devolucion: "warning", pase: "info",
+  "sin-venta": "neutral", "sin-devolucion": "neutral", gasto: "neutral", devolucion: "warning", pase: "info", bolsillo: "info",
 };
 
 export function TransaccionesVista({ embebido = false }: { embebido?: boolean }) {
@@ -132,6 +135,7 @@ export function TransaccionesVista({ embebido = false }: { embebido?: boolean })
   const [masiva, setMasiva] = useState(false);
   const [borrar, setBorrar] = useState<Gasto | null>(null);
   const gVista = verId ? e.gastos.find((g) => g.id === verId) ?? null : null;
+  const debe = useMemo(() => porDevolver(e.gastos), [e.gastos]);
   /* Los pagos de la tarjeta de crédito que siguen siendo un solo gasto: las compras de adentro no tienen su categoría (Aldana, 24/10). */
   const tarjetasSinRepartir = useMemo(
     () => e.gastos.filter(esPagoDeTarjeta).sort((a, b) => Date.parse(b.fecha) - Date.parse(a.fecha)),
@@ -156,6 +160,8 @@ export function TransaccionesVista({ embebido = false }: { embebido?: boolean })
     if (f.tipo === "pase") return <span className="t-subtle">{s}</span>;
     if (f.origen === "sin-conciliar") return <span style={{ color: "var(--warning)" }} title="Entró pero todavía no cuenta como cobrado">{s}</span>;
     if (f.origen === "sin-venta" || f.origen === "sin-devolucion" || f.origen === "reembolso-propuesto") return <span className="t-subtle" title="Se ve con su motivo, pero no suma en los totales">{s}</span>;
+    /* No es plata que entró ni salió: el gasto cuenta en su categoría y el descuento, en los honorarios. */
+    if (f.origen === "bolsillo") return <span className="t-subtle" title={f.tipo === "ingreso" ? "Baja los honorarios del CEO. No es plata que entró" : "Lo pagó alguien con su plata: cuenta como gasto, pero no salió de ninguna cuenta"}>{f.tipo === "ingreso" ? "−" : ""}{s}</span>;
     return f.tipo === "ingreso" ? <span style={{ color: "var(--success)" }}>+{s}</span> : <span>−{s}</span>;
   };
 
@@ -171,7 +177,7 @@ export function TransaccionesVista({ embebido = false }: { embebido?: boolean })
       ),
     },
     { clave: "cuenta", titulo: "Cuenta", tipo: "secondary", orden: (f) => f.cuenta, celda: (f) => f.cuenta || <span className="t-subtle">—</span> },
-    { clave: "estado", titulo: "Estado", orden: (f) => f.estado, celda: (f) => (f.origen === "cobro" || f.origen === "gasto" ? <span className="t-sm t-muted">{f.estado}</span> : <Badge variante={VARIANTE_ESTADO[f.origen]}>{f.estado}</Badge>) },
+    { clave: "estado", titulo: "Estado", orden: (f) => f.estado, celda: (f) => (f.origen === "cobro" || (f.origen === "gasto" && f.estado === ESTADO_DE_ORIGEN.gasto) ? <span className="t-sm t-muted">{f.estado}</span> : <Badge variante={VARIANTE_ESTADO[f.origen]}>{f.estado}</Badge>) },
     {
       clave: "comision", titulo: "Comisión", tipo: "num", orden: (f) => f.comision ?? 0,
       celda: (f) => (f.comision ? M(f.comision, 2, f.moneda) : <span className="t-subtle">—</span>),
@@ -232,6 +238,21 @@ export function TransaccionesVista({ embebido = false }: { embebido?: boolean })
             </span>
             <span className="aviso-duplicado__acciones">
               <Button sm variante="primary" onClick={() => setVerId(tarjetasSinRepartir[0].id)}>Repartir el último</Button>
+            </span>
+          </div>
+        </div>
+      )}
+
+      {debe.length > 0 && (
+        <div className="aviso-duplicado" role="status">
+          <div className="aviso-duplicado__fila">
+            <HandCoins size={16} aria-hidden />
+            <span className="aviso-duplicado__texto">
+              <strong>{debe.length === 1 ? `Falta devolverle ${M(debe[0].monto, 2)} a ${bolsilloDe(debe[0])?.nombre || "quien lo pagó"}: ` : `Hay ${debe.length} gastos por devolver (${M(debe.reduce((a, g) => a + g.monto, 0), 2)}): `}</strong>
+              {debe.length === 1 ? `pagó «${debe[0].concepto}» de su bolsillo.` : "los pagó alguien de su bolsillo. Al transferirle, registralo en cada uno."}
+            </span>
+            <span className="aviso-duplicado__acciones">
+              <Button sm variante="primary" onClick={() => setVerId(debe[0].id)}>{debe.length === 1 ? "Ver" : "Ver el primero"}</Button>
             </span>
           </div>
         </div>
@@ -318,7 +339,7 @@ export function TransaccionesVista({ embebido = false }: { embebido?: boolean })
             </div>
           </div>
           <div className="row-wrap" style={{ marginTop: "var(--space-3)", alignItems: "center" }} role="group" aria-label="Tipo de movimiento">
-            {TIPOS.map(([k, t]) => (
+            {TIPOS.filter(([k]) => k !== "bolsillo" || tipo === k || cuentaN(k) > 0).map(([k, t]) => (
               <Chip key={k || "todo"} activo={tipo === k} onClick={() => setVista({ tipo: k || null })} count={cuentaN(k)}>{t}</Chip>
             ))}
             <span style={{ flex: 1 }} />
@@ -372,7 +393,8 @@ export function TransaccionesVista({ embebido = false }: { embebido?: boolean })
         <FichaGasto
           gasto={gVista} e={e}
           onCerrar={() => setVerId(null)}
-          onEditar={() => setAsistente({ gasto: gVista })}
+          onEditar={() => setAsistente({ gasto: gastoQueManda(e.gastos, gVista) })}
+          onVer={setVerId}
           onBorrar={() => setBorrar(gVista)}
         />
       )}
@@ -420,7 +442,7 @@ export function TransaccionesVista({ embebido = false }: { embebido?: boolean })
       <Confirmar
         abierto={borrar !== null} onCerrar={() => setBorrar(null)}
         titulo={borrar?.grupo === "retiro" ? "¿Eliminar este retiro?" : borrar && borrar.monto < 0 ? "¿Eliminar este ingreso?" : "¿Eliminar este gasto?"}
-        texto={borrar?.grupo === "retiro" ? cartelDeBorrarRetiro(borrar, e.procesadores).texto : `Se borra «${borrar?.concepto}» y el estado de resultados se recalcula.`}
+        texto={borrar?.grupo === "retiro" ? cartelDeBorrarRetiro(borrar, e.procesadores).texto : textoDeBorrarGasto(borrar)}
         onConfirmar={() => {
           if (!borrar) return;
           acciones.eliminar("gastos", borrar.id, borrar.concepto);

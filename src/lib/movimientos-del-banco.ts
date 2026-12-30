@@ -6,6 +6,7 @@ import { diaDeNegocio } from "./dia-negocio";
 import { fechaDePago } from "./gastos";
 import { esPagoDeEquipo } from "./finanzas";
 import { coincideConNombre } from "./pagos-equipo";
+import { bolsilloDe, noSalioDeLaCaja } from "./bolsillo";
 
 /* ==================================================================
    Qué pasó de verdad en una cuenta (Mercury, Stripe) y cuánto de eso ya está en la app.
@@ -347,10 +348,16 @@ export function cruzarConLaApp(
         if (cuentaDeGasto(g, e.procesadores) !== m.cuentaId) return false;
         if (Math.abs(Math.abs(g.monto) - Math.abs(m.monto)) > CENTAVO) return false;
         if ((g.monto < 0) !== (m.monto > 0)) return false;
-        return Math.abs(Date.parse(g.fecha) - t) <= DIAS_DE_MARGEN * DIA;
+        /* Lo que se le devolvió a quien lo pagó de su bolsillo salió de la cuenta el día de la devolución. */
+        return Math.abs(Date.parse(bolsilloDe(g) ? fechaDePago(g) : g.fecha) - t) <= DIAS_DE_MARGEN * DIA;
       });
       /* Un pago al equipo ya cargado (desde la liquidación o a mano, con su nombre) es ése: ya resta de la caja una vez. Mostrarlo como pendiente con «Cargar
          como gasto» invitaba a cargarlo de nuevo (Aldana, 05/12: los 13 sueldos de noviembre que salieron de Mercury; «¿se descuentan dos veces?»). */
+      const puso = parecido ? bolsilloDe(parecido) : null;
+      if (parecido && puso && m.monto < 0 && coincideConNombre(m.contraparte, puso.nombre)) {
+        usados.add(parecido.id);
+        return { ...m, estadoApp: "cargado", gastoId: parecido.id, donde: `Es la devolución a ${puso.nombre} de «${parecido.concepto}» (${ddmm(fechaDePago(parecido))}), que pagó de su bolsillo. No se carga de nuevo.` };
+      }
       if (parecido && m.monto < 0 && (esPagoDeEquipo(parecido) || coincideConNombre(m.contraparte, parecido.proveedor ?? ""))) {
         usados.add(parecido.id);
         const dia = diaDeNegocio(fechaDePago(parecido));
@@ -373,7 +380,7 @@ export function cruzarConLaApp(
         };
       }
       const gastoAjeno = (e.gastos ?? []).find((g) => {
-        if (usados.has(g.id) || g.extra?.bancoRef || g.extra?.traspasoId || g.extra?.liquidacionId) return false;
+        if (usados.has(g.id) || g.extra?.bancoRef || g.extra?.traspasoId || g.extra?.liquidacionId || noSalioDeLaCaja(g)) return false;
         if (Math.abs(g.monto + m.monto) > CENTAVO || !cerca(fechaDePago(g), m.fecha)) return false;
         const cuenta = cuentaDeGasto(g, e.procesadores);
         return !cuenta || (cuenta !== m.cuentaId && familia(nombre(cuenta)) === familia(nombre(m.cuentaId)));

@@ -1,5 +1,6 @@
 import type { Arqueo, DetalleDeSaldo, EstadoApp, Gasto, Procesador } from "./types";
 import { aMonedaBase } from "./gastos";
+import { noSalioDeLaCaja } from "./bolsillo";
 import type { RangoMes } from "./metricas";
 import { calcularPyL, esPagoDeEquipo, gastosPagadosEn } from "./finanzas";
 import { enCamino } from "./traspasos";
@@ -146,7 +147,8 @@ export function cajaEsperada(
   const pagados = gastosPagadosEn(e, m);
   const suma = (gs: Gasto[]) => gs.reduce((a, g) => a + g.monto, 0);
   /* El cierre de la liquidación no es un pago: es lo que se debe (ver arriba). */
-  const salieron = pagados.filter((g) => !esDeLaLiquidacion(g));
+  /* Lo que alguien pagó de su bolsillo tampoco salió de acá: sale el día que se le devuelve (lib/bolsillo.ts). */
+  const salieron = pagados.filter((g) => !esDeLaLiquidacion(g) && !noSalioDeLaCaja(g));
   const retiros = suma(salieron.filter((g) => g.grupo === "retiro"));
   const equipo = suma(salieron.filter((g) => g.grupo !== "retiro" && esPagoDeEquipo(g)));
   const gastos = suma(salieron.filter((g) => g.grupo !== "retiro" && !esPagoDeEquipo(g)));

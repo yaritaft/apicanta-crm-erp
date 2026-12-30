@@ -56,7 +56,7 @@ const nombres = (xs: { nombre: string }[]) => xs.map((o) => o.nombre);
 test("un gasto nuevo pregunta de a una cosa, y a quién se le pagó es una de ellas", () => {
   assert.deepEqual(
     pasosDeCarga("nuevo").map((p) => p.id),
-    ["concepto", "categoria", "proveedor", "monto", "fecha", "revisar"],
+    ["concepto", "categoria", "proveedor", "monto", "origen", "fecha", "revisar"],
   );
 });
 

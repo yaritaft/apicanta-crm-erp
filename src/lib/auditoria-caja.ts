@@ -5,6 +5,7 @@ import { cuentaDeGasto, situacionDe } from "./traspasos";
 import { esPagoDeEquipo } from "./finanzas";
 import { fueraDelResultado, fechaDePago, montoOriginal } from "./gastos";
 import { personaDelEquipo } from "./gastos-mercury";
+import { bolsilloDe, noSalioDeLaCaja } from "./bolsillo";
 
 /* ==================================================================
    Auditoría de la caja (03/11): lo que, con los datos de hoy, puede hacer que un arqueo no dé sin que nadie se equivoque al contar.
@@ -45,7 +46,7 @@ export function auditarCaja(e: EstadoApp, ahora = new Date().toISOString()): Hal
   }
 
   /* 2 · Gastos sin una cuenta que se reconozca, después del último arqueo: el total los resta, ninguna cuenta. */
-  const sinCuenta = e.gastos.filter((g) => !g.extra?.traspasoId && !g.extra?.liquidacionId && !cuentaDeGasto(g, e.procesadores) && despuesDelUltimo(g));
+  const sinCuenta = e.gastos.filter((g) => !g.extra?.traspasoId && !g.extra?.liquidacionId && !noSalioDeLaCaja(g) && !cuentaDeGasto(g, e.procesadores) && despuesDelUltimo(g));
   if (sinCuenta.length) out.push({ clave: "gastos-sin-cuenta", gravedad: "aviso", titulo: `${sinCuenta.length} gastos sin cuenta desde el último arqueo`, monto: r2(sinCuenta.reduce((s, g) => s + g.monto, 0)), ids: sinCuenta.map((g) => g.id),
     detalle: "No dicen de qué cuenta salieron: el arqueo los descuenta del total pero de ninguna cuenta, y la cuenta de la que salieron va a dar de más." });
 
@@ -61,7 +62,7 @@ export function auditarCaja(e: EstadoApp, ahora = new Date().toISOString()): Hal
     detalle: "No dicen cuántos pesos salieron: la cuenta los descuenta al cambio de Ajustes. Mejor cargarlos en pesos." });
 
   /* 5 · Pagos a alguien del equipo cargados como gasto y sin marcar: en Finanzas cuentan dos veces (el pago y la liquidación). */
-  const sinMarcar = e.gastos.filter((g) => !esPagoDeEquipo(g) && g.grupo !== "dueno" && !fueraDelResultado(g.grupo) && !g.extra?.liquidacionId && personaDelEquipo(`${g.concepto} ${g.proveedor ?? ""}`, e));
+  const sinMarcar = e.gastos.filter((g) => !esPagoDeEquipo(g) && g.grupo !== "dueno" && !fueraDelResultado(g.grupo) && !g.extra?.liquidacionId && !bolsilloDe(g) && personaDelEquipo(`${g.concepto} ${g.proveedor ?? ""}`, e));
   if (sinMarcar.length) out.push({ clave: "pagos-equipo-sin-marcar", gravedad: "aviso", titulo: `${sinMarcar.length} gastos que parecen pagos al equipo y no están marcados`, monto: r2(sinMarcar.reduce((s, g) => s + g.monto, 0)), ids: sinMarcar.map((g) => g.id),
     detalle: "La caja los cuenta bien (salieron), pero el costo del mes los suma además de la liquidación. Se marcan en Equipo → Liquidación → Gastos que cuentan." });
 
