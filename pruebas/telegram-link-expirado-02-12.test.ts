@@ -76,7 +76,7 @@ test("darAccesos: a una cuenta conocida que sacaron a mano del grupo se le levan
 test("darAccesos otra vez: el link que ya tenía se vuelve a pasar, pero antes se le levanta la prohibición si lo sacaron a mano después", async () => {
   const { db, tablas } = baseEnMemoria({
     telegram_personas: [{ id: "30", usuario: null, alumnoId: "alu_m" }],
-    accesos_alumno: [{ id: "acc_alu_m_telegram_g", alumnoId: "alu_m", plataforma: "telegram", recurso: GENERAL, recursoNombre: "General", estado: "dado", externo: { link: "https://t.me/+viejo" }, programa: "hackear-ai", origen: "manual", dadoEn: "2026-12-02T14:19:00Z" }],
+    accesos_alumno: [{ id: "acc_alu_m_telegram_g", alumnoId: "alu_m", plataforma: "telegram", recurso: GENERAL, recursoNombre: "General", estado: "dado", externo: { link: "https://t.me/+viejo" }, programa: "hackear-ai", origen: "manual", dadoEn: new Date(Date.now() - 864e5).toISOString() }],
   });
   await conTelegram({ [`${GENERAL}:30`]: "kicked" }, async (llamados) => {
     const r = await darAccesos(db, { alumnoId: "alu_m", persona, programa: { ...programa, telegram: [GENERAL] }, origen: "manual", quien: "liliana@ejemplo.com" });
