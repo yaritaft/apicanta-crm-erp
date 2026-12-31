@@ -6,19 +6,21 @@
    - Baja todo lo que la cuenta ve en el Drive: los Docs, Planillas y Presentaciones como Word, Excel y PowerPoint
      (se abren sin Google), y los archivos subidos tal cual. Los videos y audios, y lo de más de TOPE_MB, no se bajan:
      quedan anotados en el inventario.
+   - La copia se guarda en el Storage de Supabase (bucket privado `copia-drive`), no en el disco del servidor. Los
+     nombres van sin tildes ni signos raros (Supabase no los acepta); `inventario.json` dice el nombre real de cada uno.
    - Es incremental: sólo baja lo que cambió desde la última vez. Lo que se borró del Drive NO se borra de la copia
-     (queda marcado). Cada semana se guarda una foto de la carpeta (con enlaces duros: sólo ocupa lo que cambió) y
-     se conservan SEMANAS fotos.
-   - Ensayo de recuperación: después de bajar, abre cada archivo de la copia y revisa que esté entero (los de Office
-     son zip: se valida su índice) y que estén todos los que tenían que estar.
+     (queda marcado). Antes de pisar un archivo que cambió, la versión vieja se guarda en `anteriores/<fecha>/` y se
+     conserva SEMANAS semanas.
+   - Ensayo de recuperación: revisa que cada archivo bajado esté entero (los de Office son zip: se valida su índice)
+     y que en Supabase estén todos los que tenían que estar, con el mismo tamaño y la misma firma.
    - Anota el resultado en public.respaldos (Martina lo avisa en #martina-cambios). */
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import { cliente, listarTodo, claveLibre, subir, copiar, borrar, firmaDe, mismaFirma } from "./supabase-s3.mjs";
 
 const RAIZ = "/opt/apicanta-respaldo/drive";
-const ACTUAL = path.join(RAIZ, "actual");
-const SEMANAS_DIR = path.join(RAIZ, "semanas");
+const BUCKET = "copia-drive";
 const INVENTARIO = path.join(RAIZ, "inventario.json");
 const SEMANAS = 8;
 const TOPE_MB = 300;
@@ -39,7 +41,7 @@ const CARPETA = "application/vnd.google-apps.folder";
 function leerEnv(archivo) {
   const env = {};
   for (const l of fs.readFileSync(archivo, "utf8").split("\n")) {
-    const m = /^([A-Z_]+)=(.*)$/.exec(l.trim());
+    const m = /^([A-Z0-9_]+)=(.*)$/.exec(l.trim());
     if (m) env[m[1]] = m[2];
   }
   return env;
@@ -146,54 +148,42 @@ function rutas(archivos) {
 
 /* ---------- Ensayo: ¿el archivo está entero? ---------- */
 
-function entero(archivo) {
-  let st;
-  try { st = fs.statSync(archivo); } catch { return "no está"; }
-  if (st.size === 0) return "vacío";
-  if (/\.(docx|xlsx|pptx)$/i.test(archivo)) {
-    /* Un zip entero termina con su índice (firma PK\x05\x06 en los últimos 64 KB). */
-    const fd = fs.openSync(archivo, "r");
-    const largo = Math.min(st.size, 65_557);
-    const buf = Buffer.alloc(largo);
-    fs.readSync(fd, buf, 0, largo, st.size - largo);
-    fs.closeSync(fd);
-    if (buf.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06])) === -1) return "zip roto";
-  }
-  if (/\.pdf$/i.test(archivo)) {
-    const fd = fs.openSync(archivo, "r");
-    const buf = Buffer.alloc(5);
-    fs.readSync(fd, buf, 0, 5, 0);
-    fs.closeSync(fd);
-    if (buf.toString() !== "%PDF-") return "pdf roto";
-  }
+function entero(nombre, buf) {
+  if (buf.length === 0) return "vacío";
+  /* Un zip entero termina con su índice (firma PK\x05\x06 en los últimos 64 KB). */
+  if (/\.(docx|xlsx|pptx)$/i.test(nombre) && buf.subarray(-65_557).lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06])) === -1) return "zip roto";
+  if (/\.pdf$/i.test(nombre) && buf.subarray(0, 5).toString() !== "%PDF-") return "pdf roto";
   return null;
 }
 
 /* ---------- La copia ---------- */
 
-async function bajar(url, destino) {
+async function bajar(url) {
   const r = await pedir(url, { comoTexto: true });
-  if (r.error) return r.error;
-  const tmp = `${destino}.bajando`;
-  fs.mkdirSync(path.dirname(destino), { recursive: true });
-  const buf = Buffer.from(await r.arrayBuffer());
-  fs.writeFileSync(tmp, buf);
-  /* Se escribe aparte y se reemplaza: la foto de la semana anterior conserva la versión vieja (enlace duro). */
-  fs.renameSync(tmp, destino);
-  return null;
+  if (r.error) return { error: r.error };
+  return { buf: Buffer.from(await r.arrayBuffer()) };
 }
 
 async function main() {
-  fs.mkdirSync(ACTUAL, { recursive: true });
-  fs.mkdirSync(SEMANAS_DIR, { recursive: true });
+  let claveS3 = null;
+  try { claveS3 = leerEnv("/etc/apicanta-respaldo/supabase-s3.env"); } catch { /* se avisa abajo */ }
+  if (!claveS3?.S3_SECRET_ACCESS_KEY) fallo("falta la clave de Supabase Storage en el servidor (/etc/apicanta-respaldo/supabase-s3.env)");
+  const s3 = cliente(claveS3);
+  const enSupabase = async () => new Map((await listarTodo(s3, BUCKET)).map((o) => [o.clave, o]));
+  const fecha = empezo.slice(0, 10);
+
+  fs.mkdirSync(RAIZ, { recursive: true });
   const inventario = fs.existsSync(INVENTARIO) ? JSON.parse(fs.readFileSync(INVENTARIO, "utf8")) : {};
+  const antes = await enSupabase();
 
   const archivos = await listar();
   const rutaDe = rutas(archivos);
   const tareas = [];
   const salteados = [];
+  const errores = [];
   const vistos = new Set();
   const usados = new Set(Object.values(inventario).filter((x) => !x.borradoDelDrive).map((x) => x.archivo));
+  const claves = new Set(Object.values(inventario).filter((x) => x.clave).map((x) => x.clave.toLowerCase()));
 
   for (const a of archivos) {
     if (a.mimeType === CARPETA || a.mimeType === "application/vnd.google-apps.shortcut") continue;
@@ -216,16 +206,23 @@ async function main() {
       archivo = usados.has(deseado) && previo?.archivo !== deseado ? path.join(rutaDe(a), `${path.parse(nombre).name} (${a.id.slice(0, 6)})${path.parse(nombre).ext}`) : deseado;
     }
     usados.add(archivo);
-    const igual = previo && previo.modificado === a.modifiedTime && !previo.borradoDelDrive && fs.existsSync(path.join(ACTUAL, previo.archivo));
-    if (igual && previo.archivo !== archivo) {
-      fs.mkdirSync(path.dirname(path.join(ACTUAL, archivo)), { recursive: true });
-      fs.renameSync(path.join(ACTUAL, previo.archivo), path.join(ACTUAL, archivo));
+    const guardado = Boolean(previo?.clave) && antes.get(previo.clave)?.bytes === previo.bytes;
+    const igual = previo && previo.modificado === a.modifiedTime && !previo.borradoDelDrive && guardado;
+    let clave = previo?.clave && previo.archivo === archivo ? previo.clave : claveLibre(archivo, claves);
+    /* Mismo contenido pero con otro nombre o en otra carpeta: se muda dentro de Supabase sin volver a bajarlo. */
+    if (igual && clave !== previo.clave) {
+      const e = await copiar(s3, BUCKET, previo.clave, clave);
+      if (e) { errores.push({ id: a.id, nombre: a.name, error: `no pude mudarlo: ${e}` }); clave = previo.clave; archivo = previo.archivo; }
+      else await borrar(s3, BUCKET, previo.clave);
     }
     const url = exp
       ? (a.exportLinks?.[exp[0]] ?? `https://www.googleapis.com/drive/v3/files/${a.id}/export?mimeType=${encodeURIComponent(exp[0])}`)
       : `https://www.googleapis.com/drive/v3/files/${a.id}?alt=media&supportsAllDrives=true`;
-    inventario[a.id] = { nombre: a.name, archivo, mime: a.mimeType, modificado: igual ? previo.modificado : null, md5: a.md5Checksum ?? null };
-    if (!igual) tareas.push({ a, url, archivo });
+    /* Si hay que volver a bajarlo, la clave y el archivo anteriores quedan anotados hasta que la versión nueva esté subida. */
+    inventario[a.id] = igual
+      ? { ...previo, nombre: a.name, archivo, clave, mime: a.mimeType }
+      : { ...previo, nombre: a.name, mime: a.mimeType, modificado: null, md5: a.md5Checksum ?? null, borradoDelDrive: undefined, archivo: previo?.archivo ?? archivo };
+    if (!igual) tareas.push({ a, url, archivo, clave, previo });
   }
 
   /* Lo que ya no está en el Drive se queda en la copia, marcado. */
@@ -234,61 +231,82 @@ async function main() {
     if (!vistos.has(id) && !x.borradoDelDrive) { x.borradoDelDrive = new Date().toISOString(); borrados += 1; }
   }
 
-  const errores = [];
   /* Archivos que su dueño bloqueó para bajar o exportar, o que Google marcó como malware:
      no hay forma de copiarlos con ningún permiso, así que se listan aparte y no hacen fallar la copia. */
   const bloqueados = [];
   const BLOQUEADO = /cannot be (downloaded|exported) by the user|identified as malware|cannotDownloadAbusiveFile/i;
   let hechos = 0;
   const cola = [...tareas];
+  const guardarInventario = () => fs.writeFileSync(INVENTARIO, JSON.stringify(inventario, null, 1));
   await Promise.all(Array.from({ length: A_LA_VEZ }, async () => {
     for (let t = cola.shift(); t; t = cola.shift()) {
-      const e = await bajar(t.url, path.join(ACTUAL, t.archivo));
-      if (e && BLOQUEADO.test(e) && !fs.existsSync(path.join(ACTUAL, t.archivo))) {
-        bloqueados.push({ id: t.a.id, nombre: t.a.name, motivo: /malware/i.test(e) ? "Google lo marcó como malware" : "el dueño no deja bajarlo" });
-        delete inventario[t.a.id];
+      const { a, previo } = t;
+      const { buf, error } = await bajar(t.url);
+      if (error && BLOQUEADO.test(error) && !previo?.clave) {
+        bloqueados.push({ id: a.id, nombre: a.name, motivo: /malware/i.test(error) ? "Google lo marcó como malware" : "el dueño no deja bajarlo" });
+        delete inventario[a.id];
         continue;
       }
-      if (e) { errores.push({ id: t.a.id, nombre: t.a.name, error: e }); continue; }
-      inventario[t.a.id].modificado = t.a.modifiedTime;
+      if (error) { errores.push({ id: a.id, nombre: a.name, error }); continue; }
+      const firma = firmaDe(buf);
+      /* La versión que se va a pisar o reemplazar se guarda antes; si no se puede guardar, no se pisa. */
+      if (previo?.clave && previo.etag !== firma && antes.has(previo.clave)) {
+        const e = await copiar(s3, BUCKET, previo.clave, `anteriores/${fecha}/${previo.clave}`);
+        if (e) { errores.push({ id: a.id, nombre: a.name, error: `no pude guardar la versión anterior: ${e}` }); continue; }
+      }
+      const fallaSubida = await subir(s3, BUCKET, t.clave, buf);
+      if (fallaSubida?.startsWith("413")) {
+        salteados.push({ id: a.id, nombre: a.name, mime: a.mimeType, mb: Math.round(buf.length / 1e6), motivo: "más grande que el límite de Supabase" });
+        if (!previo?.clave) delete inventario[a.id];
+        continue;
+      }
+      if (fallaSubida) { errores.push({ id: a.id, nombre: a.name, error: `no se pudo subir: ${fallaSubida}` }); continue; }
+      if (previo?.clave && previo.clave !== t.clave) await borrar(s3, BUCKET, previo.clave);
+      Object.assign(inventario[a.id], { archivo: t.archivo, clave: t.clave, bytes: buf.length, etag: firma, problema: entero(t.archivo, buf) ?? undefined, modificado: a.modifiedTime });
       hechos += 1;
-      if (hechos % 200 === 0) fs.writeFileSync(INVENTARIO, JSON.stringify(inventario));
+      if (hechos % 200 === 0) guardarInventario();
     }
   }));
-  fs.writeFileSync(INVENTARIO, JSON.stringify(inventario, null, 1));
+  guardarInventario();
 
-  /* Ensayo de recuperación: todos los que tenían que estar están y se pueden abrir. */
+  /* Ensayo de recuperación: todos los que tenían que estar están en Supabase, enteros. */
+  const despues = await enSupabase();
   const rotos = [];
   let presentes = 0;
   let bytes = 0;
   for (const [id, x] of Object.entries(inventario)) {
-    const archivo = path.join(ACTUAL, x.archivo);
-    const mal = entero(archivo);
+    const o = x.clave ? despues.get(x.clave) : null;
+    let mal = null;
+    if (!o) mal = "no está";
+    else if (o.bytes !== x.bytes || !mismaFirma(o.etag, x.etag)) mal = "no coincide";
+    else mal = x.problema ?? null;
     if (mal) { if (!x.borradoDelDrive) rotos.push({ id, nombre: x.nombre, problema: mal }); continue; }
     presentes += 1;
-    bytes += fs.statSync(archivo).size;
+    bytes += o.bytes;
   }
 
-  /* Foto de la semana con enlaces duros y se conservan las últimas SEMANAS. */
-  const foto = path.join(SEMANAS_DIR, empezo.slice(0, 10));
-  if (!fs.existsSync(foto)) {
-    const r = spawnSync("cp", ["-al", ACTUAL, foto]);
-    if (r.status !== 0) errores.push({ error: "no pude guardar la foto de la semana" });
-    fs.copyFileSync(INVENTARIO, path.join(foto, ".inventario.json"));
+  /* El inventario viaja con la copia (hace falta para recuperar si se pierde el servidor). */
+  const nombreInventario = "_inventario/inventario.json";
+  if (despues.has(nombreInventario)) await copiar(s3, BUCKET, nombreInventario, `anteriores/${fecha}/${nombreInventario}`);
+  const e = await subir(s3, BUCKET, nombreInventario, fs.readFileSync(INVENTARIO));
+  if (e) errores.push({ error: `no pude subir el inventario: ${e}` });
+
+  /* Las versiones anteriores de más de SEMANAS semanas se borran. */
+  const limite = new Date(Date.parse(empezo) - SEMANAS * 7 * 86_400_000).toISOString().slice(0, 10);
+  for (const o of await listarTodo(s3, BUCKET, "anteriores/")) {
+    if (o.clave.split("/")[1] < limite) await borrar(s3, BUCKET, o.clave);
   }
-  const fotos = fs.readdirSync(SEMANAS_DIR).sort();
-  for (const vieja of fotos.slice(0, Math.max(0, fotos.length - SEMANAS))) fs.rmSync(path.join(SEMANAS_DIR, vieja), { recursive: true, force: true });
 
   const gb = (bytes / 1e9).toFixed(1);
   const detalle = {
     enElDrive: vistos.size, copiados: presentes, bajadosAhora: hechos, gb: Number(gb), borradosDelDrive: borrados,
     salteados: salteados.length, ejemplosSalteados: salteados.slice(0, 20), bloqueados, errores: errores.slice(0, 50), rotos: rotos.slice(0, 50),
-    fotos: fotos.length,
+    donde: "Supabase Storage, bucket copia-drive",
   };
   const ok = errores.length === 0 && rotos.length === 0;
   const resumen = ok
     ? `Copia del Drive lista y revisada: ${presentes} archivos (${gb} GB), ${hechos} bajados esta vez; ${salteados.length} videos o archivos enormes sin copiar${bloqueados.length ? ` y ${bloqueados.length} que su dueño no deja bajar` : ""}.`
-    : `La copia del Drive quedó incompleta: ${errores.length} no se pudieron bajar y ${rotos.length} no abren (de ${vistos.size}).`;
+    : `La copia del Drive quedó incompleta: ${errores.length} con errores y ${rotos.length} que faltan o no abren (de ${vistos.size}).`;
   anotar(ok, resumen, detalle);
   console.log(resumen);
   process.exit(ok ? 0 : 1);
