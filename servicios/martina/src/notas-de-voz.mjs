@@ -1,7 +1,7 @@
 /* Las notas de voz de las tareas, en texto (Juan, 08/12: «adjuntos y notas de voz dentro de las tareas»).
 
    Cada 5 minutos busca audios de tareas y comentarios sin transcribir (sql/notas-de-voz.sql), los baja del bucket
-   privado `tareas`, los pasa por el Whisper local (audio.mjs: gratis, en el VPS) y guarda el texto en el mismo adjunto.
+   privado `tareas`, los pasa a texto (audio.mjs: en el VPS, con OpenAI) y guarda el texto en el mismo adjunto.
    En la app queda debajo del audio («Ver lo que dice»). De a 3 por vuelta para no tapar a Julieta cuando le hablan;
    si uno falla 3 veces, se deja. MARTINA_NOTAS_DE_VOZ=0 lo apaga. */
 import { rpcServicio } from "./archivo-fathom.mjs";

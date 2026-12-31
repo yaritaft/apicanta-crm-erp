@@ -69,8 +69,10 @@ export const config = {
   /* Proyecto donde caen las tareas que no dicen de qué proyecto son. */
   proyectoPorDefecto: env.MARTINA_PROYECTO || "",
   mailsSlack: leerJson(path.join(RAIZ, "mails-slack.json")),
-  /* Audio: en la Mac mlx_whisper (Apple); en Linux, Whisper en CPU con transformers.js (sin compilar nada). */
-  whisperMotor: env.MARTINA_WHISPER_MOTOR || (process.platform === "darwin" ? "mlx" : "transformers"),
+  /* Audio: en la Mac mlx_whisper (Apple); en Linux, la API de OpenAI ("transformers" vuelve al Whisper local). */
+  whisperMotor: env.MARTINA_WHISPER_MOTOR || (process.platform === "darwin" ? "mlx" : "openai"),
+  openaiKey: env.OPENAI_API_KEY || "",
+  openaiModelo: env.MARTINA_TRANSCRIBIR_MODELO || "gpt-4o-transcribe",
   whisperModelo: env.MARTINA_WHISPER || (process.platform === "darwin" ? "mlx-community/whisper-large-v3-turbo" : "onnx-community/whisper-large-v3-turbo"),
   zona: "America/Argentina/Buenos_Aires",
   /* Rutinas (rutinas.mjs): a qué hora de Argentina arrancan, con la sesión de quién leen el ERP, quién es el COO y a cuántos empuja como mucho. */
