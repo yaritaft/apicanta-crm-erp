@@ -1,4 +1,4 @@
--- Notas de voz de las tareas: Martina las transcribe (Whisper local en el VPS, gratis) y el texto queda en el mismo
+-- Notas de voz de las tareas: Martina las transcribe (en el VPS, con OpenAI) y el texto queda en el mismo
 -- adjunto (`transcripcion`), así se lee debajo del audio («Ver lo que dice») y se puede buscar sin volver a escucharlo.
 -- Mira tareas.adjuntos y tarea_comentarios.adjuntos. Sólo service_role. Aditivo.
 

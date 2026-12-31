@@ -524,8 +524,8 @@ async function guardarEdicion(payload) {
   await refrescar(t, "editar");
 }
 
-/* En Linux el modelo de Whisper tarda en cargar: lo dejamos listo en segundo plano. */
-prepararAudio().then(() => log("Whisper listo.")).catch((e) => log(`Whisper no cargó: ${e.message}`));
+/* El Whisper local tarda en cargar: si es el elegido, lo dejamos listo en segundo plano. */
+prepararAudio().then(() => log(`Audios: ${config.whisperMotor}.`)).catch((e) => log(`Whisper no cargó: ${e.message}`));
 const conexion = conectar(async (sobre) => {
   if (sobre.type === "events_api") {
     const ev = sobre.payload?.event;
